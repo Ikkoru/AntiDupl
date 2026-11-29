@@ -9,20 +9,21 @@ it already has.
 
     py -3 qs_gain.py <set> <work folder> <out.tsv> --jpegqs <jpegqs64.exe>
         --libjxl <folder with ssimulacra2.exe, butteraugli_main.exe>
-    py -3 qs_gain.py --summary <out.tsv>
-    py -3 qs_gain.py --axes <work folder> [--jpeg2png <jpeg2png.exe>]
+    py -3 qs_gain.py --summary <out.tsv> [--level 3]
+    py -3 qs_gain.py --axes <work folder> [--level 3] [--jpeg2png <jpeg2png.exe>]
 
 --summary prints the median gain per quality and size, and the effective
 quality: the plain-JPEG quality whose SSIMULACRA2 the jpegQS result
 reaches, read off the same crop's curve over quality (100 when it passes
-the curve's top).
+the curve's top). --level picks which jpegQS -q the two read (3 or 6,
+the levels measured; 6 by default).
 
 --axes measures a restoration on two axes the user sees separately
 (plan 08), on the work folder's files: fine detail (the Laplacian's error
 on the original's strongest Laplacian pixels, the top 5 %, over the
 original's own there) and blocks (how much more the picture jumps across
 the 8 px block edges than inside the blocks, beyond the original's own),
-and places jpegQS -q 6's result, and with --jpeg2png jpeg2png's (written
+and places jpegQS's result, and with --jpeg2png jpeg2png's (written
 beside them as -j2p.png), on each axis's plain-JPEG curve.
 """
 import argparse
@@ -139,7 +140,7 @@ def place(v, curve):
     return float(np.interp(-v, -c, np.array(QUALITIES, float)))
 
 
-def axes(work, jpeg2png):
+def axes(work, jpeg2png, level):
     found = {}
     for f in os.listdir(work):
         m = re.fullmatch(r"(.+)-(\d+)-(420|444)-q20\.jpg", f)
@@ -151,7 +152,7 @@ def axes(work, jpeg2png):
         measure_axes = Axes(luma(os.path.join(work, f"{case}-{scale}.png")))
         plain = [measure_axes(luma(f"{stem}-q{q}.png")) for q in QUALITIES]
         for q in QUALITIES:
-            kinds = {"jpegQS": f"{stem}-q{q}-qs6.png"}
+            kinds = {f"jpegQS -q {level}": f"{stem}-q{q}-qs{level}.png"}
             if jpeg2png:
                 out = f"{stem}-q{q}-j2p.png"
                 if not os.path.exists(out):
@@ -161,7 +162,7 @@ def axes(work, jpeg2png):
                 d, b = measure_axes(luma(path))
                 table.setdefault((kind, scale, q), []).append(
                     (place(d, [p[0] for p in plain]), place(b, [p[1] for p in plain])))
-    for kind in ("jpegQS", "jpeg2png"):
+    for kind in (f"jpegQS -q {level}", "jpeg2png"):
         if not any(k[0] == kind for k in table):
             continue
         print(f"{kind}: the plain quality its result equals on fine detail / on blocks, median over the pictures and subsamplings")
@@ -171,7 +172,7 @@ def axes(work, jpeg2png):
             print(f"  {scale:>3} %  " + " ".join(cells))
 
 
-def summary(path):
+def summary(path, level):
     with open(path, encoding="utf-8") as f:
         rows = list(csv.DictReader(f, delimiter="\t"))
     groups, gain, eq = {}, {}, {}
@@ -183,11 +184,11 @@ def summary(path):
         curve = np.maximum.accumulate(np.array([float(r["s2_jpeg"]) for r in rs]))
         for r in rs:
             k = (scale, sub, int(r["quality"]))
-            v = float(r["s2_qs6"])
+            v = float(r[f"s2_qs{level}"])
             gain.setdefault(k, []).append(v - float(r["s2_jpeg"]))
             eq.setdefault(k, []).append(100.0 if v > curve[-1] else float(np.interp(v, curve, qs)))
-    for title, table, fmt in (("SSIMULACRA2 gain of jpegQS -q 6, median over the pictures", gain, "{:+.1f}"),
-                              ("Effective quality with jpegQS -q 6, median over the pictures", eq, "{:.0f}")):
+    for title, table, fmt in ((f"SSIMULACRA2 gain of jpegQS -q {level}, median over the pictures", gain, "{:+.1f}"),
+                              (f"Effective quality with jpegQS -q {level}, median over the pictures", eq, "{:.0f}")):
         print(title)
         for sub in ("420", "444"):
             print(f"  {sub}")
@@ -195,9 +196,9 @@ def summary(path):
                 cells = [f"q{q}:" + fmt.format(statistics.median(table[(scale, sub, q)]))
                          for q in QUALITIES if (scale, sub, q) in table]
                 print(f"    {scale:>3} %  " + " ".join(cells))
-    worse = sum(1 for r in rows if float(r["ba_qs6"]) > float(r["ba_jpeg"]))
-    print(f"rows: {len(rows)}; jpegQS -q 6 worse by SSIMULACRA2 in "
-          f"{sum(1 for r in rows if float(r['s2_qs6']) < float(r['s2_jpeg']))}, by Butteraugli in {worse}")
+    worse = sum(1 for r in rows if float(r[f"ba_qs{level}"]) > float(r["ba_jpeg"]))
+    worse_s2 = sum(1 for r in rows if float(r[f"s2_qs{level}"]) < float(r["s2_jpeg"]))
+    print(f"rows: {len(rows)}; jpegQS -q {level} worse by SSIMULACRA2 in {worse_s2}, by Butteraugli in {worse}")
 
 
 def main():
@@ -210,11 +211,12 @@ def main():
     ap.add_argument("--summary")
     ap.add_argument("--axes")
     ap.add_argument("--jpeg2png")
+    ap.add_argument("--level", type=int, choices=(3, 6), default=6)
     a = ap.parse_args()
     if a.summary:
-        summary(a.summary)
+        summary(a.summary, a.level)
     elif a.axes:
-        axes(a.axes, a.jpeg2png)
+        axes(a.axes, a.jpeg2png, a.level)
     else:
         measure(a)
 
