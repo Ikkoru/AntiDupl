@@ -40,6 +40,12 @@ namespace AntiDupl.NET.Core
         public uint height;
         public double blockiness;
         public double blurring;
+        /// <summary>How the file stores the image: lossless, with a palette, JPEG (see jpegQuality) or other lossy.</summary>
+        public CoreDll.CompressionType compression;
+        /// <summary>The IJG quality of a JPEG's own quantisation table, 1-100; 0 or less for other images.</summary>
+        public int jpegQuality;
+        /// <summary>Whether that table is the IJG table of that quality, rather than one it is nearest to.</summary>
+        public bool jpegQualityStandard;
         public CoreDll.adImageExifW exifInfo;
         //TODO: jpegPeaks -> New feature for Net.Core from WPF branch, not jet fully implemented
         public uint jpegPeaks;
@@ -55,6 +61,9 @@ namespace AntiDupl.NET.Core
             height = imageInfo.height;
             blockiness = imageInfo.blockiness;
             blurring = imageInfo.blurring;
+            compression = imageInfo.compression;
+            jpegQuality = imageInfo.jpegQuality;
+            jpegQualityStandard = imageInfo.jpegQualityStandard != CoreDll.FALSE;
             exifInfo = imageInfo.exifInfo;
         }
 
@@ -135,6 +144,43 @@ namespace AntiDupl.NET.Core
         public string GetBlurringString()
         {
             return blurring.ToString("F2");
+        }
+
+        /// <summary>
+        /// "lossless", "palette", a JPEG's "q85" ("~q85" when its table is not
+        /// the IJG one) or "lossy?" for a lossy file whose quality it does not state.
+        /// </summary>
+        public string GetQualityString()
+        {
+            switch (compression)
+            {
+                case CoreDll.CompressionType.Lossless: return "lossless";
+                case CoreDll.CompressionType.Palette: return "palette";
+                case CoreDll.CompressionType.Jpeg: return (jpegQualityStandard ? "q" : "~q") + jpegQuality.ToString();
+                case CoreDll.CompressionType.Lossy: return "lossy?";
+                default: return string.Empty;
+            }
+        }
+
+        /// <summary>
+        /// Which of two images is the worse by how they are stored: 1, 2, or 0
+        /// when that says nothing. Only a lossy file against a lossless one, or
+        /// two JPEGs of different quality: a palette file may be the picture as
+        /// it was made (pixel art) or a copy with its colours reduced, and a
+        /// lossy file of unknown quality ranks against no JPEG.
+        /// </summary>
+        public static int WorseQuality(CoreImageInfo first, CoreImageInfo second)
+        {
+            bool lossy1 = first.compression == CoreDll.CompressionType.Jpeg || first.compression == CoreDll.CompressionType.Lossy;
+            bool lossy2 = second.compression == CoreDll.CompressionType.Jpeg || second.compression == CoreDll.CompressionType.Lossy;
+            if (lossy1 && second.compression == CoreDll.CompressionType.Lossless)
+                return 1;
+            if (lossy2 && first.compression == CoreDll.CompressionType.Lossless)
+                return 2;
+            if (first.compression == CoreDll.CompressionType.Jpeg && second.compression == CoreDll.CompressionType.Jpeg &&
+                first.jpegQuality != second.jpegQuality)
+                return first.jpegQuality < second.jpegQuality ? 1 : 2;
+            return 0;
         }
 
         public string GetFileTimeString()

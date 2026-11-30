@@ -16,6 +16,7 @@
     <ClCompile Include="adImageInfo.cpp" />
     <ClCompile Include="adImageInfoStorage.cpp" />
     <ClCompile Include="adImageUtils.cpp" />
+    <ClCompile Include="adCompression.cpp" />
     <ClCompile Include="adInit.cpp" />
     <ClCompile Include="adLogger.cpp" />
     <ClCompile Include="adMistakeStorage.cpp" />
@@ -96,6 +97,7 @@
     <ClInclude Include="adImageInfo.h" />
     <ClInclude Include="adImageInfoStorage.h" />
     <ClInclude Include="adImageUtils.h" />
+    <ClInclude Include="adCompression.h" />
     <ClInclude Include="adInit.h" />
     <ClInclude Include="adLogger.h" />
     <ClInclude Include="adMistakeStorage.h" />

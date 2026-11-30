@@ -88,6 +88,10 @@ namespace ad
             return CompareValues(pFirst->blockiness, pSecond->blockiness);
         case AD_SORT_BY_SORTED_BLURRING:
             return CompareValues(pFirst->blurring, pSecond->blurring);
+        case AD_SORT_BY_SORTED_QUALITY:
+            // By compression class (the enum is in order), JPEGs by quality.
+            return CompareValues(pFirst->compression * 1000 + pFirst->jpegQuality,
+                pSecond->compression * 1000 + pSecond->jpegQuality);
         }
         return 0;
     }
@@ -106,6 +110,12 @@ namespace ad
 
     int TResult::SortedImage(TSortType sortType)
     {
+        // The quality types come after the others (the enum's values
+        // are kept in saved options), outside the ranges below.
+        if(sortType == AD_SORT_BY_SORTED_QUALITY || sortType == AD_SORT_BY_FIRST_QUALITY)
+            return 1;
+        if(sortType == AD_SORT_BY_SECOND_QUALITY)
+            return 2;
         if(sortType >= AD_SORT_BY_SORTED_PATH && sortType < AD_SORT_BY_SECOND_PATH)
             return 1;
         if(sortType >= AD_SORT_BY_SECOND_PATH && sortType < AD_SORT_BY_DEFECT)
@@ -115,6 +125,8 @@ namespace ad
 
     TSortType TResult::ImageSortType(TSortType sortType)
     {
+        if(sortType >= AD_SORT_BY_SORTED_QUALITY && sortType <= AD_SORT_BY_SECOND_QUALITY)
+            return AD_SORT_BY_SORTED_QUALITY;
         if(sortType >= AD_SORT_BY_SECOND_PATH)
             return adSortType(sortType + AD_SORT_BY_SORTED_PATH - AD_SORT_BY_SECOND_PATH);
         if(sortType >= AD_SORT_BY_FIRST_PATH)

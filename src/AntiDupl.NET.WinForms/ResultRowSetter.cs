@@ -290,6 +290,9 @@ namespace AntiDupl.NET.WinForms
             cells[(int)ResultsListView.ColumnsTypeVertical.FileSize].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
 
             cells[(int)ResultsListView.ColumnsTypeVertical.FileTime].Value = result.first.GetFileTimeString();
+
+            cells[(int)ResultsListView.ColumnsTypeVertical.Quality].Value = result.first.GetQualityString();
+            cells[(int)ResultsListView.ColumnsTypeVertical.Quality].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
         }
 
         /// <summary>
@@ -311,6 +314,8 @@ namespace AntiDupl.NET.WinForms
             cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstFileSize].Value = result.first.GetFileSizeString();
             cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstFileSize].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
             cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstFileTime].Value = result.first.GetFileTimeString();
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].Value = result.first.GetQualityString();
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
             
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileName].Value = "";
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileDirectory].Value = "";
@@ -495,6 +500,28 @@ namespace AntiDupl.NET.WinForms
             cells[(int)ResultsListView.ColumnsTypeVertical.Blurring].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
 
             cells[(int)ResultsListView.ColumnsTypeVertical.FileTime] = new DataGridViewDoubleTextBoxCell(result.first.GetFileTimeString(), result.second.GetFileTimeString());
+
+            doubleCell = new DataGridViewDoubleTextBoxCell(result.first.GetQualityString(), result.second.GetQualityString());
+            switch (CoreImageInfo.WorseQuality(result.first, result.second))
+            {
+                case 1: doubleCell.markType = DataGridViewDoubleTextBoxCell.MarkType.First; break;
+                case 2: doubleCell.markType = DataGridViewDoubleTextBoxCell.MarkType.Second; break;
+            }
+            cells[(int)ResultsListView.ColumnsTypeVertical.Quality] = doubleCell;
+            cells[(int)ResultsListView.ColumnsTypeVertical.Quality].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
+        }
+
+        /// <summary>
+        /// Which image of the pair has the lower JPEG quality: 1, 2, or 0 when
+        /// they are equal or either is not a JPEG (a quality says nothing then).
+        /// </summary>
+        private static int LowerQuality(CoreResult result)
+        {
+            if (result.first.jpegQuality <= 0 || result.second.jpegQuality <= 0)
+                return 0;
+            if (result.first.jpegQuality < result.second.jpegQuality)
+                return 1;
+            return result.first.jpegQuality > result.second.jpegQuality ? 2 : 0;
         }
 
         private void SetDuplPairToRowHorizontal(DataGridViewCellCollection cells, CoreResult result)
@@ -546,6 +573,13 @@ namespace AntiDupl.NET.WinForms
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileSize].Value = result.second.GetFileSizeString();
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileSize].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileTime].Value = result.second.GetFileTimeString();
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].Value = result.first.GetQualityString();
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].Value = result.second.GetQualityString();
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
+            int lowerQuality = CoreImageInfo.WorseQuality(result.first, result.second);
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].Style.ForeColor = lowerQuality == 1 ? ThemeColors.Worse : m_dataGridView.DefaultCellStyle.ForeColor;
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].Style.ForeColor = lowerQuality == 2 ? ThemeColors.Worse : m_dataGridView.DefaultCellStyle.ForeColor;
 
 
             if (result.first.size > result.second.size)

@@ -73,6 +73,17 @@ namespace AntiDupl.NET.Core.Original
             Temporary = 4,
         }
 
+        /// <summary>How a file stores its image, best first as the core sorts it; JPEGs then by quality.</summary>
+        public enum CompressionType : int
+        {
+            Undefined = -1,
+            None = 0,
+            Lossy = 1,
+            Jpeg = 2,
+            Palette = 3,
+            Lossless = 4,
+        }
+
         public enum SortType : int
         {
             ByType = 0,
@@ -118,6 +129,9 @@ namespace AntiDupl.NET.Core.Original
             ByGroup = 40,
             ByGroupSize = 41,
             ByHint = 42,
+            BySortedQuality = 43,
+            ByFirstQuality = 44,
+            BySecondQuality = 45,
         }
 
         public enum GlobalActionType : int
@@ -407,8 +421,14 @@ namespace AntiDupl.NET.Core.Original
             public uint height;
             public double blockiness;
             public double blurring;
+            public CompressionType compression;
+            public int jpegQuality;
+            public int jpegQualityStandard;
             public adImageExifW exifInfo;
-            public uint jpegPeaks;
+            // Field for field as AntiDupl.h's adImageInfoW, nothing more: the
+            // results come as an array read with this struct's size, so a
+            // field the core lacks shifts every result after the first, and
+            // their values become garbage (or an overflow in CoreResult).
         }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

@@ -267,6 +267,10 @@ namespace AntiDupl.NET.WinForms
         public string ResultsListView_SecondBlurring_Column_Text;
         public string ResultsListView_SecondFileSize_Column_Text;
         public string ResultsListView_SecondFileTime_Column_Text;
+        public string ResultsListView_Quality_Column_Text;
+        public string ResultsListView_FirstQuality_Column_Text;
+        public string ResultsListView_SecondQuality_Column_Text;
+        public string ImagePreviewPanel_Quality_ToolTip_Text;
 
         public string ResultsListViewContextMenu_DeleteDefectItem_Text;
         public string ResultsListViewContextMenu_DeleteFirstItem_Text;

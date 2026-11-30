@@ -98,7 +98,6 @@ namespace AntiDupl.NET.WPF.ViewModel
             Hint = a.hint;
 
             FirstFile.Path = a.first.path;
-            FirstFile.JpegPeaks = a.first.jpegPeaks;
             FirstFile.Blockiness = a.first.blockiness;
             FirstFile.Bluring = a.first.blurring;
             FirstFile.FileSize = a.first.size;
@@ -108,7 +107,6 @@ namespace AntiDupl.NET.WPF.ViewModel
             FirstFile.Time = a.first.time;
 
             SecondFile.Path = a.second.path;
-            SecondFile.JpegPeaks = a.second.jpegPeaks;
             SecondFile.Blockiness = a.second.blockiness;
             SecondFile.Bluring = a.second.blurring;
             SecondFile.FileSize = a.second.size;

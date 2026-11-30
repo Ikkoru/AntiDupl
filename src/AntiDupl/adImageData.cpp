@@ -111,7 +111,8 @@ namespace ad
 			pOptions->defect.checkOnDefect == TRUE ||
 			pOptions->defect.checkOnBlockiness == TRUE  ||
 			pOptions->defect.checkOnBlurring == TRUE) &&
-			(!data->filled || blockiness < 0 || blurring < 0 || !ShownAsOptionSays(pOptions)) &&
+			(!data->filled || blockiness < 0 || blurring < 0 || !ShownAsOptionSays(pOptions) ||
+			compression == AD_COMPRESSION_UNDEFINED) &&
 			type != AD_IMAGE_NONE;
 	}
 

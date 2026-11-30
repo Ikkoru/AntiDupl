@@ -57,6 +57,7 @@ namespace AntiDupl.NET.WinForms
             Blurring,
             FileSize,
             FileTime,
+            Quality,
             Size
         }
 
@@ -85,6 +86,8 @@ namespace AntiDupl.NET.WinForms
             SecondBlurring,
             SecondFileSize,
             SecondFileTime,
+            FirstQuality,
+            SecondQuality,
             Size
         }
 
@@ -212,6 +215,7 @@ namespace AntiDupl.NET.WinForms
                 Columns[(int)ColumnsTypeVertical.Blurring].Name = s.ResultsListView_Blurring_Column_Text;
                 Columns[(int)ColumnsTypeVertical.FileSize].Name = s.ResultsListView_FileSize_Column_Text;
                 Columns[(int)ColumnsTypeVertical.FileTime].Name = s.ResultsListView_FileTime_Column_Text;
+                Columns[(int)ColumnsTypeVertical.Quality].Name = s.ResultsListView_Quality_Column_Text;
             }
             if (m_options.resultsOptions.viewMode == ResultsOptions.ViewMode.HorizontalPairTable)
             {
@@ -231,6 +235,8 @@ namespace AntiDupl.NET.WinForms
                 Columns[(int)ColumnsTypeHorizontal.SecondBlurring].Name = s.ResultsListView_SecondBlurring_Column_Text;
                 Columns[(int)ColumnsTypeHorizontal.SecondFileSize].Name = s.ResultsListView_SecondFileSize_Column_Text;
                 Columns[(int)ColumnsTypeHorizontal.SecondFileTime].Name = s.ResultsListView_SecondFileTime_Column_Text;
+                Columns[(int)ColumnsTypeHorizontal.FirstQuality].Name = s.ResultsListView_FirstQuality_Column_Text;
+                Columns[(int)ColumnsTypeHorizontal.SecondQuality].Name = s.ResultsListView_SecondQuality_Column_Text;
             }
 
             m_mainSplitContainer.UpdateResults();
@@ -516,6 +522,9 @@ namespace AntiDupl.NET.WinForms
                     case ColumnsTypeVertical.Blurring:
                         sortType = CoreDll.SortType.BySortedBlurring;
                         break;
+                    case ColumnsTypeVertical.Quality:
+                        sortType = CoreDll.SortType.BySortedQuality;
+                        break;
                     case ColumnsTypeVertical.FileSize:
                         sortType = CoreDll.SortType.BySortedSize;
                         break;
@@ -593,6 +602,12 @@ namespace AntiDupl.NET.WinForms
                         break;
                     case ColumnsTypeHorizontal.SecondBlurring:
                         sortType = CoreDll.SortType.BySecondBlurring;
+                        break;
+                    case ColumnsTypeHorizontal.FirstQuality:
+                        sortType = CoreDll.SortType.ByFirstQuality;
+                        break;
+                    case ColumnsTypeHorizontal.SecondQuality:
+                        sortType = CoreDll.SortType.BySecondQuality;
                         break;
                     case ColumnsTypeHorizontal.SecondFileTime:
                         sortType = CoreDll.SortType.BySecondTime;

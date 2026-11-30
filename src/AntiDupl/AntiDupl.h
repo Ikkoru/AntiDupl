@@ -212,6 +212,9 @@ extern "C"
         AD_SORT_BY_GROUP = 40,
 		AD_SORT_BY_GROUP_SIZE = 41,
         AD_SORT_BY_HINT = 42,
+        AD_SORT_BY_SORTED_QUALITY = 43,
+        AD_SORT_BY_FIRST_QUALITY = 44,
+        AD_SORT_BY_SECOND_QUALITY = 45,
         AD_SORT_SIZE
     };
 
@@ -308,6 +311,18 @@ extern "C"
         AD_IMAGE_AVIF = 16,
         AD_IMAGE_JXL = 17,
         AD_IMAGE_SIZE
+    };
+
+    // How a file stores its image (adCompression.h), best first, as the
+    // results sort it: JPEGs then go by quality.
+    enum adCompressionType : adInt32
+    {
+        AD_COMPRESSION_UNDEFINED = -1, // not read yet
+        AD_COMPRESSION_NONE = 0,       // not an image
+        AD_COMPRESSION_LOSSY = 1,      // lossy, quality not stated in the file
+        AD_COMPRESSION_JPEG = 2,
+        AD_COMPRESSION_PALETTE = 3,    // lossless, with a palette
+        AD_COMPRESSION_LOSSLESS = 4,
     };
 
     enum adDefectType : adInt32
@@ -540,6 +555,9 @@ extern "C"
         adUInt32 height;
 		double blockiness;
 		double blurring;
+		adCompressionType compression;
+		adInt32 jpegQuality;
+		adBool jpegQualityStandard;
 		adExifInfoA exifInfo;
     };
     typedef adImageInfoA* adImageInfoPtrA;
@@ -557,6 +575,9 @@ extern "C"
         adUInt32 height;
  		double blockiness;
 		double blurring;
+		adCompressionType compression;
+		adInt32 jpegQuality;
+		adBool jpegQualityStandard;
 		adExifInfoW exifInfo;
    };
     typedef adImageInfoW* adImageInfoPtrW;

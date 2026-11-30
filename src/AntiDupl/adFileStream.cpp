@@ -136,6 +136,12 @@ namespace ad
 			Load(imageInfo.blurring); 
 		if(m_version > 3)
 			Load(imageInfo.imageExif);
+		if(m_version > 8)
+		{
+			Load(imageInfo.compression);
+			Load(imageInfo.jpegQuality);
+			Load(imageInfo.jpegQualityStandard);
+		}
 	}
 
 	void TInputFileStream::Load(TPixelData & pixelData) const
@@ -299,6 +305,9 @@ namespace ad
 		Save(imageInfo.blockiness); 
 		Save(imageInfo.blurring); 
 		Save(imageInfo.imageExif);
+		Save(imageInfo.compression);
+		Save(imageInfo.jpegQuality);
+		Save(imageInfo.jpegQualityStandard);
 	}
 
 	// Сохраняем пиксели изображения
