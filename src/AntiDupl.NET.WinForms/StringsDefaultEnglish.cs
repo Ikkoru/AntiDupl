@@ -270,6 +270,7 @@ namespace AntiDupl.NET.WinForms
             s.ResultsListView_FirstQuality_Column_Text = "1: Quality";
             s.ResultsListView_SecondQuality_Column_Text = "2: Quality";
             s.ImagePreviewPanel_Upscaled_ToolTip_Text = "Most likely blown up from a picture about the other's size: reduced to it, its strongest lines are softer than the other's (line detail {0:F2}; under 0.865 counts)";
+            s.ImagePreviewPanel_Reduced_ToolTip_Text = "The other, larger picture's strongest lines are as sharp as this one's at this size: a genuine larger copy, or an upscale sharpened afterwards or made by an AI upscaler (line detail {0:F2}; 0.865 and over counts)";
             s.ImagePreviewPanel_Quality_ToolTip_Text = "How the file stores the image: lossless; palette (lossless, 256 colours or fewer: the picture as made, or a copy with its colours reduced); a JPEG's quality, from its quantisation table (~ when the table is a program's own); lossy? (another lossy format, quality not stated). q50 in q90, q60 in LL (lossless): the pixels show an earlier JPEG save at q50 or q60, which counts. A JPEG's blocks can be removed afterwards (jpegQS), its detail stays: weigh its quality against another lossy format's by the pictures; a re-saved JPEG keeps most of the earlier blocks";
 
             s.ResultsListViewContextMenu_DeleteDefectItem_Text = "Delete defect pictures in selected results";
@@ -313,6 +314,7 @@ namespace AntiDupl.NET.WinForms
             s.ResultCountsPanel_CurrentShort_Text = "Cur.";
             s.ResultCountsPanel_SelectedShort_Text = "Select.";
             s.MainMenu_View_ShowNeighbourImageMenuItem_Text = "Show neighbour images";
+            s.MainMenu_View_ScaleMarksMenuItem_Text = "Mark blown-up and reduced copies (\u25B2 \u25BC)";
 
             s.MainMenu_SearchMenuItem_Text = "Search";
             s.MainMenu_Search_StartMenuItem_Text = "Start search";

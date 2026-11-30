@@ -109,6 +109,30 @@ namespace AntiDupl.NET.WinForms
             Resources.Strings.OnCurrentChange += new Resources.Strings.CurrentChangeHandler(UpdateStrings);
         }
         
+        // An image's size with its scale mark against the other image, and
+        // the parts drawn in the colour for worse: the lesser numbers and the
+        // mark. The mark goes first, where a narrow column can't cut it off
+        // as it cuts the end of a text. A pair not yet measured gets its mark
+        // when its row is built again (ResultsListView, on ScaleMarks.Measured).
+        private string SizeWithMark(CoreImageInfo image, CoreImageInfo other, out CharacterRange[] marks)
+        {
+            string size = image.GetImageSizeString();
+            CharacterRange[] lesser = DataGridViewMarkedTextBoxCell.LesserNumbers(image, other);
+            ScaleMarks scaleMarks = (m_dataGridView as ResultsListView)?.ScaleMarks;
+            double lineDetail;
+            char mark = scaleMarks == null ? '\0' : scaleMarks.Mark(image, other, true, out lineDetail);
+            if (mark == '\0')
+            {
+                marks = lesser;
+                return size;
+            }
+            List<CharacterRange> parts = new List<CharacterRange> { new CharacterRange(0, 1) };
+            foreach (CharacterRange number in lesser)
+                parts.Add(new CharacterRange(number.First + 2, number.Length));
+            marks = parts.ToArray();
+            return mark + " " + size;
+        }
+
         private void InitializeImages()
         {
             m_nullIcon = Resources.Images.GetNullImage();
@@ -465,9 +489,12 @@ namespace AntiDupl.NET.WinForms
             cells[(int)ResultsListView.ColumnsTypeVertical.FileDirectory] = new DataGridViewDoubleTextBoxCell(
               result.first.GetDirectoryString(), result.second.GetDirectoryString());
 
-            doubleCell = new DataGridViewDoubleTextBoxCell(result.first.GetImageSizeString(), result.second.GetImageSizeString());
-            doubleCell.firstMarks = DataGridViewMarkedTextBoxCell.LesserNumbers(result.first, result.second);
-            doubleCell.secondMarks = DataGridViewMarkedTextBoxCell.LesserNumbers(result.second, result.first);
+            CharacterRange[] firstSizeMarks, secondSizeMarks;
+            string firstSize = SizeWithMark(result.first, result.second, out firstSizeMarks);
+            string secondSize = SizeWithMark(result.second, result.first, out secondSizeMarks);
+            doubleCell = new DataGridViewDoubleTextBoxCell(firstSize, secondSize);
+            doubleCell.firstMarks = firstSizeMarks;
+            doubleCell.secondMarks = secondSizeMarks;
             cells[(int)ResultsListView.ColumnsTypeVertical.ImageSize] = doubleCell;
 
             doubleCell = new DataGridViewDoubleTextBoxCell(result.first.GetImageTypeString(), result.second.GetImageTypeString());
@@ -546,13 +573,16 @@ namespace AntiDupl.NET.WinForms
 
             for (int col = (int)ResultsListView.ColumnsTypeHorizontal.FirstFileName; col < (int)ResultsListView.ColumnsTypeHorizontal.Size; col++)
                 cells[col] = new DataGridViewTextBoxCell();
+            CharacterRange[] firstSizeMarks, secondSizeMarks;
+            string firstSize = SizeWithMark(result.first, result.second, out firstSizeMarks);
+            string secondSize = SizeWithMark(result.second, result.first, out secondSizeMarks);
             cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstImageSize] = new DataGridViewMarkedTextBoxCell
-                { marks = DataGridViewMarkedTextBoxCell.LesserNumbers(result.first, result.second) };
+                { marks = firstSizeMarks };
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondImageSize] = new DataGridViewMarkedTextBoxCell
-                { marks = DataGridViewMarkedTextBoxCell.LesserNumbers(result.second, result.first) };
+                { marks = secondSizeMarks };
             cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstFileName].Value = Path.GetFileName(result.first.path);
             cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstFileDirectory].Value = result.first.GetDirectoryString();
-            cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstImageSize].Value = result.first.GetImageSizeString();
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstImageSize].Value = firstSize;
             cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstImageType].Value = result.first.GetImageTypeString();
             cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstBlockiness].Value = result.first.GetBlockinessString();
             cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstBlockiness].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
@@ -564,7 +594,7 @@ namespace AntiDupl.NET.WinForms
 
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileName].Value = Path.GetFileName(result.second.path);
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileDirectory].Value = result.second.GetDirectoryString();
-            cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondImageSize].Value = result.second.GetImageSizeString();
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondImageSize].Value = secondSize;
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondImageType].Value = result.second.GetImageTypeString();
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondBlockiness].Value = result.second.GetBlockinessString();
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondBlockiness].Style.Alignment = DataGridViewContentAlignment.MiddleRight;

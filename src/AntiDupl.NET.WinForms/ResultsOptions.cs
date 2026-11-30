@@ -333,6 +333,29 @@ namespace AntiDupl.NET.WinForms
             }
         }
 
+        public event Action OnScaleMarksChange;
+        private bool m_showScaleMarks = true;
+        /// <summary>
+        /// The marks after a pair's image sizes: the larger blown up from
+        /// about the smaller's size, or the smaller a reduction (ScaleMarks).
+        /// </summary>
+        public bool ShowScaleMarks
+        {
+            get
+            {
+                return m_showScaleMarks;
+            }
+            set
+            {
+                if (m_showScaleMarks != value)
+                {
+                    m_showScaleMarks = value;
+                    if (OnScaleMarksChange != null)
+                        OnScaleMarksChange();
+                }
+            }
+        }
+
         public struct ColumnOptions
         {
             public bool visible;
@@ -382,6 +405,7 @@ namespace AntiDupl.NET.WinForms
             m_alignImagesToDivider = options.m_alignImagesToDivider;
             m_showResultCounts = options.m_showResultCounts;
             m_showNeighboursImages = options.m_showNeighboursImages;
+            m_showScaleMarks = options.m_showScaleMarks;
 
             options.CopyHighlightTo(this);
         }

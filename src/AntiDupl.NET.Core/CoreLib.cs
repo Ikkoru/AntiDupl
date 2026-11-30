@@ -630,13 +630,14 @@ namespace AntiDupl.NET.Core
         /// How much of the smaller picture's sharpness the larger keeps on its
         /// strongest lines, at the smaller's size, once laid over each other;
         /// under LineDetailUpscaled the larger was most likely blown up from about
-        /// the smaller's size. Pixels as ARGB32 rows without padding. 1 when the
-        /// core can't tell. Safe on any thread: the export holds no state.
+        /// the smaller's size. Pixels as ARGB32 rows without padding. NaN when
+        /// the core can't tell, which marks neither picture. Safe on any
+        /// thread: the export holds no state.
         /// </summary>
         public double LineDetail(byte[] first, int firstWidth, int firstHeight, byte[] second, int secondWidth, int secondHeight)
         {
             if (m_dll.adLineDetail == null)
-                return 1.0;
+                return double.NaN;
             GCHandle a = GCHandle.Alloc(first, GCHandleType.Pinned), b = GCHandle.Alloc(second, GCHandleType.Pinned);
             CoreDll.adBitmap[] bitmaps = new CoreDll.adBitmap[2];
             bitmaps[0] = new CoreDll.adBitmap { width = (uint)firstWidth, height = (uint)firstHeight, stride = firstWidth * 4,
@@ -651,7 +652,7 @@ namespace AntiDupl.NET.Core
             {
                 Error error = m_dll.adLineDetail(Marshal.UnsafeAddrOfPinnedArrayElement(bitmaps, 0),
                     Marshal.UnsafeAddrOfPinnedArrayElement(bitmaps, 1), hr.AddrOfPinnedObject(), ha.AddrOfPinnedObject());
-                return error == Error.Ok ? ratio[0] : 1.0;
+                return error == Error.Ok ? ratio[0] : double.NaN;
             }
             finally
             {

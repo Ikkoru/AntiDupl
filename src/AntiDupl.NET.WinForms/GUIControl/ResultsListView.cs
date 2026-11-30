@@ -144,6 +144,9 @@ namespace AntiDupl.NET.WinForms
             m_coreOptions = coreOptions;
             m_mainSplitContainer = mainSplitContainer;
             m_results = new CoreResult[0];
+            ScaleMarks = new ScaleMarks(m_core, m_options.resultsOptions, this);
+            ScaleMarks.Measured += OnScaleMarksMeasured;
+            m_options.resultsOptions.OnScaleMarksChange += RefreshScaleMarks;
             m_resultRowSetter = new ResultRowSetter(m_options, this);
             InitializeComponents();
             if(m_options.resultsOptions.viewMode == ResultsOptions.ViewMode.VerticalPairTable)
@@ -399,8 +402,34 @@ namespace AntiDupl.NET.WinForms
             }
         }
 
+        /// <summary>The marks after the image sizes, shared with the pair preview.</summary>
+        public ScaleMarks ScaleMarks { get; private set; }
+
+        // A row's cells are built when it is painted: the rows on screen are
+        // built again, now with the marks measured meanwhile.
+        private void OnScaleMarksMeasured()
+        {
+            if (m_results.Length == 0 || RowCount == 0)
+                return;
+            int first = Math.Max(0, FirstDisplayedScrollingRowIndex);
+            int last = Math.Min(RowCount - 1, first + DisplayedRowCount(true));
+            for (int i = first; i <= last; i++)
+            {
+                ((DataGridViewCustomRow)Rows[i]).updated = false;
+                InvalidateRow(i);
+            }
+        }
+
+        private void RefreshScaleMarks()
+        {
+            for (int i = 0; i < Rows.Count; i++)
+                ((DataGridViewCustomRow)Rows[i]).updated = false;
+            Invalidate();
+        }
+
         public void UpdateResults()
         {
+            ScaleMarks.ClearWaiting();
             GetResults();
             UpdateRows();
             Invalidate();

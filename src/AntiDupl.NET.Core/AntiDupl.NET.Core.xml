@@ -122,8 +122,9 @@
             How much of the smaller picture's sharpness the larger keeps on its
             strongest lines, at the smaller's size, once laid over each other;
             under LineDetailUpscaled the larger was most likely blown up from about
-            the smaller's size. Pixels as ARGB32 rows without padding. 1 when the
-            core can't tell. Safe on any thread: the export holds no state.
+            the smaller's size. Pixels as ARGB32 rows without padding. NaN when
+            the core can't tell, which marks neither picture. Safe on any
+            thread: the export holds no state.
             </summary>
         </member>
         <member name="F:AntiDupl.NET.Core.CoreLib.LineDetailUpscaled">

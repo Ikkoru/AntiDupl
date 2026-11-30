@@ -230,7 +230,7 @@ namespace AntiDupl.NET.WinForms
                 m_pictureBoxPanel.UpdateImage(currentImageInfo);
                 m_fileSizeLabel.Text = m_currentImageInfo.GetFileSizeString();
                 m_imageSizeLabel.Text = m_currentImageInfo.GetImageSizeString();
-                m_toolTip.SetToolTip(m_imageSizeLabel, null); // the upscale mark's, if the last pair had one
+                m_toolTip.SetToolTip(m_imageSizeLabel, null); // the scale mark's, if the last pair had one
                 m_imageBlocknessLabel.Text = m_currentImageInfo.GetBlockinessString();
                 m_imageBlurringLabel.Text = m_currentImageInfo.GetBlurringString();
                 m_imageTypeLabel.Text = m_currentImageInfo.type == CoreDll.ImageType.None ? "   " : m_currentImageInfo.GetImageTypeString();
@@ -336,17 +336,30 @@ namespace AntiDupl.NET.WinForms
         public Bitmap ShownBitmap { get { return m_pictureBoxPanel.Bitmap; } }
 
         /// <summary>
-        /// Marks this, the larger of the pair, as most likely blown up from about
-        /// the other's size: an arrow after its size, red, and why in its tooltip.
+        /// The scale mark after this image's size (ScaleMarks), red, and why in
+        /// the size's tooltip: UP for the larger of the pair blown up from about
+        /// the other's size, DOWN for the smaller when the other has detail of
+        /// its own, '\0' for none. Called for every pair shown, so a mark of the
+        /// last pair never stays on an image that is shown again.
         /// </summary>
-        public void ShowUpscaled(double lineDetail)
+        public void ShowScaleMark(char mark, double lineDetail)
         {
-            if (m_currentImageInfo == null || lineDetail >= CoreLib.LineDetailUpscaled)
+            if (m_currentImageInfo == null)
                 return;
             string size = m_currentImageInfo.GetImageSizeString();
-            m_imageSizeLabel.Text = size + " \u2191";
-            m_imageSizeLabel.AddMark(size.Length + 1, 1, ThemeColors.Worse);
-            m_toolTip.SetToolTip(m_imageSizeLabel, string.Format(Resources.Strings.Current.ImagePreviewPanel_Upscaled_ToolTip_Text, lineDetail));
+            m_imageSizeLabel.Text = mark == '\0' ? size : size + " " + mark;
+            if (m_neighbourImageInfo != null)
+                MarkDifferences();
+            else
+                m_imageSizeLabel.ClearMarks();
+            string tip = null;
+            if (mark != '\0')
+            {
+                m_imageSizeLabel.AddMark(size.Length + 1, 1, ThemeColors.Worse);
+                tip = string.Format(mark == ScaleMarks.UP ? Resources.Strings.Current.ImagePreviewPanel_Upscaled_ToolTip_Text :
+                    Resources.Strings.Current.ImagePreviewPanel_Reduced_ToolTip_Text, lineDetail);
+            }
+            m_toolTip.SetToolTip(m_imageSizeLabel, tip);
         }
 
         public void SetResult(CoreResult result)

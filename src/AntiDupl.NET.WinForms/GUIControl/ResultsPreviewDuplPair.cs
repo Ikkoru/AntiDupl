@@ -74,6 +74,22 @@ namespace AntiDupl.NET.WinForms
             OnOptionsChanged();
             m_options.OnChange += new Options.ChangeHandler(OnOptionsChanged);
             m_options.resultsOptions.OnHighlightDifferenceChange += new ResultsOptions.HighlightDifferenceChangeHandler(OnHighlightDifferenceChange);
+            // A pair measured by the list's background work, or the marks
+            // switched on or off; the sources of both may outlive this control.
+            Action measured = ShowScaleMarks, switched = OnScaleMarksSwitched;
+            m_resultsListView.ScaleMarks.Measured += measured;
+            m_options.resultsOptions.OnScaleMarksChange += switched;
+            Disposed += (sender, e) =>
+            {
+                m_resultsListView.ScaleMarks.Measured -= measured;
+                m_options.resultsOptions.OnScaleMarksChange -= switched;
+            };
+        }
+
+        private void OnScaleMarksSwitched()
+        {
+            if (m_currentSearchResult != null && !IsDisposed)
+                StartLineDetail();
         }
 
         private void InitializeComponents()
@@ -158,29 +174,48 @@ namespace AntiDupl.NET.WinForms
         private int m_lineDetailRequest;
 
         /// <summary>
-        /// For a pair of different sizes, whether the larger was blown up from
-        /// about the smaller's size (the core's line detail, on the two pictures
-        /// as decoded for the preview). In the background, 40-180 ms on pictures
-        /// up to 3000 px; the mark goes on only if the pair is still shown.
+        /// The scale marks of the pair shown (ScaleMarks): at once if the pair
+        /// was measured before, else measured on the two pictures as decoded
+        /// for the preview, in the background (40-180 ms on pictures up to
+        /// 3000 px); the marks go on only if the pair is still shown.
         /// </summary>
         private void StartLineDetail()
         {
             int request = ++m_lineDetailRequest;
+            ShowScaleMarks();
+            ScaleMarks marks = m_resultsListView.ScaleMarks;
+            CoreImageInfo firstInfo = m_currentSearchResult.first, secondInfo = m_currentSearchResult.second;
+            double measured;
+            if (!marks.Enabled || !ScaleMarks.Measurable(firstInfo, secondInfo) || marks.TryGet(firstInfo, secondInfo, out measured))
+                return;
             Bitmap first = m_firstImagePreviewPanel.ShownBitmap, second = m_secondImagePreviewPanel.ShownBitmap;
-            if (!m_core.SupportsLineDetail || first == null || second == null)
+            if (first == null || second == null || first.Width != firstInfo.width || second.Width != secondInfo.width)
+            {
+                marks.Mark(firstInfo, secondInfo, true, out measured); // decoded and measured in the background
                 return;
-            double firstArea = (double)first.Width * first.Height, secondArea = (double)second.Width * second.Height;
-            // 1.1 times as wide and high: below that, one can't be an upscale of the other.
-            if (Math.Max(firstArea, secondArea) < 1.21 * Math.Min(firstArea, secondArea))
-                return;
+            }
             byte[] a = Argb(first), b = Argb(second);
             int aw = first.Width, ah = first.Height, bw = second.Width, bh = second.Height;
-            ImagePreviewPanel larger = firstArea > secondArea ? m_firstImagePreviewPanel : m_secondImagePreviewPanel;
             System.Threading.Tasks.Task.Run(() => m_core.LineDetail(a, aw, ah, b, bw, bh)).ContinueWith(t =>
             {
-                if (request == m_lineDetailRequest && !IsDisposed && t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)
-                    larger.ShowUpscaled(t.Result);
+                if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)
+                    marks.Store(firstInfo, secondInfo, t.Result);
+                if (request == m_lineDetailRequest && !IsDisposed)
+                    ShowScaleMarks();
             }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        // The marks as measured so far: none for a pair not measured yet.
+        private void ShowScaleMarks()
+        {
+            if (m_currentSearchResult == null || IsDisposed)
+                return;
+            ScaleMarks marks = m_resultsListView.ScaleMarks;
+            double lineDetail;
+            char mark = marks.Mark(m_currentSearchResult.first, m_currentSearchResult.second, false, out lineDetail);
+            m_firstImagePreviewPanel.ShowScaleMark(mark, lineDetail);
+            mark = marks.Mark(m_currentSearchResult.second, m_currentSearchResult.first, false, out lineDetail);
+            m_secondImagePreviewPanel.ShowScaleMark(mark, lineDetail);
         }
 
         // A copy of the picture's pixels as ARGB32 rows without padding (in

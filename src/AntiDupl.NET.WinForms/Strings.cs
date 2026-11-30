@@ -274,6 +274,7 @@ namespace AntiDupl.NET.WinForms
         public string ResultsListView_SecondQuality_Column_Text;
         public string ImagePreviewPanel_Quality_ToolTip_Text;
         public string ImagePreviewPanel_Upscaled_ToolTip_Text;
+        public string ImagePreviewPanel_Reduced_ToolTip_Text;
 
         public string ResultsListViewContextMenu_DeleteDefectItem_Text;
         public string ResultsListViewContextMenu_DeleteFirstItem_Text;
@@ -316,6 +317,7 @@ namespace AntiDupl.NET.WinForms
         public string ResultCountsPanel_CurrentShort_Text;
         public string ResultCountsPanel_SelectedShort_Text;
         public string MainMenu_View_ShowNeighbourImageMenuItem_Text;
+        public string MainMenu_View_ScaleMarksMenuItem_Text;
 
         public string MainMenu_SearchMenuItem_Text;
         public string MainMenu_Search_StartMenuItem_Text;

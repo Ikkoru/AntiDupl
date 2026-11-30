@@ -68,6 +68,7 @@ namespace AntiDupl.NET.WinForms
         private ToolStripMenuItem m_view_proportionalImageViewMenuItem;
         private ToolStripMenuItem m_view_alignImagesMenuItem;
         private ToolStripMenuItem m_view_showNeighbourImageMenuItem;
+        private ToolStripMenuItem m_view_scaleMarksMenuItem;
 
         private ToolStripMenuItem m_searchMenuItem;
         private ToolStripMenuItem m_search_startMenuItem;
@@ -146,6 +147,7 @@ namespace AntiDupl.NET.WinForms
             m_view_proportionalImageViewMenuItem = InitFactory.MenuItem.Create(null, null, ViewItemCheckChangeAction, m_options.resultsOptions.ProportionalImageSize);
             m_view_alignImagesMenuItem = InitFactory.MenuItem.Create(null, null, ViewItemCheckChangeAction, m_options.resultsOptions.AlignImagesToDivider);
             m_view_showNeighbourImageMenuItem = InitFactory.MenuItem.Create(null, null, ViewItemCheckChangeAction, m_options.resultsOptions.ShowNeighboursImages);
+            m_view_scaleMarksMenuItem = InitFactory.MenuItem.Create(null, null, ViewItemCheckChangeAction, m_options.resultsOptions.ShowScaleMarks);
  
             m_viewMenuItem = new ToolStripMenuItem();
             m_viewMenuItem.DropDownItems.Add(m_view_toolMenuItem);
@@ -163,6 +165,7 @@ namespace AntiDupl.NET.WinForms
             m_viewMenuItem.DropDownItems.Add(m_view_proportionalImageViewMenuItem);
             m_viewMenuItem.DropDownItems.Add(m_view_alignImagesMenuItem);
             m_viewMenuItem.DropDownItems.Add(m_view_showNeighbourImageMenuItem);
+            m_viewMenuItem.DropDownItems.Add(m_view_scaleMarksMenuItem);
 
             m_search_startMenuItem = InitFactory.MenuItem.Create("StartMenu", null, StartSearchAction);
             m_search_refreshResultsMenuItem = InitFactory.MenuItem.Create("RefreshMenu", null, RefreshResultsAction);
@@ -237,6 +240,7 @@ namespace AntiDupl.NET.WinForms
                 m_view_showNeighbourImageMenuItem.Text = s.MainMenu_View_ShowNeighbourImageMenuItem_Text + String.Format(" ({0})", HotKeyOptions.Text(showNeighboursHotKey));
             else
                 m_view_showNeighbourImageMenuItem.Text = s.MainMenu_View_ShowNeighbourImageMenuItem_Text;
+            m_view_scaleMarksMenuItem.Text = s.MainMenu_View_ScaleMarksMenuItem_Text;
 
             m_searchMenuItem.Text = s.MainMenu_SearchMenuItem_Text;
             m_search_startMenuItem.Text = s.MainMenu_Search_StartMenuItem_Text;
@@ -277,6 +281,10 @@ namespace AntiDupl.NET.WinForms
             else if (item == m_view_showNeighbourImageMenuItem)
             {
                 m_options.resultsOptions.ShowNeighboursImages = item.Checked;
+            }
+            else if (item == m_view_scaleMarksMenuItem)
+            {
+                m_options.resultsOptions.ShowScaleMarks = item.Checked;
             }
             else if (item == m_view_alignImagesMenuItem)
             {
