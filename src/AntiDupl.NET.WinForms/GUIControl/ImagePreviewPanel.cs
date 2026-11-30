@@ -230,6 +230,7 @@ namespace AntiDupl.NET.WinForms
                 m_pictureBoxPanel.UpdateImage(currentImageInfo);
                 m_fileSizeLabel.Text = m_currentImageInfo.GetFileSizeString();
                 m_imageSizeLabel.Text = m_currentImageInfo.GetImageSizeString();
+                m_toolTip.SetToolTip(m_imageSizeLabel, null); // the upscale mark's, if the last pair had one
                 m_imageBlocknessLabel.Text = m_currentImageInfo.GetBlockinessString();
                 m_imageBlurringLabel.Text = m_currentImageInfo.GetBlurringString();
                 m_imageTypeLabel.Text = m_currentImageInfo.type == CoreDll.ImageType.None ? "   " : m_currentImageInfo.GetImageTypeString();
@@ -329,6 +330,23 @@ namespace AntiDupl.NET.WinForms
                 return true;
             }
             return false;
+        }
+
+        /// <summary>The picture shown, decoded at full size; null while none is.</summary>
+        public Bitmap ShownBitmap { get { return m_pictureBoxPanel.Bitmap; } }
+
+        /// <summary>
+        /// Marks this, the larger of the pair, as most likely blown up from about
+        /// the other's size: an arrow after its size, red, and why in its tooltip.
+        /// </summary>
+        public void ShowUpscaled(double lineDetail)
+        {
+            if (m_currentImageInfo == null || lineDetail >= CoreLib.LineDetailUpscaled)
+                return;
+            string size = m_currentImageInfo.GetImageSizeString();
+            m_imageSizeLabel.Text = size + " \u2191";
+            m_imageSizeLabel.AddMark(size.Length + 1, 1, ThemeColors.Worse);
+            m_toolTip.SetToolTip(m_imageSizeLabel, string.Format(Resources.Strings.Current.ImagePreviewPanel_Upscaled_ToolTip_Text, lineDetail));
         }
 
         public void SetResult(CoreResult result)

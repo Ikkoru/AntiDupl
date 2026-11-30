@@ -675,6 +675,14 @@ namespace AntiDupl.NET.Core.Original
         [DynamicModuleApi]
         public adLoadBitmapLetterboxW_fn adLoadBitmapLetterboxW = null;
 
+        // adLineDetail: how much of the smaller picture's sharpness the larger
+        // keeps on its strongest lines (under 0.865: blown up from about the
+        // smaller's size). Two adBitmap pointers, ARGB32.
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate Error adLineDetail_fn(IntPtr pFirst, IntPtr pSecond, IntPtr pRatio, IntPtr pAligned);
+        [DynamicModuleApi]
+        public adLineDetail_fn adLineDetail = null;
+
         // NEW: adLoadBitmapW + нативные (до ресайза) размеры изображения.
         // pNativeWidth/pNativeHeight — указатели на adUInt32 (NULL = не сообщать).
         [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Unicode)]

@@ -149,9 +149,59 @@ namespace AntiDupl.NET.WinForms
             m_currentSearchResult = currentSearchResult;
             m_firstImagePreviewPanel.SetResult(m_currentSearchResult);
             m_secondImagePreviewPanel.SetResult(m_currentSearchResult);
+            StartLineDetail();
             SetDifference();
             SetHint(m_currentSearchResult.hint);
             UpdateNextAndPreviousButtonEnabling();
+        }
+
+        private int m_lineDetailRequest;
+
+        /// <summary>
+        /// For a pair of different sizes, whether the larger was blown up from
+        /// about the smaller's size (the core's line detail, on the two pictures
+        /// as decoded for the preview). In the background, 40-180 ms on pictures
+        /// up to 3000 px; the mark goes on only if the pair is still shown.
+        /// </summary>
+        private void StartLineDetail()
+        {
+            int request = ++m_lineDetailRequest;
+            Bitmap first = m_firstImagePreviewPanel.ShownBitmap, second = m_secondImagePreviewPanel.ShownBitmap;
+            if (!m_core.SupportsLineDetail || first == null || second == null)
+                return;
+            double firstArea = (double)first.Width * first.Height, secondArea = (double)second.Width * second.Height;
+            // 1.1 times as wide and high: below that, one can't be an upscale of the other.
+            if (Math.Max(firstArea, secondArea) < 1.21 * Math.Min(firstArea, secondArea))
+                return;
+            byte[] a = Argb(first), b = Argb(second);
+            int aw = first.Width, ah = first.Height, bw = second.Width, bh = second.Height;
+            ImagePreviewPanel larger = firstArea > secondArea ? m_firstImagePreviewPanel : m_secondImagePreviewPanel;
+            System.Threading.Tasks.Task.Run(() => m_core.LineDetail(a, aw, ah, b, bw, bh)).ContinueWith(t =>
+            {
+                if (request == m_lineDetailRequest && !IsDisposed && t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)
+                    larger.ShowUpscaled(t.Result);
+            }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        // A copy of the picture's pixels as ARGB32 rows without padding (in
+        // memory B, G, R, A), taken on the UI thread: the bitmap may be
+        // replaced while the line detail runs.
+        static private byte[] Argb(Bitmap bitmap)
+        {
+            Rectangle rect = new Rectangle(0, 0, bitmap.Width, bitmap.Height);
+            System.Drawing.Imaging.BitmapData data = bitmap.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly,
+                System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                byte[] pixels = new byte[bitmap.Width * bitmap.Height * 4];
+                for (int y = 0; y < bitmap.Height; ++y)
+                    System.Runtime.InteropServices.Marshal.Copy(data.Scan0 + y * data.Stride, pixels, y * bitmap.Width * 4, bitmap.Width * 4);
+                return pixels;
+            }
+            finally
+            {
+                bitmap.UnlockBits(data);
+            }
         }
 
         static private Color MixColors(Color firstColor, int firstWeight, Color secondColor, int secondWeight)

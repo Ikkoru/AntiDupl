@@ -623,6 +623,45 @@ namespace AntiDupl.NET.Core
             }
         }
 
+        /// <summary>True if the core provides the adLineDetail export (the upscale mark).</summary>
+        public bool SupportsLineDetail => m_dll.adLineDetail != null;
+
+        /// <summary>
+        /// How much of the smaller picture's sharpness the larger keeps on its
+        /// strongest lines, at the smaller's size, once laid over each other;
+        /// under LineDetailUpscaled the larger was most likely blown up from about
+        /// the smaller's size. Pixels as ARGB32 rows without padding. 1 when the
+        /// core can't tell. Safe on any thread: the export holds no state.
+        /// </summary>
+        public double LineDetail(byte[] first, int firstWidth, int firstHeight, byte[] second, int secondWidth, int secondHeight)
+        {
+            if (m_dll.adLineDetail == null)
+                return 1.0;
+            GCHandle a = GCHandle.Alloc(first, GCHandleType.Pinned), b = GCHandle.Alloc(second, GCHandleType.Pinned);
+            CoreDll.adBitmap[] bitmaps = new CoreDll.adBitmap[2];
+            bitmaps[0] = new CoreDll.adBitmap { width = (uint)firstWidth, height = (uint)firstHeight, stride = firstWidth * 4,
+                format = CoreDll.PixelFormatType.Argb32, data = a.AddrOfPinnedObject() };
+            bitmaps[1] = new CoreDll.adBitmap { width = (uint)secondWidth, height = (uint)secondHeight, stride = secondWidth * 4,
+                format = CoreDll.PixelFormatType.Argb32, data = b.AddrOfPinnedObject() };
+            double[] ratio = new double[1];
+            int[] aligned = new int[1];
+            GCHandle hb = GCHandle.Alloc(bitmaps, GCHandleType.Pinned), hr = GCHandle.Alloc(ratio, GCHandleType.Pinned),
+                ha = GCHandle.Alloc(aligned, GCHandleType.Pinned);
+            try
+            {
+                Error error = m_dll.adLineDetail(Marshal.UnsafeAddrOfPinnedArrayElement(bitmaps, 0),
+                    Marshal.UnsafeAddrOfPinnedArrayElement(bitmaps, 1), hr.AddrOfPinnedObject(), ha.AddrOfPinnedObject());
+                return error == Error.Ok ? ratio[0] : 1.0;
+            }
+            finally
+            {
+                a.Free(); b.Free(); hb.Free(); hr.Free(); ha.Free();
+            }
+        }
+
+        /// <summary>Line detail under this: the larger of a pair was most likely blown up (AntiDupl.h, adLineDetail).</summary>
+        public const double LineDetailUpscaled = 0.865;
+
         /// <summary>True if the core provides the adLoadBitmapLetterboxW export (aspect-preserving decode).</summary>
         public bool SupportsLoadBitmapLetterbox => m_dll.adLoadBitmapLetterboxW != null;
 

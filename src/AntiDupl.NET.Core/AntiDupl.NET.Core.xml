@@ -114,6 +114,21 @@
             и ядро получит устаревший адрес (AV).
             </summary>
         </member>
+        <member name="P:AntiDupl.NET.Core.CoreLib.SupportsLineDetail">
+            <summary>True if the core provides the adLineDetail export (the upscale mark).</summary>
+        </member>
+        <member name="M:AntiDupl.NET.Core.CoreLib.LineDetail(System.Byte[],System.Int32,System.Int32,System.Byte[],System.Int32,System.Int32)">
+            <summary>
+            How much of the smaller picture's sharpness the larger keeps on its
+            strongest lines, at the smaller's size, once laid over each other;
+            under LineDetailUpscaled the larger was most likely blown up from about
+            the smaller's size. Pixels as ARGB32 rows without padding. 1 when the
+            core can't tell. Safe on any thread: the export holds no state.
+            </summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreLib.LineDetailUpscaled">
+            <summary>Line detail under this: the larger of a pair was most likely blown up (AntiDupl.h, adLineDetail).</summary>
+        </member>
         <member name="P:AntiDupl.NET.Core.CoreLib.SupportsLoadBitmapLetterbox">
             <summary>True if the core provides the adLoadBitmapLetterboxW export (aspect-preserving decode).</summary>
         </member>
