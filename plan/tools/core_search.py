@@ -97,7 +97,7 @@ import time
 
 MAX_PATH_EX = 32768
 MAX_EXIF_SIZE = 260
-AD_OPTIONS_COMPARE, AD_OPTIONS_ADVANCED = 1, 3
+AD_OPTIONS_COMPARE, AD_OPTIONS_DEFECT, AD_OPTIONS_ADVANCED = 1, 2, 3
 AD_PATH_SEARCH = 0
 AD_FILE_RESULT, AD_FILE_IMAGE_DATA_BASE = 1, 3
 AD_LOCAL_ACTION_MISTAKE, AD_TARGET_SELECTED = 13, 1
@@ -338,6 +338,7 @@ def main():
     ap.add_argument("--alpha-ignored", action="store_true")
     ap.add_argument("--ignore-transparent", action="store_true")
     ap.add_argument("--aligned-level", type=int)
+    ap.add_argument("--no-jpeg-history", action="store_true")
     ap.add_argument("--aligned-time", type=int)
     ap.add_argument("--drop-same-name", action="store_true")
     ap.add_argument("--save-results")
@@ -462,6 +463,17 @@ def main():
             if a.cache_percent is not None and back_adv.butteraugliCachePercent != a.cache_percent:
                 sys.exit(f"the core keeps a cache of {back_adv.butteraugliCachePercent} %, not {a.cache_percent}: "
                          "out of its range, or a core without the setting")
+        if a.no_jpeg_history:
+            # adDefectOptions: six ints, and readJpegHistory as a seventh in
+            # builds that have it (T68). A sentinel in the seventh tells
+            # whether the core wrote one.
+            defect = (ctypes.c_int32 * 16)()
+            defect[6] = 12345
+            core.adOptionsGet(h, AD_OPTIONS_DEFECT, defect)
+            if defect[6] == 12345:
+                sys.exit("--no-jpeg-history: this core has no such option")
+            defect[6] = 0
+            assert core.adOptionsSet(h, AD_OPTIONS_DEFECT, defect) == 0
 
         bufs = ((ctypes.c_wchar * (MAX_PATH_EX + 1)) * len(a.search_dir))()
         for buf, folder in zip(bufs, a.search_dir):
@@ -564,7 +576,7 @@ def main():
                         q = (("q" if i.jpegQualityStandard else "~q") + str(i.jpegQuality)) if c == 2 \
                             else COMPRESSION.get(c, "")
                         if getattr(i, "jpegTrace", 0) > 0 and (c == 4 or i.jpegTrace <= i.jpegQuality - 5):
-                            q += f" <- q{i.jpegTrace}"
+                            q = f"q{i.jpegTrace} in " + ("LL" if c == 4 else q)
                         f.write(f"{path}\t{kind}\t{i.width}\t{i.height}\t{i.blockiness}\t{i.blurring}\t{q}\n")
     finally:
         core.adRelease(h)
