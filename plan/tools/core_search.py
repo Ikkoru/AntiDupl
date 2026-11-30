@@ -577,6 +577,8 @@ def main():
                             else COMPRESSION.get(c, "")
                         if getattr(i, "jpegTrace", 0) > 0 and (c == 4 or i.jpegTrace <= i.jpegQuality - 5):
                             q = f"q{i.jpegTrace} in " + ("LL" if c == 4 else q)
+                        if c == 2 or (c == 4 and getattr(i, "jpegTrace", 0) > 0):
+                            q += "*"  # restorable, as the GUI marks it
                         f.write(f"{path}\t{kind}\t{i.width}\t{i.height}\t{i.blockiness}\t{i.blurring}\t{q}\n")
     finally:
         core.adRelease(h)
