@@ -139,6 +139,17 @@ Each is a property of one image, computed once and kept with its record, or of a
 
 Costs, as measured here: the file's table is read from its header; `jpeg_history` takes about 0.4 s per image on a 1536 px crop ([07](07-settings-study.md#which-copy-is-worse)); resdet about 0.9 s on a 1536 × 1018 picture, only for the larger image of a pair of different sizes; `line_detail` works on the pair's overlap at the smaller's size. Rebuilding a JPEG from a PNG takes 10-20 s per picture in Python, nearly all of it trying 100 qualities in 9 chroma layouts on one window, and is needed only for a lossless file with a JPEG trace.
 
+### Design draft (to settle with the user)
+
+Where it goes: the pair preview already shows, per image, file size, image size, type, blockiness and blurring in labels (`ImagePreviewPanel.SetImageInfo`), the worse of the pair's two values in `ThemeColors.Worse`; the horizontal results table has the same as columns (`ResultsListView.ColumnsTypeHorizontal`, `FirstBlockiness` …). The PR adds to both, computed in the core with the image's other data (`adDataCollector`, kept in the image database like blockiness), so a results list sorts by them without a new search.
+
+1. **Quality label**, per image: the JPEG quality as `q85`, from the file's table when it is a JPEG, else from the pixels' JPEG trace (`jpeg_history`), shown then as `PNG ← q60`; nothing for a file without either. A file whose table is not libjpeg's shows the nearest IJG quality with `≈`. Red on the lower of the pair, as the other labels.
+2. **Upscale mark**, per pair: on the larger image's size label, `↑ from 1024×768` (the smaller's size) when `line_detail`, on the overlap the transform gives, is under its threshold; red like the other worse values. resdet's question stays out of the PR: it is an external program, and its bar is not settled.
+3. **Restorable**, per image: for a JPEG (or a PNG with a JPEG trace) at or below about q85, where the restoration matters, the quality label adds `, restorable`; its tooltip says what the user's checks found, that jpegQS (`-q 3 -n 3`) removes the blocks to about a q100's and keeps the fine detail at about the file's own quality. The pair's red then goes by detail alone: a restorable q75 against an unrestorable q85 shows the q75 red on quality, as the q85 has more detail, but the blockiness label no longer counts against it. No jpegQS at run time: everything is read from the quality.
+4. **Not in the PR**: running jpegQS or rebuilding a PNG's JPEG (T40b) as an action, AI-upscale detection (no method exists), the detail measure itself (`detail_kept.py` judges restorers, not copies of a picture).
+
+Costs: the table is read from the header; `jpeg_history` about 0.4 s per image on a 1536 px crop, run only for lossless files; `line_detail` only on pairs of different sizes, on the overlap at the smaller's size.
+
 ## Tools
 
 `qs_gain.py` (with `--axes`, `--jpeg2png`), `upscale_grid.py` (with `--ai`), `upscale_check.py --resdet`, `ird_check.py`, `jpeg_rebuild_check.py`, `jpeg_from_pixels.py`, `jpegcoef\` and `palette_smooth.py`; see [tools/README.md](tools/README.md).
