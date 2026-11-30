@@ -18,13 +18,13 @@ function Make($c, $q, $std, $trace) {
 }
 $bad = 0
 $labels = @(
-    @('JPEG q85', $T::Jpeg, 85, 1, 0, 'q85*'),
-    @('JPEG, own table', $T::Jpeg, 90, 0, 0, '~q90*'),
-    @('JPEG re-saved from q50', $T::Jpeg, 90, 1, 50, 'q50 in q90*'),
-    @('JPEG, trace within margin', $T::Jpeg, 90, 1, 88, 'q90*'),
+    @('JPEG q85', $T::Jpeg, 85, 1, 0, 'q85'),
+    @('JPEG, own table', $T::Jpeg, 90, 0, 0, '~q90'),
+    @('JPEG re-saved from q50', $T::Jpeg, 90, 1, 50, 'q50 in q90'),
+    @('JPEG, trace within margin', $T::Jpeg, 90, 1, 88, 'q90'),
     @('lossless', $T::Lossless, 0, 0, 0, 'lossless'),
     @('lossless, not looked for', $T::Lossless, 0, 0, -1, 'lossless'),
-    @('lossless from a q60 JPEG', $T::Lossless, 0, 0, 60, 'q60 in LL*'),
+    @('lossless from a q60 JPEG', $T::Lossless, 0, 0, 60, 'q60 in LL'),
     @('palette', $T::Palette, 0, 0, -1, 'palette'),
     @('lossy, quality unknown', $T::Lossy, 0, 0, -1, 'lossy?')
 )
