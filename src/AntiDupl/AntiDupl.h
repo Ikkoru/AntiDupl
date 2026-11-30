@@ -732,6 +732,14 @@ extern "C"
                                                  adUInt32* pNativeWidth, adUInt32* pNativeHeight,
                                                  double* pBlurring, double* pBlockiness);
 
+    // How much of the smaller picture's sharpness the larger keeps on its
+    // strongest lines, at the smaller's size, after laying them over each
+    // other (adLineDetail.h): under 0.865, the larger was most likely blown
+    // up from a picture about the smaller's size. 1 for two pictures at
+    // about the same scale. ARGB32 pictures; *pAligned says whether they
+    // were laid over each other (the whole pictures are compared if not).
+    DLLAPI adError adLineDetail(adBitmapPtr pFirst, adBitmapPtr pSecond, double* pRatio, adBool* pAligned);
+
     /*------------Unicode/Ansi defines-------------------------------------------*/
 
 #ifdef UNICODE

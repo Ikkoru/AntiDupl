@@ -118,6 +118,7 @@
     <ClCompile Include="adImageUtils.cpp" />
     <ClCompile Include="adCompression.cpp" />
     <ClCompile Include="adJpegTrace.cpp" />
+    <ClCompile Include="adLineDetail.cpp" />
     <ClCompile Include="adIniFile.cpp" />
     <ClCompile Include="adInit.cpp" />
     <ClCompile Include="adJxl.cpp" />
@@ -173,6 +174,7 @@
     <ClInclude Include="adImageUtils.h" />
     <ClInclude Include="adCompression.h" />
     <ClInclude Include="adJpegTrace.h" />
+    <ClInclude Include="adLineDetail.h" />
     <ClInclude Include="adIniFile.h" />
     <ClInclude Include="adInit.h" />
     <ClInclude Include="adIO.h" />
