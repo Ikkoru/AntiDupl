@@ -182,17 +182,30 @@ class ExifInfoW(ctypes.Structure):
         ("imageDescription", "equipMake", "equipModel", "softwareUsed", "dateTime", "artist", "userComment")]
 
 
-class ImageInfoW(ctypes.Structure):
-    _fields_ = [("id", ctypes.c_size_t), ("path", ctypes.c_wchar * MAX_PATH_EX),
-                ("size", ctypes.c_uint64), ("time", ctypes.c_uint64), ("hash", ctypes.c_uint32),
-                ("type", ctypes.c_int32), ("width", ctypes.c_uint32), ("height", ctypes.c_uint32),
-                ("blockiness", ctypes.c_double), ("blurring", ctypes.c_double), ("exifInfo", ExifInfoW)]
+def image_info(jpeg_quality):
+    class ImageInfoW(ctypes.Structure):
+        _fields_ = [("id", ctypes.c_size_t), ("path", ctypes.c_wchar * MAX_PATH_EX),
+                    ("size", ctypes.c_uint64), ("time", ctypes.c_uint64), ("hash", ctypes.c_uint32),
+                    ("type", ctypes.c_int32), ("width", ctypes.c_uint32), ("height", ctypes.c_uint32),
+                    ("blockiness", ctypes.c_double), ("blurring", ctypes.c_double)] + \
+                   ([("jpegQuality", ctypes.c_int32), ("jpegQualityStandard", ctypes.c_int32)] if jpeg_quality else []) + \
+                   [("exifInfo", ExifInfoW)]
+    return ImageInfoW
 
 
-class ResultW(ctypes.Structure):
-    _fields_ = [("type", ctypes.c_int32), ("first", ImageInfoW), ("second", ImageInfoW),
-                ("defect", ctypes.c_int32), ("difference", ctypes.c_double), ("transform", ctypes.c_int32),
-                ("group", ctypes.c_size_t), ("groupSize", ctypes.c_size_t), ("hint", ctypes.c_int32)]
+def result_layout(jpeg_quality):
+    class ResultW(ctypes.Structure):
+        _fields_ = [("type", ctypes.c_int32), ("first", image_info(jpeg_quality)),
+                    ("second", image_info(jpeg_quality)),
+                    ("defect", ctypes.c_int32), ("difference", ctypes.c_double), ("transform", ctypes.c_int32),
+                    ("group", ctypes.c_size_t), ("groupSize", ctypes.c_size_t), ("hint", ctypes.c_int32)]
+    return ResultW
+
+
+# Builds that read a JPEG's quality from its table (T68) hold it in two
+# more fields after blurring, which moves everything after them; which
+# layout a build has is told from its first result (get_results).
+RESULT_LAYOUTS = (result_layout(True), result_layout(False))
 
 
 def ascii(s):
@@ -206,8 +219,31 @@ def describe(info):
     return f"{ascii(os.path.basename(info.path))}: {kind} {info.width}x{info.height} exif: {' '.join(exif) or '-'}"
 
 
+def plausible(result):
+    """Whether a result read with some layout makes sense: a pair's second
+    path is a Windows path, the type and image types are in range."""
+    p = result.second.path if result.type == AD_RESULT_DUPL_IMAGE_PAIR else result.first.path
+    return result.type in (AD_RESULT_DEFECT_IMAGE, AD_RESULT_DUPL_IMAGE_PAIR) and \
+        (p[1:3] == ":\\" or p.startswith("\\\\")) and 0 <= result.first.type < len(IMAGE_TYPES)
+
+
+def result_type(core, h):
+    """The result layout of this build: the first that reads the first
+    result plausibly (the larger layout's buffer holds either)."""
+    raw = (ctypes.c_byte * ctypes.sizeof(RESULT_LAYOUTS[0]))()
+    start, count = ctypes.c_size_t(0), ctypes.c_size_t(1)
+    core.adResultGetW(h, ctypes.byref(start), raw, ctypes.byref(count))
+    if count.value == 0:
+        return RESULT_LAYOUTS[0]
+    for layout in RESULT_LAYOUTS:
+        if plausible(layout.from_buffer_copy(bytes(raw)[:ctypes.sizeof(layout)])):
+            return layout
+    raise SystemExit("cannot tell this build's result layout")
+
+
 def get_results(core, h):
     results, page_size = [], 256
+    ResultW = result_type(core, h)
     while True:
         start, count = ctypes.c_size_t(len(results)), ctypes.c_size_t(page_size)
         page = (ResultW * page_size)()
@@ -516,11 +552,14 @@ def main():
                     print(f"  {images[path]}")
             if a.images:
                 with open(a.images, "w", encoding="utf-8", newline="\n") as f:
-                    f.write("path\ttype\twidth\theight\tblockiness\tblurring\n")
+                    f.write("path\ttype\twidth\theight\tblockiness\tblurring\tjpeg_quality\n")
                     for path in sorted(values):
                         i = values[path]
                         kind = IMAGE_TYPES[i.type] if 0 <= i.type < len(IMAGE_TYPES) else str(i.type)
-                        f.write(f"{path}\t{kind}\t{i.width}\t{i.height}\t{i.blockiness}\t{i.blurring}\n")
+                        # Empty for a build without the quality fields, and for non-JPEGs.
+                        q = getattr(i, "jpegQuality", 0)
+                        q = "" if q <= 0 else (str(q) if i.jpegQualityStandard else f"~{q}")
+                        f.write(f"{path}\t{kind}\t{i.width}\t{i.height}\t{i.blockiness}\t{i.blurring}\t{q}\n")
     finally:
         core.adRelease(h)
     return 0
