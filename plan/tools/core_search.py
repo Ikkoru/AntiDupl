@@ -189,7 +189,7 @@ def image_info(jpeg_quality):
                     ("type", ctypes.c_int32), ("width", ctypes.c_uint32), ("height", ctypes.c_uint32),
                     ("blockiness", ctypes.c_double), ("blurring", ctypes.c_double)] + \
                    ([("compression", ctypes.c_int32), ("jpegQuality", ctypes.c_int32),
-                     ("jpegQualityStandard", ctypes.c_int32)] if jpeg_quality else []) + \
+                     ("jpegQualityStandard", ctypes.c_int32), ("jpegTrace", ctypes.c_int32)] if jpeg_quality else []) + \
                    [("exifInfo", ExifInfoW)]
     return ImageInfoW
 
@@ -203,8 +203,8 @@ def result_layout(jpeg_quality):
     return ResultW
 
 
-# Builds that classify how a file stores its image (T68) hold the class
-# and a JPEG's quality in three more fields after blurring, which moves
+# Builds that classify how a file stores its image (T68) hold the class,
+# a JPEG's quality and the JPEG trace in four more fields after blurring, which moves
 # everything after them; which layout a build has is told from its first
 # result (get_results).
 COMPRESSION = {1: "lossy?", 3: "palette", 4: "lossless"}
@@ -563,6 +563,8 @@ def main():
                         c = getattr(i, "compression", 0)
                         q = (("q" if i.jpegQualityStandard else "~q") + str(i.jpegQuality)) if c == 2 \
                             else COMPRESSION.get(c, "")
+                        if getattr(i, "jpegTrace", 0) > 0 and (c == 4 or i.jpegTrace <= i.jpegQuality - 5):
+                            q += f" <- q{i.jpegTrace}"
                         f.write(f"{path}\t{kind}\t{i.width}\t{i.height}\t{i.blockiness}\t{i.blurring}\t{q}\n")
     finally:
         core.adRelease(h)
