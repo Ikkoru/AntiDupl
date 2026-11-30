@@ -268,7 +268,7 @@ namespace AntiDupl.NET.WinForms
             s.ResultsListView_Quality_Column_Text = "Качество";
             s.ResultsListView_FirstQuality_Column_Text = "1: Качество";
             s.ResultsListView_SecondQuality_Column_Text = "2: Качество";
-            s.ImagePreviewPanel_Quality_ToolTip_Text = "Как файл хранит изображение: lossless — без потерь; palette — без потерь, с палитрой (не больше 256 цветов: как нарисовано или с урезанными цветами); качество JPEG по таблице квантования (~, если таблица своя у программы); lossy? — другой формат с потерями, качество не указано. q50 in q90, q60 in LL (lossless, без потерь): по пикселям видно прежнее сохранение в JPEG с качеством 50 или 60, оно и считается";
+            s.ImagePreviewPanel_Quality_ToolTip_Text = "Как файл хранит изображение: lossless — без потерь; palette — без потерь, с палитрой (не больше 256 цветов: как нарисовано или с урезанными цветами); качество JPEG по таблице квантования (~, если таблица своя у программы); lossy? — другой формат с потерями, качество не указано. q50 in q90, q60 in LL (lossless, без потерь): по пикселям видно прежнее сохранение в JPEG с качеством 50 или 60, оно и считается. Блочность JPEG можно потом убрать (jpegQS), детали остаются: сравнивать его качество с другим форматом с потерями - по самим картинкам; пересохранённый JPEG сохраняет бóльшую часть прежней блочности";
 
             s.ResultsListViewContextMenu_DeleteDefectItem_Text = "Удалить испорченные картинки в выделенных результатах";
             s.ResultsListViewContextMenu_DeleteFirstItem_Text = "Удалить первые картинки в выделенных результатах";

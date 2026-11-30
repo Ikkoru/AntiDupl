@@ -615,12 +615,16 @@ namespace AntiDupl.NET.WinForms
                 }
             }
 
+            // A Quality column's first click puts the best first, as one looks
+            // for the copy to keep; every other column starts ascending.
+            bool descendingFirst = sortType == CoreDll.SortType.BySortedQuality ||
+                sortType == CoreDll.SortType.ByFirstQuality || sortType == CoreDll.SortType.BySecondQuality;
             ListSortDirection direction = ListSortDirection.Ascending;
             switch (dataGridViewColumn.HeaderCell.SortGlyphDirection)
             {
                 case SortOrder.None:
-                    direction = ListSortDirection.Ascending;
-                    dataGridViewColumn.HeaderCell.SortGlyphDirection = SortOrder.Ascending;
+                    direction = descendingFirst ? ListSortDirection.Descending : ListSortDirection.Ascending;
+                    dataGridViewColumn.HeaderCell.SortGlyphDirection = descendingFirst ? SortOrder.Descending : SortOrder.Ascending;
                     break;
                 case SortOrder.Ascending:
                     direction = ListSortDirection.Descending;
