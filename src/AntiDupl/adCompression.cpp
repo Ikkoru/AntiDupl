@@ -334,7 +334,7 @@ namespace ad
 	{
 		TCompression result;
 		result.type = AD_COMPRESSION_LOSSY;  // no table to read: quality unknown
-		int table[64];
+		int * table = result.table;
 		if (data == NULL || !ReadLumaTable(data, size, table))
 			return result;
 		result.type = AD_COMPRESSION_JPEG;

@@ -141,6 +141,7 @@ namespace ad
 			Load(imageInfo.compression);
 			Load(imageInfo.jpegQuality);
 			Load(imageInfo.jpegQualityStandard);
+			Load(imageInfo.jpegTrace);
 		}
 	}
 
@@ -308,6 +309,7 @@ namespace ad
 		Save(imageInfo.compression);
 		Save(imageInfo.jpegQuality);
 		Save(imageInfo.jpegQualityStandard);
+		Save(imageInfo.jpegTrace);
 	}
 
 	// Сохраняем пиксели изображения

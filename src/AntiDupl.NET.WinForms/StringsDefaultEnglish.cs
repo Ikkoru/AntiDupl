@@ -115,6 +115,7 @@ namespace AntiDupl.NET.WinForms
             s.CoreOptionsForm_CheckOnBlockinessOnlyNotJpegCheckBox_Text = "Check on blockiness only on not Jpeg";
             s.CoreOptionsForm_CheckOnBlurringCheckBox_Text = "Check on blurring";
             s.CoreOptionsForm_BlurringThresholdLabeledComboBox_Text = "Blurring threshold";
+            s.CoreOptionsForm_ReadJpegHistoryCheckBox_Text = "Find JPEG re-encodes (LL: lossless)";
 
             s.CoreOptionsForm_AdvancedTabPage_Text = "Advanced";
             s.CoreOptionsForm_DeleteToRecycleBinCheckBox_Text = "Delete to recycle bin";
@@ -267,7 +268,7 @@ namespace AntiDupl.NET.WinForms
             s.ResultsListView_Quality_Column_Text = "Quality";
             s.ResultsListView_FirstQuality_Column_Text = "1: Quality";
             s.ResultsListView_SecondQuality_Column_Text = "2: Quality";
-            s.ImagePreviewPanel_Quality_ToolTip_Text = "How the file stores the image: lossless; palette (lossless, 256 colours or fewer: the picture as made, or a copy with its colours reduced); a JPEG's quality, from its quantisation table (~ when the table is a program's own); lossy? (another lossy format, quality not stated)";
+            s.ImagePreviewPanel_Quality_ToolTip_Text = "How the file stores the image: lossless; palette (lossless, 256 colours or fewer: the picture as made, or a copy with its colours reduced); a JPEG's quality, from its quantisation table (~ when the table is a program's own); lossy? (another lossy format, quality not stated). q50 in q90, q60 in LL (lossless): the pixels show an earlier JPEG save at q50 or q60, which counts";
 
             s.ResultsListViewContextMenu_DeleteDefectItem_Text = "Delete defect pictures in selected results";
             s.ResultsListViewContextMenu_DeleteFirstItem_Text = "Delete first pictures in selected results";

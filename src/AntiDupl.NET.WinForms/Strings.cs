@@ -118,6 +118,7 @@ namespace AntiDupl.NET.WinForms
         public string CoreOptionsForm_CheckOnBlockinessOnlyNotJpegCheckBox_Text;
         public string CoreOptionsForm_CheckOnBlurringCheckBox_Text;
         public string CoreOptionsForm_BlurringThresholdLabeledComboBox_Text;
+        public string CoreOptionsForm_ReadJpegHistoryCheckBox_Text;
 
         public string CoreOptionsForm_AdvancedTabPage_Text;
         public string CoreOptionsForm_DeleteToRecycleBinCheckBox_Text;

@@ -115,6 +115,7 @@ namespace AntiDupl.NET.WinForms
             s.CoreOptionsForm_CheckOnBlockinessOnlyNotJpegCheckBox_Text = "Проверять на блочность только для не Jpeg";
             s.CoreOptionsForm_CheckOnBlurringCheckBox_Text = "Проверять на размытость";
             s.CoreOptionsForm_BlurringThresholdLabeledComboBox_Text = "Порог размытости";
+            s.CoreOptionsForm_ReadJpegHistoryCheckBox_Text = "Находить пересохранения JPEG (LL: без потерь)";
 
             s.CoreOptionsForm_AdvancedTabPage_Text = "Дополнительные";
             s.CoreOptionsForm_DeleteToRecycleBinCheckBox_Text = "Удалять в корзину";
@@ -267,7 +268,7 @@ namespace AntiDupl.NET.WinForms
             s.ResultsListView_Quality_Column_Text = "Качество";
             s.ResultsListView_FirstQuality_Column_Text = "1: Качество";
             s.ResultsListView_SecondQuality_Column_Text = "2: Качество";
-            s.ImagePreviewPanel_Quality_ToolTip_Text = "Как файл хранит изображение: lossless — без потерь; palette — без потерь, с палитрой (не больше 256 цветов: как нарисовано или с урезанными цветами); качество JPEG по таблице квантования (~, если таблица своя у программы); lossy? — другой формат с потерями, качество не указано";
+            s.ImagePreviewPanel_Quality_ToolTip_Text = "Как файл хранит изображение: lossless — без потерь; palette — без потерь, с палитрой (не больше 256 цветов: как нарисовано или с урезанными цветами); качество JPEG по таблице квантования (~, если таблица своя у программы); lossy? — другой формат с потерями, качество не указано. q50 in q90, q60 in LL (lossless, без потерь): по пикселям видно прежнее сохранение в JPEG с качеством 50 или 60, оно и считается";
 
             s.ResultsListViewContextMenu_DeleteDefectItem_Text = "Удалить испорченные картинки в выделенных результатах";
             s.ResultsListViewContextMenu_DeleteFirstItem_Text = "Удалить первые картинки в выделенных результатах";

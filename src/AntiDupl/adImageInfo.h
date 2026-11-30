@@ -47,6 +47,10 @@ namespace ad
 		adCompressionType compression;
 		TInt32 jpegQuality;
 		bool jpegQualityStandard;
+		// The IJG quality of the strongest JPEG save the pixels show, whatever
+		// the format now (adJpegTrace.h); 0 when none shows, -1 when not looked
+		// for (the option is off, or the file is neither lossless nor JPEG).
+		TInt32 jpegTrace;
 		TImageExif imageExif;
 
         size_t index;

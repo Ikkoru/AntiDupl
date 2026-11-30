@@ -46,6 +46,8 @@ namespace AntiDupl.NET.Core
         public int jpegQuality;
         /// <summary>Whether that table is the IJG table of that quality, rather than one it is nearest to.</summary>
         public bool jpegQualityStandard;
+        /// <summary>The IJG quality of the strongest JPEG save the pixels show, whatever the format now; 0 when none.</summary>
+        public int jpegTrace;
         public CoreDll.adImageExifW exifInfo;
         //TODO: jpegPeaks -> New feature for Net.Core from WPF branch, not jet fully implemented
         public uint jpegPeaks;
@@ -64,6 +66,7 @@ namespace AntiDupl.NET.Core
             compression = imageInfo.compression;
             jpegQuality = imageInfo.jpegQuality;
             jpegQualityStandard = imageInfo.jpegQualityStandard != CoreDll.FALSE;
+            jpegTrace = imageInfo.jpegTrace;
             exifInfo = imageInfo.exifInfo;
         }
 
@@ -148,15 +151,20 @@ namespace AntiDupl.NET.Core
 
         /// <summary>
         /// "lossless", "palette", a JPEG's "q85" ("~q85" when its table is not
-        /// the IJG one) or "lossy?" for a lossy file whose quality it does not state.
+        /// the IJG one) or "lossy?" for a lossy file whose quality it does not state;
+        /// with an earlier JPEG save its pixels show, "q50 in q90" or "q60 in LL"
+        /// (a lossless file).
         /// </summary>
         public string GetQualityString()
         {
             switch (compression)
             {
-                case CoreDll.CompressionType.Lossless: return "lossless";
+                case CoreDll.CompressionType.Lossless:
+                    return jpegTrace > 0 ? "q" + jpegTrace.ToString() + " in LL" : "lossless";
                 case CoreDll.CompressionType.Palette: return "palette";
-                case CoreDll.CompressionType.Jpeg: return (jpegQualityStandard ? "q" : "~q") + jpegQuality.ToString();
+                case CoreDll.CompressionType.Jpeg:
+                    string own = (jpegQualityStandard ? "q" : "~q") + jpegQuality.ToString();
+                    return EffectiveJpegQuality() < jpegQuality ? "q" + jpegTrace.ToString() + " in " + own : own;
                 case CoreDll.CompressionType.Lossy: return "lossy?";
                 default: return string.Empty;
             }
@@ -171,16 +179,35 @@ namespace AntiDupl.NET.Core
         /// </summary>
         public static int WorseQuality(CoreImageInfo first, CoreImageInfo second)
         {
-            bool lossy1 = first.compression == CoreDll.CompressionType.Jpeg || first.compression == CoreDll.CompressionType.Lossy;
-            bool lossy2 = second.compression == CoreDll.CompressionType.Jpeg || second.compression == CoreDll.CompressionType.Lossy;
-            if (lossy1 && second.compression == CoreDll.CompressionType.Lossless)
+            int q1 = first.EffectiveJpegQuality(), q2 = second.EffectiveJpegQuality();
+            bool lossy1 = q1 > 0 || first.compression == CoreDll.CompressionType.Lossy;
+            bool lossy2 = q2 > 0 || second.compression == CoreDll.CompressionType.Lossy;
+            bool lossless1 = first.compression == CoreDll.CompressionType.Lossless && q1 == 0;
+            bool lossless2 = second.compression == CoreDll.CompressionType.Lossless && q2 == 0;
+            if (lossy1 && lossless2)
                 return 1;
-            if (lossy2 && first.compression == CoreDll.CompressionType.Lossless)
+            if (lossy2 && lossless1)
                 return 2;
-            if (first.compression == CoreDll.CompressionType.Jpeg && second.compression == CoreDll.CompressionType.Jpeg &&
-                first.jpegQuality != second.jpegQuality)
-                return first.jpegQuality < second.jpegQuality ? 1 : 2;
+            if (q1 > 0 && q2 > 0 && q1 != q2)
+                return q1 < q2 ? 1 : 2;
             return 0;
+        }
+
+        /// <summary>
+        /// The JPEG quality in effect, 0 when the image shows none: a JPEG's own,
+        /// or its trace when that is at least JPEG_TRACE_MARGIN lower (beyond the
+        /// trace's error; a JPEG re-saved from a stronger one); a lossless
+        /// file's trace (one made from a JPEG). As the core's sort does it
+        /// (adResult.cpp, QualityKey).
+        /// </summary>
+        public int EffectiveJpegQuality()
+        {
+            const int JPEG_TRACE_MARGIN = 5;
+            if (compression == CoreDll.CompressionType.Lossless)
+                return jpegTrace > 0 ? jpegTrace : 0;  // -1: not looked for
+            if (compression != CoreDll.CompressionType.Jpeg)
+                return 0;
+            return jpegTrace > 0 && jpegTrace <= jpegQuality - JPEG_TRACE_MARGIN ? jpegTrace : jpegQuality;
         }
 
         public string GetFileTimeString()

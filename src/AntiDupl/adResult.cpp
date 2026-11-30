@@ -60,6 +60,26 @@ namespace ad
     {
     }
 
+    // The quality an image sorts by: its compression class (the enum is in
+    // order), then a JPEG's quality, both as its JPEG trace leaves them: a
+    // lossless file made from a q60 JPEG sorts as a q60 JPEG, and so does a
+    // q90 JPEG re-saved from it. A JPEG's trace counts only when it is
+    // JPEG_TRACE_MARGIN under the file's own quality, beyond the trace's
+    // error; the C# side (CoreImageInfo.EffectiveJpegQuality) does the same.
+    static int QualityKey(TImageInfoPtr p)
+    {
+        const int JPEG_TRACE_MARGIN = 5;
+        int type = p->compression, quality = p->jpegQuality;
+        if (p->jpegTrace > 0 && type == AD_COMPRESSION_LOSSLESS)
+        {
+            type = AD_COMPRESSION_JPEG;
+            quality = p->jpegTrace;
+        }
+        else if (p->jpegTrace > 0 && type == AD_COMPRESSION_JPEG && p->jpegTrace <= quality - JPEG_TRACE_MARGIN)
+            quality = p->jpegTrace;
+        return type * 1000 + quality;
+    }
+
     int TResult::ImageInfoCompare(TImageInfoPtr pFirst, TImageInfoPtr pSecond, TSortType sortType)
     {
         switch(sortType)
@@ -89,9 +109,7 @@ namespace ad
         case AD_SORT_BY_SORTED_BLURRING:
             return CompareValues(pFirst->blurring, pSecond->blurring);
         case AD_SORT_BY_SORTED_QUALITY:
-            // By compression class (the enum is in order), JPEGs by quality.
-            return CompareValues(pFirst->compression * 1000 + pFirst->jpegQuality,
-                pSecond->compression * 1000 + pSecond->jpegQuality);
+            return CompareValues(QualityKey(pFirst), QualityKey(pSecond));
         }
         return 0;
     }

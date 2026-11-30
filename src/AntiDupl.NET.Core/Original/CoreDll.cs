@@ -340,6 +340,7 @@ namespace AntiDupl.NET.Core.Original
             public int checkOnBlockinessOnlyNotJpeg;
             public int checkOnBlurring;
             public int blurringThreshold;
+            public int readJpegHistory;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -424,6 +425,7 @@ namespace AntiDupl.NET.Core.Original
             public CompressionType compression;
             public int jpegQuality;
             public int jpegQualityStandard;
+            public int jpegTrace;
             public adImageExifW exifInfo;
             // Field for field as AntiDupl.h's adImageInfoW, nothing more: the
             // results come as an array read with this struct's size, so a

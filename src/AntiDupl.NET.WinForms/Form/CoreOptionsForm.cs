@@ -205,6 +205,7 @@ namespace AntiDupl.NET.WinForms
         private CheckBox m_checkOnBlockinessOnlyNotJpegCheckBox;
         private CheckBox m_checkOnBlurringCheckBox;
         private LabeledComboBox m_blurringThresholdLabeledComboBox;
+        private CheckBox m_readJpegHistoryCheckBox;
 
         private TabPage m_searchTabPage;
         private GroupBox m_searchFileTypeGroupBox;
@@ -419,7 +420,7 @@ namespace AntiDupl.NET.WinForms
             m_defectTabPage = new TabPage();
             m_mainTabControl.Controls.Add(m_defectTabPage);
 
-            TableLayoutPanel defectTableLayoutPanel = InitFactory.Layout.Create(1, 6, 5); //column, row, padding
+            TableLayoutPanel defectTableLayoutPanel = InitFactory.Layout.Create(1, 7, 5); //column, row, padding
             defectTableLayoutPanel.AutoScroll = true;
             m_defectTabPage.Controls.Add(defectTableLayoutPanel);
 
@@ -444,6 +445,9 @@ namespace AntiDupl.NET.WinForms
             for (int i = 0; i <= THRESHOLD_BLURRING_MAX; i++)
                 m_blurringThresholdLabeledComboBox.comboBox.Items.Add(new LabeledComboBox.Value(i, string.Format("{0}", i)));
             defectTableLayoutPanel.Controls.Add(m_blurringThresholdLabeledComboBox, 0, 5);
+
+            m_readJpegHistoryCheckBox = InitFactory.CheckBox.Create(OnOptionChanged);
+            defectTableLayoutPanel.Controls.Add(m_readJpegHistoryCheckBox, 0, 6);
         }
 
         private void InitilizeSearchTabPage()
@@ -765,6 +769,7 @@ namespace AntiDupl.NET.WinForms
 			m_checkOnBlockinessOnlyNotJpegCheckBox.Checked = m_newCoreOptions.defectOptions.checkOnBlockinessOnlyNotJpeg;
             m_checkOnBlurringCheckBox.Checked = m_newCoreOptions.defectOptions.checkOnBlurring;
             m_blurringThresholdLabeledComboBox.SelectedValue = m_newCoreOptions.defectOptions.blurringThreshold;
+            m_readJpegHistoryCheckBox.Checked = m_newCoreOptions.defectOptions.readJpegHistory;
 
             m_bmpCheckBox.Checked = m_newCoreOptions.searchOptions.BMP;
             m_gifCheckBox.Checked = m_newCoreOptions.searchOptions.GIF;
@@ -831,6 +836,7 @@ namespace AntiDupl.NET.WinForms
 			m_newCoreOptions.defectOptions.checkOnBlockinessOnlyNotJpeg = m_checkOnBlockinessOnlyNotJpegCheckBox.Checked;
             m_newCoreOptions.defectOptions.checkOnBlurring = m_checkOnBlurringCheckBox.Checked;
             m_newCoreOptions.defectOptions.blurringThreshold = m_blurringThresholdLabeledComboBox.SelectedValue;
+            m_newCoreOptions.defectOptions.readJpegHistory = m_readJpegHistoryCheckBox.Checked;
 
             m_newCoreOptions.searchOptions.BMP = m_bmpCheckBox.Checked;
             m_newCoreOptions.searchOptions.GIF = m_gifCheckBox.Checked;
@@ -906,6 +912,7 @@ namespace AntiDupl.NET.WinForms
             m_checkOnBlockinessOnlyNotJpegCheckBox.Text = s.CoreOptionsForm_CheckOnBlockinessOnlyNotJpegCheckBox_Text;
             m_checkOnBlurringCheckBox.Text = s.CoreOptionsForm_CheckOnBlurringCheckBox_Text;
             m_blurringThresholdLabeledComboBox.Text = s.CoreOptionsForm_BlurringThresholdLabeledComboBox_Text;
+            m_readJpegHistoryCheckBox.Text = s.CoreOptionsForm_ReadJpegHistoryCheckBox_Text;
 
             m_searchTabPage.Text = s.CoreOptionsForm_SearchTabPage_Text;
             m_searchFileTypeGroupBox.Text = s.CoreOptionsForm_SearchFileTypeGroupBox_Text;

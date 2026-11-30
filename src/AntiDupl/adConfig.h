@@ -173,7 +173,8 @@ namespace ad
 	// a second set over black; older records of formats that can hold
 	// transparency are decoded again.
 	// Version 9: each record holds how its file stores the image, lossless,
-	// with a palette, lossy, or JPEG with its quality (adCompression.h);
+	// with a palette, lossy, or JPEG with its quality (adCompression.h), and
+	// the JPEG save its pixels show, for a lossless file or a JPEG (adJpegTrace.h);
 	// older records are read again for it.
 	const TUInt32 FILE_VERSION = 9;
 	const size_t SIZE_CHECK_LIMIT = 2147483646; //string.max_size()

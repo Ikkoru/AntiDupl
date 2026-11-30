@@ -172,6 +172,9 @@ Next columns are enabled only for table of vertical pairs (the cells of the colu
 	<b>Bluring</b> - shows the radius of blur of the picture expressed in pixels.
 	</p></li>
 	<li><p align="justify">
+	<b>Quality</b> - how the file stores the picture: <i>lossless</i>; <i>palette</i> (lossless with 256 colours or fewer: pixel art as it was drawn, or a copy whose colours were reduced); a JPEG's quality, <i>q85</i>, read from its quantisation table (<i>~q85</i> when the table is a program's own, and the quality that of the nearest standard one); or <i>lossy?</i> for another lossy format whose file does not state its quality (lossy WebP, AVIF, HEIF, JPEG XL, irreversible JPEG 2000, block-compressed DDS). With the option <b>Find JPEG re-encodes</b>, <i>q50 in q90</i> and <i>q60 in LL</i> show a JPEG save the file went through before. Sorted in that order, JPEGs by the quality in effect. The worse of a pair is red only where that is certain: a lossy file against a lossless one, or the lower of two JPEG qualities.
+	</p></li>
+	<li><p align="justify">
 	<b>Size</b> - it contains size of the picture file.
 	 </p></li>
 	 <li><p align="justify">
@@ -201,6 +204,9 @@ And these columns are enabled only for table of horizontal pairs:
 	 </p></li>
 	 <li><p align="justify">
 		<b>1: Bluring</b> - shows the radius of blur of the picture expressed in pixels.
+		</p></li>
+		<li><p align="justify">
+		<b>1: Quality</b>, <b>2: Quality</b> - how the file stores the picture: <i>lossless</i>; <i>palette</i> (lossless with 256 colours or fewer: pixel art as it was drawn, or a copy whose colours were reduced); a JPEG's quality, <i>q85</i>, read from its quantisation table (<i>~q85</i> when the table is a program's own, and the quality that of the nearest standard one); or <i>lossy?</i> for another lossy format whose file does not state its quality (lossy WebP, AVIF, HEIF, JPEG XL, irreversible JPEG 2000, block-compressed DDS). With the option <b>Find JPEG re-encodes</b>, <i>q50 in q90</i> and <i>q60 in LL</i> show a JPEG save the file went through before. Sorted in that order, JPEGs by the quality in effect. The worse of a pair is red only where that is certain: a lossy file against a lossless one, or the lower of two JPEG qualities.
 	 </p></li>
 	 <li><p align="justify">
 	<b>1: Size</b> - it contains size of the first picture file.

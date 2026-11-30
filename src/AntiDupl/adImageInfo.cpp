@@ -42,6 +42,7 @@ namespace ad
 		compression = AD_COMPRESSION_UNDEFINED;
 		jpegQuality = 0;
 		jpegQualityStandard = false;
+		jpegTrace = -1;
 		imageExif;
 
         index = AD_UNDEFINED;
@@ -110,6 +111,7 @@ namespace ad
 		compression = imageInfo.compression;
 		jpegQuality = imageInfo.jpegQuality;
 		jpegQualityStandard = imageInfo.jpegQualityStandard;
+		jpegTrace = imageInfo.jpegTrace;
 		imageExif = imageInfo.imageExif;
 
         index = imageInfo.index;
@@ -162,6 +164,7 @@ namespace ad
 		pImageInfo->compression = compression;
 		pImageInfo->jpegQuality = jpegQuality;
 		pImageInfo->jpegQualityStandard = jpegQualityStandard ? TRUE : FALSE;
+		pImageInfo->jpegTrace = jpegTrace;
 		imageExif.Export(&pImageInfo->exifInfo);
 
         return true;
@@ -185,6 +188,7 @@ namespace ad
 		pImageInfo->compression = compression;
 		pImageInfo->jpegQuality = jpegQuality;
 		pImageInfo->jpegQualityStandard = jpegQualityStandard ? TRUE : FALSE;
+		pImageInfo->jpegTrace = jpegTrace;
 		imageExif.Export(&pImageInfo->exifInfo);
 
         return true;

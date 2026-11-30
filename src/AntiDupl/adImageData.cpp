@@ -112,7 +112,9 @@ namespace ad
 			pOptions->defect.checkOnBlockiness == TRUE  ||
 			pOptions->defect.checkOnBlurring == TRUE) &&
 			(!data->filled || blockiness < 0 || blurring < 0 || !ShownAsOptionSays(pOptions) ||
-			compression == AD_COMPRESSION_UNDEFINED) &&
+			compression == AD_COMPRESSION_UNDEFINED ||
+			(pOptions->defect.readJpegHistory == TRUE && jpegTrace < 0 &&
+				(compression == AD_COMPRESSION_LOSSLESS || compression == AD_COMPRESSION_JPEG))) &&
 			type != AD_IMAGE_NONE;
 	}
 

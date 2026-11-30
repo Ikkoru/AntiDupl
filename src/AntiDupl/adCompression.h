@@ -46,8 +46,11 @@ namespace ad
 		// file was saved with a table of its own (some cameras, Photoshop)
 		// and the quality is the nearest by overall coarseness.
 		bool standard;
+		// A JPEG's luminance quantisation table, in natural order: what a
+		// JPEG trace in its pixels is compared with (adJpegTrace.h).
+		int table[64];
 
-		TCompression() : type(AD_COMPRESSION_NONE), quality(0), standard(false) {}
+		TCompression() : type(AD_COMPRESSION_NONE), quality(0), standard(false), table() {}
 	};
 
 	TCompression GetCompression(adImageType type, const unsigned char * data, size_t size);

@@ -42,6 +42,9 @@
         <member name="M:AntiDupl.NET.Core.CoreCompareOptions.NearestThresholdStep(System.Double,System.Int32)">
             <summary>The listed threshold up to max nearest to the value.</summary>
         </member>
+        <member name="F:AntiDupl.NET.Core.CoreDefectOptions.readJpegHistory">
+            <summary>Read the JPEG save a lossless file or a JPEG went through before; on unless the saved options say otherwise.</summary>
+        </member>
         <member name="F:AntiDupl.NET.Core.CoreImageInfo.compression">
             <summary>How the file stores the image: lossless, with a palette, JPEG (see jpegQuality) or other lossy.</summary>
         </member>
@@ -51,10 +54,15 @@
         <member name="F:AntiDupl.NET.Core.CoreImageInfo.jpegQualityStandard">
             <summary>Whether that table is the IJG table of that quality, rather than one it is nearest to.</summary>
         </member>
+        <member name="F:AntiDupl.NET.Core.CoreImageInfo.jpegTrace">
+            <summary>The IJG quality of the strongest JPEG save the pixels show, whatever the format now; 0 when none.</summary>
+        </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.GetQualityString">
             <summary>
             "lossless", "palette", a JPEG's "q85" ("~q85" when its table is not
-            the IJG one) or "lossy?" for a lossy file whose quality it does not state.
+            the IJG one) or "lossy?" for a lossy file whose quality it does not state;
+            with an earlier JPEG save its pixels show, "q50 in q90" or "q60 in LL"
+            (a lossless file).
             </summary>
         </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.WorseQuality(AntiDupl.NET.Core.CoreImageInfo,AntiDupl.NET.Core.CoreImageInfo)">
@@ -64,6 +72,15 @@
             two JPEGs of different quality: a palette file may be the picture as
             it was made (pixel art) or a copy with its colours reduced, and a
             lossy file of unknown quality ranks against no JPEG.
+            </summary>
+        </member>
+        <member name="M:AntiDupl.NET.Core.CoreImageInfo.EffectiveJpegQuality">
+            <summary>
+            The JPEG quality in effect, 0 when the image shows none: a JPEG's own,
+            or its trace when that is at least JPEG_TRACE_MARGIN lower (beyond the
+            trace's error; a JPEG re-saved from a stronger one); a lossless
+            file's trace (one made from a JPEG). As the core's sort does it
+            (adResult.cpp, QualityKey).
             </summary>
         </member>
         <member name="M:AntiDupl.NET.Core.CoreLib.GetGroupSize">

@@ -149,6 +149,10 @@ By default, this option is enabled.
 	<b>Bluring threshold</b> - blur radius in case of which the image is considered the defective. So far the algorithm is incomplete and high blur for landscape images is shown.
 	By default this parameter is equal 4.
  </p></li>
+ <li><p align="justify">
+	<b>Find JPEG re-encodes (LL: lossless)</b> - the option defines whether to find, from its pixels, a JPEG save an image went through before it became the file it is: a lossless file (PNG, BMP, TIFF and others) made from a JPEG shows as <i>q60 in LL</i> (LL: lossless), a JPEG re-saved from a stronger JPEG as <i>q50 in q90</i>, in the <b>Quality</b> column and the image preview. The earlier, stronger save is what counts in that column's sorting and red marking. A JPEG rounds each 8x8 block's frequency coefficients to multiples of its quantisation steps, and the pixels decoded from it keep that pattern, even after a crop or a re-save; a save at quality 95 or above leaves too fine a pattern to find. It takes about 35 ms per image.
+	By default, this option is enabled.
+ </p></li>
 </ul>
 
 <h4>Search Options</h4>

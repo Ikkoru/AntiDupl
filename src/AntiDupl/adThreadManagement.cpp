@@ -316,6 +316,11 @@ namespace ad
 
     void TCollectManager::Add(TImageData *pImageData)
     {
+        // With the option off, readings from earlier searches are cleared
+        // here, for every image, decoded again or not; turned on, unread
+        // images are decoded again (PixelDataFillingNeed).
+        if(m_pOptions->defect.readJpegHistory != TRUE)
+            pImageData->jpegTrace = -1;
         if(pImageData->DefectCheckingNeed(m_pOptions) || pImageData->PixelDataFillingNeed(m_pOptions) || pImageData->crc32c == 0)
         {
             pImageData->hGlobal = LoadFileToMemory(pImageData->path.Original().c_str());
