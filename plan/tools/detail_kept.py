@@ -15,6 +15,11 @@ window (1 px) the processed detail is split as D_proc = beta * D_orig + n:
   replaced by a blur does not.
 * added = the RMS of n, in L*: structure that is not the original's
   (blocks, ringing, noise).
+* legible = kept, discounted by how much added structure buries what is
+  kept: kept * S / (S + added^2), S = (kept * the original's amplitude)^2.
+  Compression noise that happens to follow a faint stroke's shape counts
+  as kept, though the eye sees only noise there (the user's check); this
+  is the figure for "is the detail still visible as itself".
 
 Only where the original has detail above about a quarter L* step, and
 reported per band of the original's detail amplitude: faint (0.25-1.5
@@ -58,9 +63,12 @@ def split_map(orig_rgb, proc_rgb, s1=1.0, s2=1.0, floor=0.25):
 
 
 def bands(orig_rgb, proc_rgb):
-    """{band: (kept, added, pixels)} over the original's visible detail."""
+    """{band: (kept, added, legible, pixels)} over the original's visible
+    detail."""
     beta, added, vis, amp = split_map(orig_rgb, proc_rgb)
     kept = np.clip(beta, 0, 1)
+    s = (kept * amp) ** 2
+    legible = kept * s / (s + added * added + 1e-9)
     out = {}
     # Faint detail counts only away from stronger detail (none above the
     # band within 2 px): beside an edge, the faint band is the edge's own
@@ -69,8 +77,7 @@ def bands(orig_rgb, proc_rgb):
     for name, lo, hi in BANDS:
         sel = vis & (amp >= lo) & (amp < hi) & ((near < hi) if name == "faint" else True)
         n = int(sel.sum())
-        out[name] = (float(kept[sel].mean()) if n else float("nan"),
-                     float(added[sel].mean()) if n else float("nan"), n)
+        out[name] = tuple(float(a[sel].mean()) if n else float("nan") for a in (kept, added, legible)) + (n,)
     return out
 
 
@@ -93,8 +100,8 @@ def main():
     p = np.asarray(Image.open(a.processed).convert("RGB"))
     if o.shape != p.shape:
         raise SystemExit(f"sizes differ: {o.shape[1]}x{o.shape[0]} and {p.shape[1]}x{p.shape[0]}")
-    for name, (k, ad, n) in bands(o, p).items():
-        print(f"{name:7} kept {k:.2f}  added {ad:.2f} L*  ({n} px)")
+    for name, (k, ad, lg, n) in bands(o, p).items():
+        print(f"{name:7} kept {k:.2f}  legible {lg:.2f}  added {ad:.2f} L*  ({n} px)")
     if a.map:
         kept_image(o, p).save(a.map)
 
