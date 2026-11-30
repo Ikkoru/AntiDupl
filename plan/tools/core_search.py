@@ -188,7 +188,8 @@ def image_info(jpeg_quality):
                     ("size", ctypes.c_uint64), ("time", ctypes.c_uint64), ("hash", ctypes.c_uint32),
                     ("type", ctypes.c_int32), ("width", ctypes.c_uint32), ("height", ctypes.c_uint32),
                     ("blockiness", ctypes.c_double), ("blurring", ctypes.c_double)] + \
-                   ([("jpegQuality", ctypes.c_int32), ("jpegQualityStandard", ctypes.c_int32)] if jpeg_quality else []) + \
+                   ([("compression", ctypes.c_int32), ("jpegQuality", ctypes.c_int32),
+                     ("jpegQualityStandard", ctypes.c_int32)] if jpeg_quality else []) + \
                    [("exifInfo", ExifInfoW)]
     return ImageInfoW
 
@@ -202,9 +203,11 @@ def result_layout(jpeg_quality):
     return ResultW
 
 
-# Builds that read a JPEG's quality from its table (T68) hold it in two
-# more fields after blurring, which moves everything after them; which
-# layout a build has is told from its first result (get_results).
+# Builds that classify how a file stores its image (T68) hold the class
+# and a JPEG's quality in three more fields after blurring, which moves
+# everything after them; which layout a build has is told from its first
+# result (get_results).
+COMPRESSION = {1: "lossy?", 3: "palette", 4: "lossless"}
 RESULT_LAYOUTS = (result_layout(True), result_layout(False))
 
 
@@ -552,13 +555,14 @@ def main():
                     print(f"  {images[path]}")
             if a.images:
                 with open(a.images, "w", encoding="utf-8", newline="\n") as f:
-                    f.write("path\ttype\twidth\theight\tblockiness\tblurring\tjpeg_quality\n")
+                    f.write("path\ttype\twidth\theight\tblockiness\tblurring\tquality\n")
                     for path in sorted(values):
                         i = values[path]
                         kind = IMAGE_TYPES[i.type] if 0 <= i.type < len(IMAGE_TYPES) else str(i.type)
-                        # Empty for a build without the quality fields, and for non-JPEGs.
-                        q = getattr(i, "jpegQuality", 0)
-                        q = "" if q <= 0 else (str(q) if i.jpegQualityStandard else f"~{q}")
+                        # As the GUI shows it; empty for a build without the fields.
+                        c = getattr(i, "compression", 0)
+                        q = (("q" if i.jpegQualityStandard else "~q") + str(i.jpegQuality)) if c == 2 \
+                            else COMPRESSION.get(c, "")
                         f.write(f"{path}\t{kind}\t{i.width}\t{i.height}\t{i.blockiness}\t{i.blurring}\t{q}\n")
     finally:
         core.adRelease(h)

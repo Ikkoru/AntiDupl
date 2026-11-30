@@ -1,5 +1,5 @@
 @echo off
-rem Compiles test.cpp against a checkout's adJpegQuality.cpp (toolset v143)
+rem Compiles test.cpp against a checkout's adCompression.cpp (toolset v143)
 rem and runs it on the cases make_cases.py wrote.
 rem Usage: run.cmd <checkout folder> <cases folder>
 setlocal
@@ -12,5 +12,5 @@ if not defined VS (
 )
 call "%VS%\VC\Auxiliary\Build\vcvars64.bat" -vcvars_ver=14.44 >nul || exit /b 1
 cd /d "%~2" || exit /b 1
-cl /nologo /EHsc /O2 /I "%~1\src\AntiDupl" "%~dp0test.cpp" "%~1\src\AntiDupl\adJpegQuality.cpp" /Fe:jpeg_quality_test.exe >nul || exit /b 1
-"%~2\jpeg_quality_test.exe" "%~2"
+cl /nologo /EHsc /O2 /I "%~1\src\AntiDupl" "%~dp0test.cpp" "%~1\src\AntiDupl\adCompression.cpp" /Fe:compression_test.exe >nul || exit /b 1
+"%~2\compression_test.exe" "%~2"
