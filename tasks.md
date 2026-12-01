@@ -84,6 +84,9 @@ Evidence and designs: [`plan/README.md`](plan/README.md) (read first). Every tas
   4. each wrong result goes into the real set, its cause found, and whatever can be done about it done; repeat.
 
   Worked on while the open PRs wait to be merged (the user's timing), with the JPEG features.
+  * Marks, as far as accuracy allows (the user's, W181): ▲ blown up; a bold green `o` for "likely this picture's original resolution"; ● on the smaller of a pair for "the other was likely blown up from this", only where the larger's estimated source size matches the smaller's (so not yet: the pair measure alone gives no source size); a bold orange `~` for a less certain ●. A reduction drawn at a size and one made from a larger picture may look alike to any single-image test, so `o` may be out of reach where ▲/not-▲ is not.
+  * Sources (the user's, W180): the artists' PSD, PSB, KRA, ORA and CLIP files and phone photos (with DNGs and full-sensor HEICs), converted by the workspace's `Research\originals_build.py`; phone photos taken with digital zoom are real upscales the EXIF names. Still to add: small old originals (old Pixiv posts, which Pixiv never resized or recompressed, as far as the user knows; candidates kept where no detector calls them blown up), pixel art at native size (the user's PNGs; the `.aseprite` files are mostly copies of two sprites). Pixel art is its own easy case: with no blur it is either native or a nearest-neighbour resize, an integer one undone exactly, a non-integer one telling itself by its uneven repeated rows and columns.
+  * The made set: `plan/tools/made_upscale_set.py`, 12 routes per original (reductions, JPEG saves, upscales by six kernels and five AI models, sharpening, a second resample, crops), labels with the factor and the source size.
 
 ## P2 — Stretch goals (noted; not to be done unless asked)
 
