@@ -103,6 +103,9 @@ Evidence and designs: [`plan/README.md`](plan/README.md) (read first). Every tas
 - [ ] **S9a Divide `Search types` into categories: Primary (PSD, etc), Lossless (PNG, BMP, etc), Variable (JXL, HEIF, AVIF, etc), Lossy (JPG, etc), Limited (GIF)** Possibly as a small separate PR. Consider alternative or extra groups. My reason for wanting this is to easily add/remove Primary from the search, so as not to accidently delete a PSD when it gets grouped with a PNG. Consider an option that gives warnings on deleting Primary types.
 - [ ] **S10 A better Options dialog** (the user's idea): a layout that gives each option room for its label and list without fixed pixel widths (the dialog is a fixed `FORM_WIDTH`, and each long label or item has cost widening it or wrapping, as the aligned level's did), short explanations beside or under the options, and a resizable window.
 - [ ] **T13** Store all cheap metrics per result and show them as sortable columns, so switching what you sort by needs no new search. → [02](plan/02-comparison-modes.md)
+- [ ] **Make Refresh remove file types from results that are no longer selected in Options > Search**
+- [ ] **Add more file type support**: SVG, etc
+- [ ] **For some reason vertical view has some of the text in the list blurred**
 
 ## Notes for the implementing session
 
