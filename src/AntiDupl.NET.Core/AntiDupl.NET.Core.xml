@@ -181,15 +181,47 @@
             <summary>
             resdet's confidence that the larger was blown up from the
             smaller's width and height (0 for none); ResdetNamed or over
-            names it.
+            names it. A detection on a JPEG's own block traces (EchoX,
+            EchoY) is only reported from 0.7.
             </summary>
         </member>
         <member name="F:AntiDupl.NET.Core.CoreLib.ScaleCheckResult.NamedY">
             <summary>
             resdet's confidence that the larger was blown up from the
             smaller's width and height (0 for none); ResdetNamed or over
-            names it.
+            names it. A detection on a JPEG's own block traces (EchoX,
+            EchoY) is only reported from 0.7.
             </summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreLib.ScaleCheckResult.GridX">
+            <summary>
+            How strongly the 8-pixel blocks of a JPEG at the smaller's size
+            show in the larger; GridNamed or over names the size.
+            </summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreLib.ScaleCheckResult.GridY">
+            <summary>
+            How strongly the 8-pixel blocks of a JPEG at the smaller's size
+            show in the larger; GridNamed or over names the size.
+            </summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreLib.ScaleCheckResult.EchoX">
+            <summary>The resdet detection named lies on a JPEG block trace.</summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreLib.ScaleCheckResult.EchoY">
+            <summary>The resdet detection named lies on a JPEG block trace.</summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreLib.ScaleCheckResult.SourceWidth">
+            <summary>The size asked about: the whole larger's at the smaller's scale.</summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreLib.ScaleCheckResult.SourceHeight">
+            <summary>The size asked about: the whole larger's at the smaller's scale.</summary>
+        </member>
+        <member name="P:AntiDupl.NET.Core.CoreLib.ScaleCheckResult.NamedAcross">
+            <summary>The smaller's width is named, by resdet or the grid.</summary>
+        </member>
+        <member name="P:AntiDupl.NET.Core.CoreLib.ScaleCheckResult.NamedDown">
+            <summary>The smaller's height is named, by resdet or the grid.</summary>
         </member>
         <member name="M:AntiDupl.NET.Core.CoreLib.ScaleCheck(System.Byte[],System.Int32,System.Int32,System.Boolean,System.Byte[],System.Int32,System.Int32,System.Boolean)">
             <summary>
@@ -205,6 +237,9 @@
         </member>
         <member name="F:AntiDupl.NET.Core.CoreLib.ResdetNamed">
             <summary>resdet's confidence at or over this names a size (adResdet.h, RESDET_NAMED).</summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreLib.GridNamed">
+            <summary>A grid strength at or over this names a size (adResdet.h, GRID_NAMED).</summary>
         </member>
         <member name="P:AntiDupl.NET.Core.CoreLib.SupportsLoadBitmapLetterbox">
             <summary>True if the core provides the adLoadBitmapLetterboxW export (aspect-preserving decode).</summary>

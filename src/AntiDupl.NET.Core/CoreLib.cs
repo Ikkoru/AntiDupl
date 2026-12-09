@@ -742,9 +742,24 @@ namespace AntiDupl.NET.Core
             /// <summary>
             /// resdet's confidence that the larger was blown up from the
             /// smaller's width and height (0 for none); ResdetNamed or over
-            /// names it.
+            /// names it. A detection on a JPEG's own block traces (EchoX,
+            /// EchoY) is only reported from 0.7.
             /// </summary>
             public float NamedX, NamedY;
+            /// <summary>
+            /// How strongly the 8-pixel blocks of a JPEG at the smaller's size
+            /// show in the larger; GridNamed or over names the size.
+            /// </summary>
+            public float GridX, GridY;
+            /// <summary>The resdet detection named lies on a JPEG block trace.</summary>
+            public bool EchoX, EchoY;
+            /// <summary>The size asked about: the whole larger's at the smaller's scale.</summary>
+            public double SourceWidth, SourceHeight;
+
+            /// <summary>The smaller's width is named, by resdet or the grid.</summary>
+            public bool NamedAcross => NamedX >= ResdetNamed || GridX >= GridNamed;
+            /// <summary>The smaller's height is named, by resdet or the grid.</summary>
+            public bool NamedDown => NamedY >= ResdetNamed || GridY >= GridNamed;
 
             public static ScaleCheckResult Failed => new ScaleCheckResult { LineDetail = double.NaN };
         }
@@ -776,7 +791,10 @@ namespace AntiDupl.NET.Core
                     hr.AddrOfPinnedObject());
                 if (error != Error.Ok)
                     return ScaleCheckResult.Failed;
-                return new ScaleCheckResult { LineDetail = result[0].lineDetail, NamedX = result[0].namedX, NamedY = result[0].namedY };
+                CoreDll.adScaleCheckResult r = result[0];
+                return new ScaleCheckResult { LineDetail = r.lineDetail, NamedX = r.namedX, NamedY = r.namedY,
+                    GridX = r.gridX, GridY = r.gridY, EchoX = r.echoX != 0, EchoY = r.echoY != 0,
+                    SourceWidth = r.sourceWidth, SourceHeight = r.sourceHeight };
             }
             finally
             {
@@ -789,6 +807,9 @@ namespace AntiDupl.NET.Core
 
         /// <summary>resdet's confidence at or over this names a size (adResdet.h, RESDET_NAMED).</summary>
         public const float ResdetNamed = 0.6f;
+
+        /// <summary>A grid strength at or over this names a size (adResdet.h, GRID_NAMED).</summary>
+        public const float GridNamed = 5.0f;
 
         /// <summary>True if the core provides the adLoadBitmapLetterboxW export (aspect-preserving decode).</summary>
         public bool SupportsLoadBitmapLetterbox => m_dll.adLoadBitmapLetterboxW != null;

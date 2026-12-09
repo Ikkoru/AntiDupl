@@ -46,6 +46,10 @@ typedef ad::TEngine* adEngineHandle;
 
 #define __AD_HANDLE__
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 #include "AntiDupl.h"
 
 #include "adConfig.h"
@@ -59,6 +63,7 @@ typedef ad::TEngine* adEngineHandle;
 #include "adEngine.h"
 #include "adImageUtils.h"
 #include "adButteraugli.h"
+#include "adDataCollector.h"
 #include "adLineDetail.h"
 #include "adResdet.h"
 #include "adRecycleBin.h"
@@ -760,14 +765,63 @@ DLLAPI adError adScaleCheck(adBitmapPtr pFirst, adBitmapPtr pSecond, adBool firs
     {
         ad::TView first(pFirst->width, pFirst->height, pFirst->stride, ad::TView::Bgra32, pFirst->data);
         ad::TView second(pSecond->width, pSecond->height, pSecond->stride, ad::TView::Bgra32, pSecond->data);
-        bool aligned = false;
-        double sourceWidth = 0, sourceHeight = 0;
-        pResult->lineDetail = ad::LineDetail(first, second, &aligned, &sourceWidth, &sourceHeight);
-        pResult->aligned = aligned ? TRUE : FALSE;
-        // The larger as LineDetail takes it: more pixels.
-        const bool firstLarger = double(first.width) * first.height > double(second.width) * second.height;
-        ad::UpscaleSource(firstLarger ? first : second, (firstLarger ? firstJpeg : secondJpeg) != FALSE,
-            sourceWidth, sourceHeight, pResult->namedX, pResult->namedY);
+        auto measure = [&](const ad::TView & a, const ad::TView & b, adScaleCheckResult & r)
+        {
+            bool aligned = false;
+            double sourceWidth = 0, sourceHeight = 0;
+            r.lineDetail = ad::LineDetail(a, b, &aligned, &sourceWidth, &sourceHeight);
+            r.aligned = aligned ? TRUE : FALSE;
+            // The larger as LineDetail takes it: more pixels.
+            const bool firstLarger = double(a.width) * a.height > double(b.width) * b.height;
+            ad::TUpscaleEvidence evidence;
+            ad::UpscaleSource(firstLarger ? a : b, (firstLarger ? firstJpeg : secondJpeg) != FALSE,
+                sourceWidth, sourceHeight, evidence);
+            r.namedX = evidence.namedX;
+            r.namedY = evidence.namedY;
+            r.gridX = evidence.gridX;
+            r.gridY = evidence.gridY;
+            r.echoX = evidence.echoX ? TRUE : FALSE;
+            r.echoY = evidence.echoY ? TRUE : FALSE;
+            r.sourceWidth = sourceWidth;
+            r.sourceHeight = sourceHeight;
+        };
+        const bool firstAlpha = ad::HasTransparency(first), secondAlpha = ad::HasTransparency(second);
+        if (!firstAlpha && !secondAlpha)
+        {
+            measure(first, second, *pResult);
+            return AD_OK;
+        }
+        // The colour under transparent pixels isn't seen, and differs between
+        // copies; so the pair is measured as shown, laid over white and over
+        // black like the comparison's (TImageComparer::OverBoth): content in
+        // one background's colour vanishes into it, but not into the other.
+        // Of the two, what marks less: the higher line detail, the weaker
+        // evidence of a resize on each axis.
+        adScaleCheckResult over[2];
+        for (int i = 0; i < 2; ++i)
+        {
+            ad::TView firstShown, secondShown;
+            if (firstAlpha)
+                ad::LayOver(first, i ? 0 : 0xFF, firstShown);
+            if (secondAlpha)
+                ad::LayOver(second, i ? 0 : 0xFF, secondShown);
+            measure(firstAlpha ? firstShown : first, secondAlpha ? secondShown : second, over[i]);
+        }
+        if (std::isnan(over[0].lineDetail) || std::isnan(over[1].lineDetail))
+        {
+            *pResult = over[0];
+            pResult->lineDetail = std::numeric_limits<double>::quiet_NaN();
+            return AD_OK;
+        }
+        *pResult = over[over[1].lineDetail > over[0].lineDetail ? 1 : 0];
+        const adScaleCheckResult & weakX = over[over[1].namedX < over[0].namedX ? 1 : 0];
+        const adScaleCheckResult & weakY = over[over[1].namedY < over[0].namedY ? 1 : 0];
+        pResult->namedX = weakX.namedX;
+        pResult->echoX = weakX.echoX;
+        pResult->namedY = weakY.namedY;
+        pResult->echoY = weakY.echoY;
+        pResult->gridX = std::min(over[0].gridX, over[1].gridX);
+        pResult->gridY = std::min(over[0].gridY, over[1].gridY);
         return AD_OK;
     }
     catch (...)
