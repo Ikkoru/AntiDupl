@@ -112,7 +112,7 @@ ExpectTip 'SOURCE, both axes' $SOURCE $small (Check 0.95 0.70 0.65) @('0.70', '0
 ExpectTip 'SOURCE, two copies' $SOURCE (Image 'groupSmall' 500 400) (Check 0.95 0.70 0) @('0.70', ' 2 ')
 ExpectTip 'LIKELY' $LIKELY $small (Check 0.95 0.70 0) @('0.70', '0.00')
 ExpectTip 'SOURCE from the grid' $SOURCE $small (Check 0.95 0 0 6.0 5.5) @('6.0', '5.5', 'blocks of a JPEG')
-ExpectTip 'SOURCE on a block echo' $SOURCE $small (Check 0.95 0.72 0.75 0 0 $true $false) @('0.72', '0.75', 'own 8-pixel blocks')
+ExpectTip 'SOURCE on a block echo' $SOURCE $small (Check 0.95 0.76 0.80 0 0 $true $false) @('0.76', '0.80', 'own 8-pixel blocks', 'from 0.75')
 ExpectTip 'no echo note when not named' $SOURCE $small (Check 0.95 0.72 0.75 0 0 $false $false) @('0.72')
 $sized = Check 0.95 0.72 0.75
 $sized.SourceWidth = 812.4; $sized.SourceHeight = 600
