@@ -794,7 +794,7 @@ extern "C"
         // smaller's scale, when laid over each other), across and down; 0
         // for none. At 0.6 (adResdet.h, RESDET_NAMED) or over it names it;
         // where the larger is a JPEG and the size lies on its own blocks'
-        // traces, only from 0.7 (RESDET_ECHO_NAMED), and echoX/echoY say so.
+        // traces, only from 0.75 (RESDET_ECHO_NAMED), and echoX/echoY say so.
         float namedX, namedY;
         // How strongly the blocks of a JPEG at that size show in the larger,
         // across and down (adResdet.h, TUpscaleEvidence); at 5 (GRID_NAMED)
