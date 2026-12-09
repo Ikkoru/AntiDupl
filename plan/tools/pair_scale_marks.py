@@ -1,5 +1,6 @@
 """The scale marks a build would show on a list of real pairs (T68, T70):
-each pair of different sizes measured with the core's adScaleCheck, the
+each pair the program would measure (the larger at least 1.21 times the
+smaller's area, ScaleMarks.Measurable) measured with the core's adScaleCheck, the
 marks then given as ScaleMarks gives them, the two-copy rule for the
 green dot included (a smaller file named on one axis by two different
 larger files of the list).
@@ -37,6 +38,7 @@ LINE_DETAIL_UPSCALED = 0.865  # CoreLib.LineDetailUpscaled
 NAMED = 0.6  # CoreLib.ResdetNamed
 GRID_NAMED = 5.0  # CoreLib.GridNamed
 SOURCE_COPIES = 2  # ScaleMarks.SOURCE_COPIES
+MIN_AREA_RATIO = 1.21  # ScaleMarks.MIN_AREA_RATIO
 
 
 class Bitmap(ctypes.Structure):
@@ -79,8 +81,10 @@ def measure(job):
     except Exception as e:  # unreadable file: reported, not measured
         return i, None, f"{type(e).__name__}: {e}"
     a1, a2 = b1.width * b1.height, b2.width * b2.height
-    if a1 == a2:
-        return i, None, "same size"
+    # ScaleMarks.Measurable: a pair nearer in size is never measured nor
+    # marked, and names no size for the two-copy rule.
+    if max(a1, a2) < MIN_AREA_RATIO * min(a1, a2):
+        return i, None, "too near in size"
     r = Result()
     t = time.perf_counter()
     err = _dll.adScaleCheck(ctypes.byref(b1), ctypes.byref(b2), int(j1), int(j2), ctypes.byref(r))
@@ -147,8 +151,8 @@ def main():
     with Pool(a.workers, initializer=init, initargs=(a.bin,)) as pool:
         for n, (i, m, why) in enumerate(pool.imap_unordered(measure, jobs, chunksize=4), 1):
             if m is None:
-                skipped[why if why == "same size" or why.startswith("adScaleCheck") else "unreadable"] += 1
-                if why != "same size":
+                skipped[why if why == "too near in size" or why.startswith("adScaleCheck") else "unreadable"] += 1
+                if why != "too near in size":
                     print(f"skipped: {why}: {src[i]['first']} | {src[i]['second']}", file=sys.stderr)
             else:
                 rows.append(dict(src[i], **m))
