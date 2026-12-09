@@ -347,6 +347,29 @@ namespace AntiDupl.NET.WinForms
             }
         }
 
+        public event Action OnScaleMarksChange;
+        private bool m_showScaleMarks = true;
+        /// <summary>
+        /// The marks after a pair's image sizes: the larger blown up from
+        /// about the smaller's size, or the smaller a reduction (ScaleMarks).
+        /// </summary>
+        public bool ShowScaleMarks
+        {
+            get
+            {
+                return m_showScaleMarks;
+            }
+            set
+            {
+                if (m_showScaleMarks != value)
+                {
+                    m_showScaleMarks = value;
+                    if (OnScaleMarksChange != null)
+                        OnScaleMarksChange();
+                }
+            }
+        }
+
         public struct ColumnOptions
         {
             public bool visible;
@@ -396,6 +419,7 @@ namespace AntiDupl.NET.WinForms
             m_showResultCounts = options.m_showResultCounts;
             m_alignImagesToDivider = options.m_alignImagesToDivider;
             m_showNeighboursImages = options.m_showNeighboursImages;
+            m_showScaleMarks = options.m_showScaleMarks;
 
             options.CopyHighlightTo(this);
         }
@@ -571,6 +595,10 @@ namespace AntiDupl.NET.WinForms
             columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.FileTime].visible = false;
             columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.FileTime].width = 115;
             columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.FileTime].order = 13;
+
+            columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.Quality].visible = true;
+            columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.Quality].width = 55;
+            columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.Quality].order = 14;
         }
 
         private void SetDefaultHorizontalColumns()
@@ -654,6 +682,14 @@ namespace AntiDupl.NET.WinForms
             columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileTime].visible = false;
             columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileTime].width = 115;
             columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileTime].order = 20;
+
+            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].visible = true;
+            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].width = 55;
+            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].order = 21;
+
+            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].visible = true;
+            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].width = 55;
+            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].order = 22;
         }
 
     }

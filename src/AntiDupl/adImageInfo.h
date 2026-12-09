@@ -42,6 +42,15 @@ namespace ad
         TUInt32 height;
 		double blockiness;
 		double blurring;
+		// How the file stores the image, and for a JPEG the IJG quality of
+		// its own quantisation table, 1-100 (adCompression.h).
+		adCompressionType compression;
+		TInt32 jpegQuality;
+		bool jpegQualityStandard;
+		// The IJG quality of the strongest JPEG save the pixels show, whatever
+		// the format now (adJpegTrace.h); 0 when none shows, -1 when not looked
+		// for (the option is off, or the file is neither lossless nor JPEG).
+		TInt32 jpegTrace;
 		TImageExif imageExif;
 
         size_t index;

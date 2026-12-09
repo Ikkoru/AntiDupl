@@ -195,6 +195,13 @@ namespace ad
     // leaves it no more than this, and the keypoints the rest. Counted
     // whole, its default half of the memory free left the keypoints none.
     const size_t ALIGN_CACHE_FLOOR_BYTES = size_t(512) << 20;
+    // The line detail's own alignment of a pair (adLineDetail.cpp), apart
+    // from the aligned search's levels: keypoints on a grey copy of about
+    // this many pixels, up to this many on this many scales. Its threshold
+    // (LineDetailUpscaled) was measured with these values.
+    const size_t ALIGN_IMAGE_AREA = 512*384;
+    const size_t ALIGN_KEYPOINTS_MAX = 500;
+    const size_t ALIGN_PYRAMID_LEVELS = 8;
     // Hits an image needs in the keypoint index, and the images a key may
     // hold before it says too little. A key that fills up stops counting, so
     // more entries find the crops of a picture a folder has many copies of,
@@ -279,7 +286,11 @@ namespace ad
 	// (TPixelData::asShown) and, for an image with transparent pixels, holds
 	// a second set over black; older records of formats that can hold
 	// transparency are decoded again.
-	const TUInt32 FILE_VERSION = 8;
+	// Version 9: each record holds how its file stores the image, lossless,
+	// with a palette, lossy, or JPEG with its quality (adCompression.h), and
+	// the JPEG save its pixels show, for a lossless file or a JPEG (adJpegTrace.h);
+	// older records are read again for it.
+	const TUInt32 FILE_VERSION = 9;
 	const size_t SIZE_CHECK_LIMIT = 2147483646; //string.max_size()
 
 	const size_t BLOCKINESS_SIZE = 8;

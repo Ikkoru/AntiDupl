@@ -116,6 +116,7 @@ namespace AntiDupl.NET.WinForms
             s.CoreOptionsForm_CheckOnBlockinessOnlyNotJpegCheckBox_Text = "Проверять на блочность только для не Jpeg";
             s.CoreOptionsForm_CheckOnBlurringCheckBox_Text = "Проверять на размытость";
             s.CoreOptionsForm_BlurringThresholdLabeledComboBox_Text = "Порог размытости";
+            s.CoreOptionsForm_ReadJpegHistoryCheckBox_Text = "Находить пересохранения JPEG (LL: без потерь)";
 
             s.CoreOptionsForm_AdvancedTabPage_Text = "Дополнительные";
             s.CoreOptionsForm_DeleteToRecycleBinCheckBox_Text = "Удалять в корзину";
@@ -312,6 +313,16 @@ namespace AntiDupl.NET.WinForms
             s.ResultsListView_SecondBlurring_Column_Text = "2: Размытие";
             s.ResultsListView_SecondFileSize_Column_Text = "2: Размер";
             s.ResultsListView_SecondFileTime_Column_Text = "2: Дата изменения";
+            s.ResultsListView_Quality_Column_Text = "Качество";
+            s.ResultsListView_FirstQuality_Column_Text = "1: Качество";
+            s.ResultsListView_SecondQuality_Column_Text = "2: Качество";
+            s.ImagePreviewPanel_Upscaled_ToolTip_Text = "Скорее всего, увеличено из картинки размером примерно с другую: уменьшенные до неё, его самые чёткие линии мягче, чем у другой (чёткость линий {0:F2}; считается меньше 0,865)";
+            s.ImagePreviewPanel_Reduced_ToolTip_Text = "Самые чёткие линии другой, большей картинки при этом размере не мягче, чем у этой: настоящая большая копия или увеличенная с последующей резкостью или нейросетью (чёткость линий {0:F2}; считается от 0,865)";
+            s.ImagePreviewPanel_UpscaledResdet_ToolTip_Text = "Её спектр показывает увеличение из размера другой, по ширине и по высоте (уверенность resdet {0:F2} по ширине, {1:F2} по высоте; считается от 0,60)";
+            s.ImagePreviewPanel_Source_ToolTip_Text = "Другую, большую картинку, скорее всего, увеличили из размера этой: её спектр показывает увеличение из него, по ширине и по высоте (уверенность resdet {0:F2} по ширине, {1:F2} по высоте; считается от 0,60)";
+            s.ImagePreviewPanel_SourceCopies_ToolTip_Text = "Большие копии, вероятно, увеличены из размера этой: спектры {2} из них показывают увеличение из него, по ширине или по высоте (в другой: уверенность resdet {0:F2} по ширине, {1:F2} по высоте; считается от 0,60)";
+            s.ImagePreviewPanel_LikelySource_ToolTip_Text = "Другую, большую картинку, возможно, увеличили из размера этой: её спектр показывает увеличение из него только с одной стороны (уверенность resdet {0:F2} по ширине, {1:F2} по высоте; считается от 0,60)";
+            s.ImagePreviewPanel_Quality_ToolTip_Text = "Как файл хранит изображение: lossless — без потерь; palette — без потерь, с палитрой (не больше 256 цветов: как нарисовано или с урезанными цветами); качество JPEG по таблице квантования (~, если таблица своя у программы); lossy? — другой формат с потерями, качество не указано. q50 in q90, q60 in LL (lossless, без потерь): по пикселям видно прежнее сохранение в JPEG с качеством 50 или 60, оно и считается. Блочность JPEG можно потом убрать (jpegQS), детали остаются: сравнивать его качество с другим форматом с потерями - по самим картинкам; пересохранённый JPEG сохраняет бóльшую часть прежней блочности";
 
             s.ResultsListViewContextMenu_DeleteDefectItem_Text = "Удалить испорченные картинки в выделенных результатах";
             s.ResultsListViewContextMenu_DeleteFirstItem_Text = "Удалить первые картинки в выделенных результатах";
@@ -352,6 +363,7 @@ namespace AntiDupl.NET.WinForms
             s.MainMenu_View_ResultCountsMenuItem_Text = "Статус на средней панели инструментов";
             s.MainMenu_View_AlignImagesToDividerMenuItem_Text = "Выровнять изображения по разделителю";
             s.MainMenu_View_ShowNeighbourImageMenuItem_Text = "Показывать соседние изображения";
+            s.MainMenu_View_ScaleMarksMenuItem_Text = "Отмечать увеличенные копии и их источники (\u25B2 \u25BC \u25CF ~)";
 
             s.MainMenu_SearchMenuItem_Text = "Поиск";
             s.MainMenu_Search_StartMenuItem_Text = "Начать поиск";

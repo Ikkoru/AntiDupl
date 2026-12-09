@@ -58,6 +58,9 @@ namespace AntiDupl.NET.WinForms
         /// <summary>Parts of each line in the marker colour, in place of markType.</summary>
         public CharacterRange[] firstMarks { get; set; }
         public CharacterRange[] secondMarks { get; set; }
+        /// <summary>A colour of its own for each of firstMarks and secondMarks; null or Color.Empty for markerColor.</summary>
+        public Color[] firstMarkColors { get; set; }
+        public Color[] secondMarkColors { get; set; }
 
 
         private Object m_first;
@@ -182,8 +185,11 @@ namespace AntiDupl.NET.WinForms
             }
             else if (firstMarks != null || secondMarks != null)
             {
-                DrawMarkedText(graphics, firstBounds, m_first.ToString(), firstMarks, cellStyle.Font, format, ordinaryColor, markColor);
-                DrawMarkedText(graphics, secondBounds, m_second.ToString(), secondMarks, cellStyle.Font, format, ordinaryColor, markColor);
+                bool selected = (cellState & DataGridViewElementStates.Selected) != 0;
+                DrawMarkedText(graphics, firstBounds, m_first.ToString(), firstMarks, firstMarkColors, cellStyle.Font, format,
+                    ordinaryColor, markColor, selected);
+                DrawMarkedText(graphics, secondBounds, m_second.ToString(), secondMarks, secondMarkColors, cellStyle.Font, format,
+                    ordinaryColor, markColor, selected);
             }
             else
             {
@@ -231,13 +237,13 @@ namespace AntiDupl.NET.WinForms
             return preferedSize;
         }
 
-        // The same text drawn twice, each time clipped to its colour's parts,
-        // so that it sits exactly where a plain line would.
-        private static void DrawMarkedText(Graphics g, Rectangle bounds, string text, CharacterRange[] marks, Font font,
-            StringFormat format, Color ordinaryColor, Color markColor)
+        // The same text drawn once in the ordinary colour outside the marks
+        // and once per mark clipped to it, so that it sits exactly where a
+        // plain line would.
+        private static void DrawMarkedText(Graphics g, Rectangle bounds, string text, CharacterRange[] marks, Color[] colors,
+            Font font, StringFormat format, Color ordinaryColor, Color markColor, bool selected)
         {
             using (SolidBrush ordinary = new SolidBrush(ordinaryColor))
-            using (SolidBrush mark = new SolidBrush(markColor))
             {
                 if (marks == null || marks.Length == 0)
                 {
@@ -245,20 +251,41 @@ namespace AntiDupl.NET.WinForms
                     return;
                 }
                 format.SetMeasurableCharacterRanges(marks);
+                Region[] parts = g.MeasureCharacterRanges(text, font, bounds, format);
                 using (Region marked = new Region())
                 using (Region whole = g.Clip)
                 {
                     marked.MakeEmpty();
-                    foreach (Region part in g.MeasureCharacterRanges(text, font, bounds, format))
+                    foreach (Region part in parts)
                         marked.Union(part);
                     g.ExcludeClip(marked);
                     g.DrawString(text, font, ordinary, bounds, format);
                     g.Clip = whole;
-                    g.IntersectClip(marked);
-                    g.DrawString(text, font, mark, bounds, format);
-                    g.Clip = whole;
+                    for (int i = 0; i < parts.Length; i++)
+                    {
+                        using (SolidBrush mark = new SolidBrush(MarkColor(colors, i, markColor, ordinaryColor, selected)))
+                        {
+                            g.IntersectClip(parts[i]);
+                            g.DrawString(text, font, mark, bounds, format);
+                            g.Clip = whole;
+                        }
+                    }
                 }
+                foreach (Region part in parts)
+                    part.Dispose();
             }
+        }
+
+        // A mark's own colour, as shown on a selected row or not; markColor
+        // (already the selected row's) when it has none.
+        static internal Color MarkColor(Color[] colors, int i, Color markColor, Color ordinaryColor, bool selected)
+        {
+            if (colors == null || i >= colors.Length || colors[i].IsEmpty)
+                return markColor;
+            if (!selected)
+                return colors[i];
+            Color onSelection = ThemeColors.OnSelection(colors[i]);
+            return onSelection.IsEmpty ? ordinaryColor : onSelection;
         }
 
         private void DrawTextWithDiff(Graphics g, Rectangle bounds, string text, string otherText, DataGridViewCellStyle style,

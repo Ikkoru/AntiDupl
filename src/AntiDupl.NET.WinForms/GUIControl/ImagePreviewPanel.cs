@@ -78,6 +78,7 @@ namespace AntiDupl.NET.WinForms
         private SelectableLabel m_imageTypeLabel;
         private SelectableLabel m_imageBlocknessLabel;
         private SelectableLabel m_imageBlurringLabel;
+        private SelectableLabel m_qualityLabel;
         private Label m_imageExifLabel;
         private SelectableLabel m_pathLabel;
         private ToolTip m_toolTip;
@@ -142,6 +143,15 @@ namespace AntiDupl.NET.WinForms
             m_imageBlurringLabel.TextAlign = ContentAlignment.TopCenter;
             m_imageBlurringLabel.AutoSize = true;
 
+            m_qualityLabel = new SelectableLabel();
+            m_qualityLabel.Release = ReleaseLabel;
+            m_qualityLabel.Dock = DockStyle.Fill;
+            ThemeColors.SetBorder(m_qualityLabel);
+            m_qualityLabel.Padding = new Padding(1, 3, 1, 0);
+            m_qualityLabel.Margin = new Padding(IBW, 0, 0, 0);
+            m_qualityLabel.TextAlign = ContentAlignment.TopCenter;
+            m_qualityLabel.AutoSize = true;
+
             m_imageTypeLabel = new SelectableLabel();
             m_imageTypeLabel.Release = ReleaseLabel;
             m_imageTypeLabel.Dock = DockStyle.Fill;
@@ -174,6 +184,7 @@ namespace AntiDupl.NET.WinForms
             m_toolTip.ShowAlways = true;
             m_toolTip.SetToolTip(m_imageBlocknessLabel, s.ResultsListView_Blockiness_Column_Text);
             m_toolTip.SetToolTip(m_imageBlurringLabel, s.ResultsListView_Blurring_Column_Text);
+            m_toolTip.SetToolTip(m_qualityLabel, s.ImagePreviewPanel_Quality_ToolTip_Text);
             // Свойство AutomaticDelay позволяет установить одно значение задержки, которое затем используется для установки значений свойствAutoPopDelay, InitialDelay и ReshowDelay. Каждый раз при установке свойства AutomaticDelay устанавливаются следующие значения по умолчанию.
             //m_toolTip.AutomaticDelay = 500;
             // Интервал времени, в миллисекундах, в течение которого указатель мыши должен оставаться в границах элемента управления, прежде чем появится окно всплывающей подсказки.
@@ -186,6 +197,12 @@ namespace AntiDupl.NET.WinForms
             // В десять раз больше, чем значение свойства AutomaticDelay. 
             // you cannot set the AutoPopDelay time higher than an Int16.MaxValue (i.e. 32767) and have it working. Using the tooltip Show() method leads to the same result. Any value higher than 32767 leads the timer to be reset to 5000ms.
             m_toolTip.AutoPopDelay = Int16.MaxValue;
+        }
+
+        /// <summary>Whether this image is the worse of the two by how it is stored.</summary>
+        private bool LowerQuality()
+        {
+            return CoreImageInfo.WorseQuality(m_currentImageInfo, m_neighbourImageInfo) == 1;
         }
 
         /// <summary>
@@ -213,9 +230,12 @@ namespace AntiDupl.NET.WinForms
                 m_pictureBoxPanel.UpdateImage(currentImageInfo);
                 m_fileSizeLabel.Text = m_currentImageInfo.GetFileSizeString();
                 m_imageSizeLabel.Text = m_currentImageInfo.GetImageSizeString();
+                m_toolTip.SetToolTip(m_imageSizeLabel, null); // the scale mark's, if the last pair had one
                 m_imageBlocknessLabel.Text = m_currentImageInfo.GetBlockinessString();
                 m_imageBlurringLabel.Text = m_currentImageInfo.GetBlurringString();
                 m_imageTypeLabel.Text = m_currentImageInfo.type == CoreDll.ImageType.None ? "   " : m_currentImageInfo.GetImageTypeString();
+                m_qualityLabel.Text = m_currentImageInfo.GetQualityString();
+                m_qualityLabel.Visible = m_currentImageInfo.compression > CoreDll.CompressionType.None;
                 if (currentImageInfo.exifInfo.isEmpty == CoreDll.FALSE)
                 {
                     m_imageExifLabel.Visible = true;
@@ -235,6 +255,7 @@ namespace AntiDupl.NET.WinForms
                             ThemeColors.Worse : ThemeColors.Text;
                     m_imageBlurringLabel.ForeColor = m_currentImageInfo.blurring > m_neighbourImageInfo.blurring ?
                             ThemeColors.Worse : ThemeColors.Text;
+                    m_qualityLabel.ForeColor = LowerQuality() ? ThemeColors.Worse : ThemeColors.Text;
                     m_imageExifLabel.ForeColor = ExifEqual(m_currentImageInfo.exifInfo, m_neighbourImageInfo.exifInfo) ?
                         ThemeColors.Text : ThemeColors.Worse;
                 }
@@ -250,6 +271,7 @@ namespace AntiDupl.NET.WinForms
                         ThemeColors.Worse : ThemeColors.Text;
                 m_imageBlurringLabel.ForeColor = m_currentImageInfo.blurring > m_neighbourImageInfo.blurring ?
                         ThemeColors.Worse : ThemeColors.Text;
+                m_qualityLabel.ForeColor = LowerQuality() ? ThemeColors.Worse : ThemeColors.Text;
                 m_imageExifLabel.ForeColor = ExifEqual(m_currentImageInfo.exifInfo, m_neighbourImageInfo.exifInfo) ?
                     ThemeColors.Text : ThemeColors.Worse;
             }
@@ -310,6 +332,30 @@ namespace AntiDupl.NET.WinForms
             return false;
         }
 
+        /// <summary>The picture shown, decoded at full size; null while none is.</summary>
+        public Bitmap ShownBitmap { get { return m_pictureBoxPanel.Bitmap; } }
+
+        /// <summary>
+        /// The scale mark after this image's size (ScaleMarks, '\0' for none)
+        /// in its colour, and why in the size's tooltip. Called for every pair
+        /// shown, so a mark of the last pair never stays on an image that is
+        /// shown again.
+        /// </summary>
+        public void ShowScaleMark(char mark, string tip)
+        {
+            if (m_currentImageInfo == null)
+                return;
+            string size = m_currentImageInfo.GetImageSizeString();
+            m_imageSizeLabel.Text = mark == '\0' ? size : size + " " + mark;
+            if (m_neighbourImageInfo != null)
+                MarkDifferences();
+            else
+                m_imageSizeLabel.ClearMarks();
+            if (mark != '\0')
+                m_imageSizeLabel.AddMark(size.Length + 1, 1, ScaleMarks.ColorOf(mark));
+            m_toolTip.SetToolTip(m_imageSizeLabel, mark == '\0' ? null : tip);
+        }
+
         public void SetResult(CoreResult result)
         {
             if(result.type == CoreDll.ResultType.None)
@@ -358,7 +404,7 @@ namespace AntiDupl.NET.WinForms
 
             m_pictureBoxPanel.Position = m_position;
             
-            TableLayoutPanel infoLayout = InitFactory.Layout.Create(7, 1); //number of controls in panel
+            TableLayoutPanel infoLayout = InitFactory.Layout.Create(8, 1); //number of controls in panel
             infoLayout.Height = m_imageSizeLabel.Height;
             if (m_position != Position.Left)
             {
@@ -372,6 +418,7 @@ namespace AntiDupl.NET.WinForms
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//imageBlocknessLabel
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//imageBlurringLabel
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//imageTypeLabel
+                infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//jpegQualityLabel
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//imageExifLabel
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));//pathLabel
 
@@ -380,8 +427,9 @@ namespace AntiDupl.NET.WinForms
                 infoLayout.Controls.Add(m_imageBlocknessLabel, 2, 0);
                 infoLayout.Controls.Add(m_imageBlurringLabel, 3, 0);
                 infoLayout.Controls.Add(m_imageTypeLabel, 4, 0);
-                infoLayout.Controls.Add(m_imageExifLabel, 5, 0);
-                infoLayout.Controls.Add(m_pathLabel, 6, 0);
+                infoLayout.Controls.Add(m_qualityLabel, 5, 0);
+                infoLayout.Controls.Add(m_imageExifLabel, 6, 0);
+                infoLayout.Controls.Add(m_pathLabel, 7, 0);
             }
             else
             {
@@ -391,6 +439,7 @@ namespace AntiDupl.NET.WinForms
                 m_fileSizeLabel.Margin = new Padding(IBW, 0, EBW, 0);
 
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));//pathLabel
+                infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//jpegQualityLabel
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//imageExifLabel
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//imageTypeLabel
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//imageBlurringLabel
@@ -399,12 +448,13 @@ namespace AntiDupl.NET.WinForms
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//fileSizeLabel
 
                 infoLayout.Controls.Add(m_pathLabel, 0, 0);
-                infoLayout.Controls.Add(m_imageTypeLabel, 1, 0);
-                infoLayout.Controls.Add(m_imageBlurringLabel, 2, 0);
-                infoLayout.Controls.Add(m_imageBlocknessLabel, 3, 0); 
-                infoLayout.Controls.Add(m_imageSizeLabel, 4, 0);
-                infoLayout.Controls.Add(m_imageExifLabel, 5, 0);
-                infoLayout.Controls.Add(m_fileSizeLabel, 6, 0);
+                infoLayout.Controls.Add(m_qualityLabel, 1, 0);
+                infoLayout.Controls.Add(m_imageTypeLabel, 2, 0);
+                infoLayout.Controls.Add(m_imageBlurringLabel, 3, 0);
+                infoLayout.Controls.Add(m_imageBlocknessLabel, 4, 0); 
+                infoLayout.Controls.Add(m_imageSizeLabel, 5, 0);
+                infoLayout.Controls.Add(m_imageExifLabel, 6, 0);
+                infoLayout.Controls.Add(m_fileSizeLabel, 7, 0);
             }
 
             Controls.Clear();

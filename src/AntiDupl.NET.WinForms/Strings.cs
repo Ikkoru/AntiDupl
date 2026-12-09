@@ -119,6 +119,7 @@ namespace AntiDupl.NET.WinForms
         public string CoreOptionsForm_CheckOnBlockinessOnlyNotJpegCheckBox_Text;
         public string CoreOptionsForm_CheckOnBlurringCheckBox_Text;
         public string CoreOptionsForm_BlurringThresholdLabeledComboBox_Text;
+        public string CoreOptionsForm_ReadJpegHistoryCheckBox_Text;
 
         public string CoreOptionsForm_AdvancedTabPage_Text;
         public string CoreOptionsForm_DeleteToRecycleBinCheckBox_Text;
@@ -315,6 +316,16 @@ namespace AntiDupl.NET.WinForms
         public string ResultsListView_SecondBlurring_Column_Text;
         public string ResultsListView_SecondFileSize_Column_Text;
         public string ResultsListView_SecondFileTime_Column_Text;
+        public string ResultsListView_Quality_Column_Text;
+        public string ResultsListView_FirstQuality_Column_Text;
+        public string ResultsListView_SecondQuality_Column_Text;
+        public string ImagePreviewPanel_Quality_ToolTip_Text;
+        public string ImagePreviewPanel_Upscaled_ToolTip_Text;
+        public string ImagePreviewPanel_Reduced_ToolTip_Text;
+        public string ImagePreviewPanel_UpscaledResdet_ToolTip_Text;
+        public string ImagePreviewPanel_Source_ToolTip_Text;
+        public string ImagePreviewPanel_SourceCopies_ToolTip_Text;
+        public string ImagePreviewPanel_LikelySource_ToolTip_Text;
 
         public string ResultsListViewContextMenu_DeleteDefectItem_Text;
         public string ResultsListViewContextMenu_DeleteFirstItem_Text;
@@ -355,6 +366,7 @@ namespace AntiDupl.NET.WinForms
         public string MainMenu_View_ResultCountsMenuItem_Text;
         public string MainMenu_View_AlignImagesToDividerMenuItem_Text;
         public string MainMenu_View_ShowNeighbourImageMenuItem_Text;
+        public string MainMenu_View_ScaleMarksMenuItem_Text;
 
         public string MainMenu_SearchMenuItem_Text;
         public string MainMenu_Search_StartMenuItem_Text;

@@ -116,6 +116,7 @@ namespace AntiDupl.NET.WinForms
             s.CoreOptionsForm_CheckOnBlockinessOnlyNotJpegCheckBox_Text = "Check on blockiness only on not Jpeg";
             s.CoreOptionsForm_CheckOnBlurringCheckBox_Text = "Check on blurring";
             s.CoreOptionsForm_BlurringThresholdLabeledComboBox_Text = "Blurring threshold";
+            s.CoreOptionsForm_ReadJpegHistoryCheckBox_Text = "Find JPEG re-encodes (LL: lossless)";
 
             s.CoreOptionsForm_AdvancedTabPage_Text = "Advanced";
             s.CoreOptionsForm_DeleteToRecycleBinCheckBox_Text = "Delete to recycle bin";
@@ -312,6 +313,16 @@ namespace AntiDupl.NET.WinForms
             s.ResultsListView_SecondBlurring_Column_Text = "2: Blurring";
             s.ResultsListView_SecondFileSize_Column_Text = "2: Size";
             s.ResultsListView_SecondFileTime_Column_Text = "2: Date modified";
+            s.ResultsListView_Quality_Column_Text = "Quality";
+            s.ResultsListView_FirstQuality_Column_Text = "1: Quality";
+            s.ResultsListView_SecondQuality_Column_Text = "2: Quality";
+            s.ImagePreviewPanel_Upscaled_ToolTip_Text = "Most likely blown up from a picture about the other's size: reduced to it, its strongest lines are softer than the other's (line detail {0:F2}; under 0.865 counts)";
+            s.ImagePreviewPanel_Reduced_ToolTip_Text = "The other, larger picture's strongest lines are as sharp as this one's at this size: a genuine larger copy, or an upscale sharpened afterwards or made by an AI upscaler (line detail {0:F2}; 0.865 and over counts)";
+            s.ImagePreviewPanel_UpscaledResdet_ToolTip_Text = "Its spectrum shows a resize from the other's size, across and down (resdet's confidence {0:F2} across, {1:F2} down; 0.60 and over counts)";
+            s.ImagePreviewPanel_Source_ToolTip_Text = "The other, larger picture was most likely blown up from this one's size: its spectrum shows a resize from it, across and down (resdet's confidence {0:F2} across, {1:F2} down; 0.60 and over counts)";
+            s.ImagePreviewPanel_SourceCopies_ToolTip_Text = "Larger copies were likely blown up from this one's size: the spectra of {2} of them show a resize from it, across or down (in the other: resdet's confidence {0:F2} across, {1:F2} down; 0.60 and over counts)";
+            s.ImagePreviewPanel_LikelySource_ToolTip_Text = "The other, larger picture may have been blown up from this one's size: its spectrum shows a resize from it on one side only (resdet's confidence {0:F2} across, {1:F2} down; 0.60 and over counts)";
+            s.ImagePreviewPanel_Quality_ToolTip_Text = "How the file stores the image: lossless; palette (lossless, 256 colours or fewer: the picture as made, or a copy with its colours reduced); a JPEG's quality, from its quantisation table (~ when the table is a program's own); lossy? (another lossy format, quality not stated). q50 in q90, q60 in LL (lossless): the pixels show an earlier JPEG save at q50 or q60, which counts. A JPEG's blocks can be removed afterwards (jpegQS), its detail stays: weigh its quality against another lossy format's by the pictures; a re-saved JPEG keeps most of the earlier blocks";
 
             s.ResultsListViewContextMenu_DeleteDefectItem_Text = "Delete defect pictures in selected results";
             s.ResultsListViewContextMenu_DeleteFirstItem_Text = "Delete first pictures in selected results";
@@ -352,6 +363,7 @@ namespace AntiDupl.NET.WinForms
             s.MainMenu_View_ResultCountsMenuItem_Text = "Status on middle toolbar";
             s.MainMenu_View_AlignImagesToDividerMenuItem_Text = "Align images to the divider";
             s.MainMenu_View_ShowNeighbourImageMenuItem_Text = "Show neighbour images";
+            s.MainMenu_View_ScaleMarksMenuItem_Text = "Mark blown-up copies and their sources (\u25B2 \u25BC \u25CF ~)";
 
             s.MainMenu_SearchMenuItem_Text = "Search";
             s.MainMenu_Search_StartMenuItem_Text = "Start search";

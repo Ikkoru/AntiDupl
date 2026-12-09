@@ -23,7 +23,7 @@ namespace AntiDupl.NET.WPF.ViewModel
     /// <summary>
     /// "О программе" (B1 — полный зеркал WF AboutProgramPanel):
     /// логотип + ссылка на сайт, строки copyright, таблица «Компонент | Версия»
-    /// (AntiDupl/Simd/OpenJPEG/libwebp/libjpeg-turbo/libheif/libavif/libjxl,
+    /// (AntiDupl/Simd/OpenJPEG/libwebp/libjpeg-turbo/libheif/libavif/libjxl/libresdet,
     /// версии — CoreLib.GetVersion), ОК.
     /// </summary>
     public class AboutViewModel : CloseableViewModel
@@ -75,6 +75,7 @@ namespace AntiDupl.NET.WPF.ViewModel
                 new AboutComponentRow { Name = "libheif",       Url = "http://www.libheif.org",                              Version = VersionOf(CoreDll.VersionType.Heif) },
                 new AboutComponentRow { Name = "libavif",       Url = "https://github.com/AOMediaCodec/libavif",             Version = VersionOf(CoreDll.VersionType.Avif) },
                 new AboutComponentRow { Name = "libjxl",        Url = "https://github.com/libjxl/libjxl",                    Version = VersionOf(CoreDll.VersionType.Jxl) },
+                new AboutComponentRow { Name = "libresdet",     Url = "https://github.com/0x09/resdet",                      Version = VersionOf(CoreDll.VersionType.Resdet) },
             };
             return Rows;
         }

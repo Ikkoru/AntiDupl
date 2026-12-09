@@ -73,6 +73,17 @@ namespace AntiDupl.NET.Core.Original
             Temporary = 4,
         }
 
+        /// <summary>How a file stores its image, best first as the core sorts it; JPEGs then by quality.</summary>
+        public enum CompressionType : int
+        {
+            Undefined = -1,
+            None = 0,
+            Lossy = 1,
+            Jpeg = 2,
+            Palette = 3,
+            Lossless = 4,
+        }
+
         public enum SortType : int
         {
             ByType = 0,
@@ -118,6 +129,9 @@ namespace AntiDupl.NET.Core.Original
             ByGroup = 40,
             ByGroupSize = 41,
             ByHint = 42,
+            BySortedQuality = 43,
+            ByFirstQuality = 44,
+            BySecondQuality = 45,
         }
 
         public enum GlobalActionType : int
@@ -259,6 +273,7 @@ namespace AntiDupl.NET.Core.Original
             Heif = 5,
             Avif = 6,
             Jxl = 7,
+            Resdet = 8,
         }
 
         public enum SelectionType : int
@@ -347,6 +362,7 @@ namespace AntiDupl.NET.Core.Original
             public int checkOnBlockinessOnlyNotJpeg;
             public int checkOnBlurring;
             public int blurringThreshold;
+            public int readJpegHistory;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -430,8 +446,15 @@ namespace AntiDupl.NET.Core.Original
             public uint height;
             public double blockiness;
             public double blurring;
+            public CompressionType compression;
+            public int jpegQuality;
+            public int jpegQualityStandard;
+            public int jpegTrace;
             public adImageExifW exifInfo;
-            public uint jpegPeaks;
+            // Field for field as AntiDupl.h's adImageInfoW, nothing more: the
+            // results come as an array read with this struct's size, so a
+            // field the core lacks shifts every result after the first, and
+            // their values become garbage (or an overflow in CoreResult).
         }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -693,6 +716,22 @@ namespace AntiDupl.NET.Core.Original
         public delegate Error adLoadBitmapLetterboxW_fn(IntPtr handle, string fileName, uint maxW, uint maxH, IntPtr pBitmap);
         [DynamicModuleApi]
         public adLoadBitmapLetterboxW_fn adLoadBitmapLetterboxW = null;
+
+        // adScaleCheck: adLineDetail, and resdet's confidence that the larger
+        // was blown up from the smaller's size, across and down (AntiDupl.h).
+        [StructLayout(LayoutKind.Sequential)]
+        public struct adScaleCheckResult
+        {
+            public double lineDetail;
+            public int aligned;
+            public float namedX;
+            public float namedY;
+        }
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate Error adScaleCheck_fn(IntPtr pFirst, IntPtr pSecond, int firstJpeg, int secondJpeg, IntPtr pResult);
+        [DynamicModuleApi]
+        public adScaleCheck_fn adScaleCheck = null;
 
         // NEW: adLoadBitmapW + нативные (до ресайза) размеры изображения.
         // pNativeWidth/pNativeHeight — указатели на adUInt32 (NULL = не сообщать).

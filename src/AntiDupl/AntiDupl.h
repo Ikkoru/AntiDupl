@@ -212,6 +212,9 @@ extern "C"
         AD_SORT_BY_GROUP = 40,
 		AD_SORT_BY_GROUP_SIZE = 41,
         AD_SORT_BY_HINT = 42,
+        AD_SORT_BY_SORTED_QUALITY = 43,
+        AD_SORT_BY_FIRST_QUALITY = 44,
+        AD_SORT_BY_SECOND_QUALITY = 45,
         AD_SORT_SIZE
     };
 
@@ -310,6 +313,18 @@ extern "C"
         AD_IMAGE_SIZE
     };
 
+    // How a file stores its image (adCompression.h), best first, as the
+    // results sort it: JPEGs then go by quality.
+    enum adCompressionType : adInt32
+    {
+        AD_COMPRESSION_UNDEFINED = -1, // not read yet
+        AD_COMPRESSION_NONE = 0,       // not an image
+        AD_COMPRESSION_LOSSY = 1,      // lossy, quality not stated in the file
+        AD_COMPRESSION_JPEG = 2,
+        AD_COMPRESSION_PALETTE = 3,    // lossless, with a palette
+        AD_COMPRESSION_LOSSLESS = 4,
+    };
+
     enum adDefectType : adInt32
     {
         AD_DEFECT_UNDEFINE = -1,
@@ -369,6 +384,7 @@ extern "C"
         AD_VERSION_TYPE_LIBHEIF = 5,
         AD_VERSION_TYPE_LIBAVIF = 6,
         AD_VERSION_TYPE_LIBJXL = 7,
+        AD_VERSION_TYPE_RESDET = 8,
         AD_VERSION_TYPE_SIZE
 	};
 
@@ -474,6 +490,9 @@ extern "C"
 		adBool checkOnBlockinessOnlyNotJpeg;
         adBool checkOnBlurring;
         adInt32 blurringThreshold;
+        // Read from the pixels the JPEG save a lossless file or a JPEG went
+        // through before (adJpegTrace.h); off, the readings are cleared.
+        adBool readJpegHistory;
     };
     typedef adDefectOptions* adDefectOptionsPtr;
 
@@ -568,6 +587,10 @@ extern "C"
         adUInt32 height;
 		double blockiness;
 		double blurring;
+		adCompressionType compression;
+		adInt32 jpegQuality;
+		adBool jpegQualityStandard;
+		adInt32 jpegTrace;
 		adExifInfoA exifInfo;
     };
     typedef adImageInfoA* adImageInfoPtrA;
@@ -585,6 +608,10 @@ extern "C"
         adUInt32 height;
  		double blockiness;
 		double blurring;
+		adCompressionType compression;
+		adInt32 jpegQuality;
+		adBool jpegQualityStandard;
+		adInt32 jpegTrace;
 		adExifInfoW exifInfo;
    };
     typedef adImageInfoW* adImageInfoPtrW;
@@ -749,6 +776,34 @@ extern "C"
                                            adUInt32 firstWidth, adUInt32 firstHeight, float* pFirstMap,
                                            adUInt32 secondWidth, adUInt32 secondHeight, float* pSecondMap,
                                            adBool* pAligned);
+    // How much of the smaller picture's sharpness the larger keeps on its
+    // strongest lines, at the smaller's size, after laying them over each
+    // other (adLineDetail.h): under 0.865, the larger was most likely blown
+    // up from a picture about the smaller's size. 1 for two pictures at
+    // about the same scale. ARGB32 pictures; *pAligned says whether they
+    // were laid over each other (the whole pictures are compared if not).
+    DLLAPI adError adLineDetail(adBitmapPtr pFirst, adBitmapPtr pSecond, double* pRatio, adBool* pAligned);
+
+    // What tells whether the larger of a pair was blown up (adScaleCheck).
+    struct adScaleCheckResult
+    {
+        double lineDetail; // adLineDetail's ratio
+        adBool aligned;    // adLineDetail's *pAligned
+        // resdet's confidence that the larger was blown up from the
+        // smaller's size (from the size the whole larger would have at the
+        // smaller's scale, when laid over each other), across and down; 0
+        // for none. At 0.6 (adResdet.h, RESDET_NAMED) or over it names it.
+        float namedX, namedY;
+    };
+    typedef adScaleCheckResult* adScaleCheckResultPtr;
+
+    // adLineDetail, and resdet asked whether the larger picture was blown up
+    // from the smaller's size (adResdet.h). firstJpeg and secondJpeg: the
+    // picture is a JPEG file (resdet's detections at its 8-pixel blocks'
+    // traces are dropped). About 0.3 s per million pixels of the larger
+    // picture, alignment included.
+    DLLAPI adError adScaleCheck(adBitmapPtr pFirst, adBitmapPtr pSecond, adBool firstJpeg, adBool secondJpeg,
+        adScaleCheckResultPtr pResult);
 
     /*------------Unicode/Ansi defines-------------------------------------------*/
 

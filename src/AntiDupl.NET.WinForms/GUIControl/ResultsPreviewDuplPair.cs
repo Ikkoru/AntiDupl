@@ -74,6 +74,22 @@ namespace AntiDupl.NET.WinForms
             OnOptionsChanged();
             m_options.OnChange += new Options.ChangeHandler(OnOptionsChanged);
             m_options.resultsOptions.OnHighlightDifferenceChange += new ResultsOptions.HighlightDifferenceChangeHandler(OnHighlightDifferenceChange);
+            // A pair measured by the list's background work, or the marks
+            // switched on or off; the sources of both may outlive this control.
+            Action measured = ShowScaleMarks, switched = OnScaleMarksSwitched;
+            m_resultsListView.ScaleMarks.Measured += measured;
+            m_options.resultsOptions.OnScaleMarksChange += switched;
+            Disposed += (sender, e) =>
+            {
+                m_resultsListView.ScaleMarks.Measured -= measured;
+                m_options.resultsOptions.OnScaleMarksChange -= switched;
+            };
+        }
+
+        private void OnScaleMarksSwitched()
+        {
+            if (m_currentSearchResult != null && !IsDisposed)
+                StartScaleCheck();
         }
 
         private void InitializeComponents()
@@ -149,9 +165,79 @@ namespace AntiDupl.NET.WinForms
             m_currentSearchResult = currentSearchResult;
             m_firstImagePreviewPanel.SetResult(m_currentSearchResult);
             m_secondImagePreviewPanel.SetResult(m_currentSearchResult);
+            StartScaleCheck();
             SetDifference();
             SetHint(m_currentSearchResult.hint);
             UpdateNextAndPreviousButtonEnabling();
+        }
+
+        private int m_scaleCheckRequest;
+
+        /// <summary>
+        /// The scale marks of the pair shown (ScaleMarks): at once if the pair
+        /// was measured before, else measured on the two pictures as decoded
+        /// for the preview, in the background (the line detail 40-180 ms on
+        /// pictures up to 3000 px, resdet about 0.2 s per million pixels of
+        /// the larger); the marks go on only if the pair is still shown.
+        /// </summary>
+        private void StartScaleCheck()
+        {
+            int request = ++m_scaleCheckRequest;
+            ShowScaleMarks();
+            ScaleMarks marks = m_resultsListView.ScaleMarks;
+            CoreImageInfo firstInfo = m_currentSearchResult.first, secondInfo = m_currentSearchResult.second;
+            CoreLib.ScaleCheckResult measured;
+            if (!marks.Enabled || !ScaleMarks.Measurable(firstInfo, secondInfo) || marks.TryGet(firstInfo, secondInfo, out measured))
+                return;
+            Bitmap first = m_firstImagePreviewPanel.ShownBitmap, second = m_secondImagePreviewPanel.ShownBitmap;
+            if (first == null || second == null || first.Width != firstInfo.width || second.Width != secondInfo.width)
+            {
+                marks.Mark(firstInfo, secondInfo, true, out measured); // decoded and measured in the background
+                return;
+            }
+            byte[] a = Argb(first), b = Argb(second);
+            System.Threading.Tasks.Task.Run(() => marks.Check(firstInfo, a, secondInfo, b)).ContinueWith(t =>
+            {
+                if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)
+                    marks.Store(firstInfo, secondInfo, t.Result);
+                if (request == m_scaleCheckRequest && !IsDisposed)
+                    ShowScaleMarks();
+            }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        // The marks as measured so far: none for a pair not measured yet.
+        private void ShowScaleMarks()
+        {
+            if (m_currentSearchResult == null || IsDisposed)
+                return;
+            ScaleMarks marks = m_resultsListView.ScaleMarks;
+            CoreImageInfo first = m_currentSearchResult.first, second = m_currentSearchResult.second;
+            CoreLib.ScaleCheckResult check;
+            char mark = marks.Mark(first, second, false, out check);
+            m_firstImagePreviewPanel.ShowScaleMark(mark, marks.ToolTip(mark, first, check));
+            mark = marks.Mark(second, first, false, out check);
+            m_secondImagePreviewPanel.ShowScaleMark(mark, marks.ToolTip(mark, second, check));
+        }
+
+        // A copy of the picture's pixels as ARGB32 rows without padding (in
+        // memory B, G, R, A), taken on the UI thread: the bitmap may be
+        // replaced while the line detail runs.
+        static private byte[] Argb(Bitmap bitmap)
+        {
+            Rectangle rect = new Rectangle(0, 0, bitmap.Width, bitmap.Height);
+            System.Drawing.Imaging.BitmapData data = bitmap.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly,
+                System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                byte[] pixels = new byte[bitmap.Width * bitmap.Height * 4];
+                for (int y = 0; y < bitmap.Height; ++y)
+                    System.Runtime.InteropServices.Marshal.Copy(data.Scan0 + y * data.Stride, pixels, y * bitmap.Width * 4, bitmap.Width * 4);
+                return pixels;
+            }
+            finally
+            {
+                bitmap.UnlockBits(data);
+            }
         }
 
         static private Color MixColors(Color firstColor, int firstWeight, Color secondColor, int secondWeight)

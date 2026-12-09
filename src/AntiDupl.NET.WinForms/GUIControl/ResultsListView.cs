@@ -57,6 +57,7 @@ namespace AntiDupl.NET.WinForms
             Blurring,
             FileSize,
             FileTime,
+            Quality,
             Size
         }
 
@@ -85,6 +86,8 @@ namespace AntiDupl.NET.WinForms
             SecondBlurring,
             SecondFileSize,
             SecondFileTime,
+            FirstQuality,
+            SecondQuality,
             Size
         }
 
@@ -141,6 +144,9 @@ namespace AntiDupl.NET.WinForms
             m_coreOptions = coreOptions;
             m_mainSplitContainer = mainSplitContainer;
             m_results = new CoreResult[0];
+            ScaleMarks = new ScaleMarks(m_core, m_options.resultsOptions, this);
+            ScaleMarks.Measured += OnScaleMarksMeasured;
+            m_options.resultsOptions.OnScaleMarksChange += RefreshScaleMarks;
             m_resultRowSetter = new ResultRowSetter(m_options, this);
             InitializeComponents();
             if(m_options.resultsOptions.viewMode == ResultsOptions.ViewMode.VerticalPairTable)
@@ -212,6 +218,7 @@ namespace AntiDupl.NET.WinForms
                 Columns[(int)ColumnsTypeVertical.Blurring].Name = s.ResultsListView_Blurring_Column_Text;
                 Columns[(int)ColumnsTypeVertical.FileSize].Name = s.ResultsListView_FileSize_Column_Text;
                 Columns[(int)ColumnsTypeVertical.FileTime].Name = s.ResultsListView_FileTime_Column_Text;
+                Columns[(int)ColumnsTypeVertical.Quality].Name = s.ResultsListView_Quality_Column_Text;
             }
             if (m_options.resultsOptions.viewMode == ResultsOptions.ViewMode.HorizontalPairTable)
             {
@@ -231,6 +238,8 @@ namespace AntiDupl.NET.WinForms
                 Columns[(int)ColumnsTypeHorizontal.SecondBlurring].Name = s.ResultsListView_SecondBlurring_Column_Text;
                 Columns[(int)ColumnsTypeHorizontal.SecondFileSize].Name = s.ResultsListView_SecondFileSize_Column_Text;
                 Columns[(int)ColumnsTypeHorizontal.SecondFileTime].Name = s.ResultsListView_SecondFileTime_Column_Text;
+                Columns[(int)ColumnsTypeHorizontal.FirstQuality].Name = s.ResultsListView_FirstQuality_Column_Text;
+                Columns[(int)ColumnsTypeHorizontal.SecondQuality].Name = s.ResultsListView_SecondQuality_Column_Text;
             }
 
             m_mainSplitContainer.UpdateResults();
@@ -435,8 +444,34 @@ namespace AntiDupl.NET.WinForms
             }
         }
 
+        /// <summary>The marks after the image sizes, shared with the pair preview.</summary>
+        public ScaleMarks ScaleMarks { get; private set; }
+
+        // A row's cells are built when it is painted: the rows on screen are
+        // built again, now with the marks measured meanwhile.
+        private void OnScaleMarksMeasured()
+        {
+            if (m_results.Length == 0 || RowCount == 0)
+                return;
+            int first = Math.Max(0, FirstDisplayedScrollingRowIndex);
+            int last = Math.Min(RowCount - 1, first + DisplayedRowCount(true));
+            for (int i = first; i <= last; i++)
+            {
+                ((DataGridViewCustomRow)Rows[i]).updated = false;
+                InvalidateRow(i);
+            }
+        }
+
+        private void RefreshScaleMarks()
+        {
+            for (int i = 0; i < Rows.Count; i++)
+                ((DataGridViewCustomRow)Rows[i]).updated = false;
+            Invalidate();
+        }
+
         public void UpdateResults()
         {
+            ScaleMarks.ClearWaiting();
             GetResults();
             UpdateRows();
             Invalidate();
@@ -558,6 +593,9 @@ namespace AntiDupl.NET.WinForms
                     case ColumnsTypeVertical.Blurring:
                         sortType = CoreDll.SortType.BySortedBlurring;
                         break;
+                    case ColumnsTypeVertical.Quality:
+                        sortType = CoreDll.SortType.BySortedQuality;
+                        break;
                     case ColumnsTypeVertical.FileSize:
                         sortType = CoreDll.SortType.BySortedSize;
                         break;
@@ -636,18 +674,28 @@ namespace AntiDupl.NET.WinForms
                     case ColumnsTypeHorizontal.SecondBlurring:
                         sortType = CoreDll.SortType.BySecondBlurring;
                         break;
+                    case ColumnsTypeHorizontal.FirstQuality:
+                        sortType = CoreDll.SortType.ByFirstQuality;
+                        break;
+                    case ColumnsTypeHorizontal.SecondQuality:
+                        sortType = CoreDll.SortType.BySecondQuality;
+                        break;
                     case ColumnsTypeHorizontal.SecondFileTime:
                         sortType = CoreDll.SortType.BySecondTime;
                         break;
                 }
             }
 
+            // A Quality column's first click puts the best first, as one looks
+            // for the copy to keep; every other column starts ascending.
+            bool descendingFirst = sortType == CoreDll.SortType.BySortedQuality ||
+                sortType == CoreDll.SortType.ByFirstQuality || sortType == CoreDll.SortType.BySecondQuality;
             ListSortDirection direction = ListSortDirection.Ascending;
             switch (dataGridViewColumn.HeaderCell.SortGlyphDirection)
             {
                 case SortOrder.None:
-                    direction = ListSortDirection.Ascending;
-                    dataGridViewColumn.HeaderCell.SortGlyphDirection = SortOrder.Ascending;
+                    direction = descendingFirst ? ListSortDirection.Descending : ListSortDirection.Ascending;
+                    dataGridViewColumn.HeaderCell.SortGlyphDirection = descendingFirst ? SortOrder.Descending : SortOrder.Ascending;
                     break;
                 case SortOrder.Ascending:
                     direction = ListSortDirection.Descending;

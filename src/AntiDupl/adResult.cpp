@@ -60,6 +60,26 @@ namespace ad
     {
     }
 
+    // The quality an image sorts by: its compression class (the enum is in
+    // order), then a JPEG's quality, both as its JPEG trace leaves them: a
+    // lossless file made from a q60 JPEG sorts as a q60 JPEG, and so does a
+    // q90 JPEG re-saved from it. A JPEG's trace counts only when it is
+    // JPEG_TRACE_MARGIN under the file's own quality, beyond the trace's
+    // error; the C# side (CoreImageInfo.EffectiveJpegQuality) does the same.
+    static int QualityKey(TImageInfoPtr p)
+    {
+        const int JPEG_TRACE_MARGIN = 5;
+        int type = p->compression, quality = p->jpegQuality;
+        if (p->jpegTrace > 0 && type == AD_COMPRESSION_LOSSLESS)
+        {
+            type = AD_COMPRESSION_JPEG;
+            quality = p->jpegTrace;
+        }
+        else if (p->jpegTrace > 0 && type == AD_COMPRESSION_JPEG && p->jpegTrace <= quality - JPEG_TRACE_MARGIN)
+            quality = p->jpegTrace;
+        return type * 1000 + quality;
+    }
+
     int TResult::ImageInfoCompare(TImageInfoPtr pFirst, TImageInfoPtr pSecond, TSortType sortType)
     {
         switch(sortType)
@@ -88,6 +108,8 @@ namespace ad
             return CompareValues(pFirst->blockiness, pSecond->blockiness);
         case AD_SORT_BY_SORTED_BLURRING:
             return CompareValues(pFirst->blurring, pSecond->blurring);
+        case AD_SORT_BY_SORTED_QUALITY:
+            return CompareValues(QualityKey(pFirst), QualityKey(pSecond));
         }
         return 0;
     }
@@ -106,6 +128,12 @@ namespace ad
 
     int TResult::SortedImage(TSortType sortType)
     {
+        // The quality types come after the others (the enum's values
+        // are kept in saved options), outside the ranges below.
+        if(sortType == AD_SORT_BY_SORTED_QUALITY || sortType == AD_SORT_BY_FIRST_QUALITY)
+            return 1;
+        if(sortType == AD_SORT_BY_SECOND_QUALITY)
+            return 2;
         if(sortType >= AD_SORT_BY_SORTED_PATH && sortType < AD_SORT_BY_SECOND_PATH)
             return 1;
         if(sortType >= AD_SORT_BY_SECOND_PATH && sortType < AD_SORT_BY_DEFECT)
@@ -115,6 +143,8 @@ namespace ad
 
     TSortType TResult::ImageSortType(TSortType sortType)
     {
+        if(sortType >= AD_SORT_BY_SORTED_QUALITY && sortType <= AD_SORT_BY_SECOND_QUALITY)
+            return AD_SORT_BY_SORTED_QUALITY;
         if(sortType >= AD_SORT_BY_SECOND_PATH)
             return adSortType(sortType + AD_SORT_BY_SORTED_PATH - AD_SORT_BY_SECOND_PATH);
         if(sortType >= AD_SORT_BY_FIRST_PATH)

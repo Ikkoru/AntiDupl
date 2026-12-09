@@ -61,7 +61,7 @@ namespace AntiDupl.NET.WinForms
 
         private void InitializeComponents()
         {
-            ClientSize = new System.Drawing.Size(450, 270);
+            ClientSize = new System.Drawing.Size(450, 295);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterScreen;
             ShowInTaskbar = false;
@@ -73,7 +73,7 @@ namespace AntiDupl.NET.WinForms
             mainTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 25F));
             Controls.Add(mainTableLayoutPanel);
 
-            TableLayoutPanel columnsTableLayoutPanel = InitFactory.Layout.Create(3, 8, 5); //columns, rows, padding
+            TableLayoutPanel columnsTableLayoutPanel = InitFactory.Layout.Create(3, 9, 5); //columns, rows, padding
             m_columnsTableLayoutPanel = columnsTableLayoutPanel;
             columnsTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33F));
             columnsTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34F));
@@ -128,6 +128,10 @@ namespace AntiDupl.NET.WinForms
             columnsTableLayoutPanel.Controls.Add(m_checkBoxes[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileSize], 2, 6);
             m_checkBoxes[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileTime] = InitFactory.CheckBox.Create(OnOptionChanged);
             columnsTableLayoutPanel.Controls.Add(m_checkBoxes[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileTime], 2, 7);
+            m_checkBoxes[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality] = InitFactory.CheckBox.Create(OnOptionChanged);
+            columnsTableLayoutPanel.Controls.Add(m_checkBoxes[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality], 1, 8);
+            m_checkBoxes[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality] = InitFactory.CheckBox.Create(OnOptionChanged);
+            columnsTableLayoutPanel.Controls.Add(m_checkBoxes[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality], 2, 8);
 
             TableLayoutPanel buttonsTableLayoutPanel = InitFactory.Layout.Create(3, 1);
             buttonsTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
@@ -177,6 +181,8 @@ namespace AntiDupl.NET.WinForms
             m_checkBoxes[(int)ResultsListView.ColumnsTypeHorizontal.SecondBlurring].Text = s.ResultsListView_SecondBlurring_Column_Text;
             m_checkBoxes[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileSize].Text = s.ResultsListView_SecondFileSize_Column_Text;
             m_checkBoxes[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileTime].Text = s.ResultsListView_SecondFileTime_Column_Text;
+            m_checkBoxes[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].Text = s.ResultsListView_FirstQuality_Column_Text;
+            m_checkBoxes[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].Text = s.ResultsListView_SecondQuality_Column_Text;
         }
 
         private void OnButtonClick(object sender, EventArgs e)

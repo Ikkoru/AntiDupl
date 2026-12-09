@@ -116,6 +116,9 @@
     <ClCompile Include="adImageInfo.cpp" />
     <ClCompile Include="adImageInfoStorage.cpp" />
     <ClCompile Include="adImageUtils.cpp" />
+    <ClCompile Include="adCompression.cpp" />
+    <ClCompile Include="adJpegTrace.cpp" />
+    <ClCompile Include="adLineDetail.cpp" />
     <ClCompile Include="adIniFile.cpp" />
     <ClCompile Include="adInit.cpp" />
     <ClCompile Include="adJxl.cpp" />
@@ -128,6 +131,7 @@
     <ClCompile Include="adPixelData.cpp" />
     <ClCompile Include="adPsd.cpp" />
     <ClCompile Include="adRecycleBin.cpp" />
+    <ClCompile Include="adResdet.cpp" />
     <ClCompile Include="adResult.cpp" />
     <ClCompile Include="adResultStorage.cpp" />
     <ClCompile Include="adSearcher.cpp" />
@@ -169,6 +173,9 @@
     <ClInclude Include="adImageInfo.h" />
     <ClInclude Include="adImageInfoStorage.h" />
     <ClInclude Include="adImageUtils.h" />
+    <ClInclude Include="adCompression.h" />
+    <ClInclude Include="adJpegTrace.h" />
+    <ClInclude Include="adLineDetail.h" />
     <ClInclude Include="adIniFile.h" />
     <ClInclude Include="adInit.h" />
     <ClInclude Include="adIO.h" />
@@ -182,6 +189,7 @@
     <ClInclude Include="adPixelData.h" />
     <ClInclude Include="adPsd.h" />
     <ClInclude Include="adRecycleBin.h" />
+    <ClInclude Include="adResdet.h" />
     <ClInclude Include="adResult.h" />
     <ClInclude Include="adResultStorage.h" />
     <ClInclude Include="adSearcher.h" />

@@ -59,6 +59,8 @@ typedef ad::TEngine* adEngineHandle;
 #include "adEngine.h"
 #include "adImageUtils.h"
 #include "adButteraugli.h"
+#include "adLineDetail.h"
+#include "adResdet.h"
 #include "adRecycleBin.h"
 #include "adExternal.h"
 #include "adDump.h"
@@ -129,6 +131,9 @@ DLLAPI adError adVersionGet(adVersionType versionType, adCharA * pVersion, adSiz
     case AD_VERSION_TYPE_LIBJXL:
         v = JxlDecoderVersion();
         version = std::to_string((v / 1000000)) + "." + std::to_string(((v / 1000) % 1000)) + "." + std::to_string(((v % 1000)));
+        break;
+    case AD_VERSION_TYPE_RESDET:
+        version = ad::ResdetVersion();
         break;
 	default:
 		return AD_ERROR_INVALID_VERSION_TYPE;
@@ -713,6 +718,56 @@ DLLAPI adError adAlignedDifferenceMaps(adBitmapPtr pFirst, adBitmapPtr pSecond,
         ad::TView second(pSecond->width, pSecond->height, pSecond->stride, ad::TView::Bgra32, pSecond->data);
         *pAligned = ad::AlignedDifferenceMaps(first, second, firstWidth, firstHeight, pFirstMap,
             secondWidth, secondHeight, pSecondMap) ? TRUE : FALSE;
+        return AD_OK;
+    }
+    catch (...)
+    {
+        return AD_ERROR_UNKNOWN;
+    }
+}
+
+DLLAPI adError adLineDetail(adBitmapPtr pFirst, adBitmapPtr pSecond, double* pRatio, adBool* pAligned)
+{
+    CHECK_POINTER(pFirst) CHECK_POINTER(pSecond) CHECK_POINTER(pRatio) CHECK_POINTER(pAligned)
+    for (adBitmapPtr p : { pFirst, pSecond })
+        if (p->format != AD_PIXEL_FORMAT_ARGB32 || p->data == NULL || p->width < 8 || p->height < 8 ||
+            p->stride < (adInt32)(p->width * 4))
+            return AD_ERROR_INVALID_BITMAP;
+    try
+    {
+        ad::TView first(pFirst->width, pFirst->height, pFirst->stride, ad::TView::Bgra32, pFirst->data);
+        ad::TView second(pSecond->width, pSecond->height, pSecond->stride, ad::TView::Bgra32, pSecond->data);
+        bool aligned = false;
+        *pRatio = ad::LineDetail(first, second, &aligned);
+        *pAligned = aligned ? TRUE : FALSE;
+        return AD_OK;
+    }
+    catch (...)
+    {
+        return AD_ERROR_UNKNOWN;
+    }
+}
+
+DLLAPI adError adScaleCheck(adBitmapPtr pFirst, adBitmapPtr pSecond, adBool firstJpeg, adBool secondJpeg,
+    adScaleCheckResultPtr pResult)
+{
+    CHECK_POINTER(pFirst) CHECK_POINTER(pSecond) CHECK_POINTER(pResult)
+    for (adBitmapPtr p : { pFirst, pSecond })
+        if (p->format != AD_PIXEL_FORMAT_ARGB32 || p->data == NULL || p->width < 8 || p->height < 8 ||
+            p->stride < (adInt32)(p->width * 4))
+            return AD_ERROR_INVALID_BITMAP;
+    try
+    {
+        ad::TView first(pFirst->width, pFirst->height, pFirst->stride, ad::TView::Bgra32, pFirst->data);
+        ad::TView second(pSecond->width, pSecond->height, pSecond->stride, ad::TView::Bgra32, pSecond->data);
+        bool aligned = false;
+        double sourceWidth = 0, sourceHeight = 0;
+        pResult->lineDetail = ad::LineDetail(first, second, &aligned, &sourceWidth, &sourceHeight);
+        pResult->aligned = aligned ? TRUE : FALSE;
+        // The larger as LineDetail takes it: more pixels.
+        const bool firstLarger = double(first.width) * first.height > double(second.width) * second.height;
+        ad::UpscaleSource(firstLarger ? first : second, (firstLarger ? firstJpeg : secondJpeg) != FALSE,
+            sourceWidth, sourceHeight, pResult->namedX, pResult->namedY);
         return AD_OK;
     }
     catch (...)

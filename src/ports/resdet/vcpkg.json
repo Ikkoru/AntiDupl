@@ -1,0 +1,13 @@
+{
+  "name": "resdet",
+  "version-string": "2.4.4",
+  "description": "libresdet: the resolution an upscaled image was blown up from, from its DCT spectrum. The library only, with its bundled KISS FFT and no image readers.",
+  "homepage": "https://github.com/0x09/resdet",
+  "license": "LGPL-2.1-only AND BSD-3-Clause",
+  "dependencies": [
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    }
+  ]
+}

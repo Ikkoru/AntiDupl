@@ -37,6 +37,8 @@ namespace AntiDupl.NET.Core
         public bool checkOnBlockinessOnlyNotJpeg;
         public bool checkOnBlurring;
         public int blurringThreshold;
+        /// <summary>Read the JPEG save a lossless file or a JPEG went through before; on unless the saved options say otherwise.</summary>
+        public bool readJpegHistory = true;
 
         public CoreDefectOptions()
         {
@@ -50,6 +52,7 @@ namespace AntiDupl.NET.Core
 			checkOnBlockinessOnlyNotJpeg = defectOptions.checkOnBlockinessOnlyNotJpeg;
             checkOnBlurring = defectOptions.checkOnBlurring;
             blurringThreshold = defectOptions.blurringThreshold;
+            readJpegHistory = defectOptions.readJpegHistory;
         }
 
         public CoreDefectOptions(ref CoreDll.adDefectOptions defectOptions)
@@ -60,6 +63,7 @@ namespace AntiDupl.NET.Core
 			checkOnBlockinessOnlyNotJpeg = defectOptions.checkOnBlockinessOnlyNotJpeg != CoreDll.FALSE;
             checkOnBlurring = defectOptions.checkOnBlurring != CoreDll.FALSE;
             blurringThreshold = defectOptions.blurringThreshold;
+            readJpegHistory = defectOptions.readJpegHistory != CoreDll.FALSE;
         }
 
         public void ConvertTo(ref CoreDll.adDefectOptions defectOptions)
@@ -70,6 +74,7 @@ namespace AntiDupl.NET.Core
 			defectOptions.checkOnBlockinessOnlyNotJpeg = checkOnBlockinessOnlyNotJpeg ? CoreDll.TRUE : CoreDll.FALSE;
             defectOptions.checkOnBlurring = checkOnBlurring ? CoreDll.TRUE : CoreDll.FALSE;
             defectOptions.blurringThreshold = blurringThreshold;
+            defectOptions.readJpegHistory = readJpegHistory ? CoreDll.TRUE : CoreDll.FALSE;
         }
 
         public CoreDefectOptions Clone()
@@ -85,7 +90,8 @@ namespace AntiDupl.NET.Core
                 blockinessThreshold == defectOptions.blockinessThreshold &&
  				checkOnBlockinessOnlyNotJpeg == defectOptions.checkOnBlockinessOnlyNotJpeg &&
                 checkOnBlurring == defectOptions.checkOnBlurring &&
-                blurringThreshold == defectOptions.blurringThreshold;
+                blurringThreshold == defectOptions.blurringThreshold &&
+                readJpegHistory == defectOptions.readJpegHistory;
         }
 
         public bool CheckOnDefect
@@ -145,6 +151,16 @@ namespace AntiDupl.NET.Core
             {
                 blurringThreshold = value;
                 NotifyPropertyChanged("BlurringThreshold");
+            }
+        }
+
+        public bool ReadJpegHistory
+        {
+            get { return readJpegHistory; }
+            set
+            {
+                readJpegHistory = value;
+                NotifyPropertyChanged("ReadJpegHistory");
             }
         }
 

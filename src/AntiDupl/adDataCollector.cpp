@@ -36,6 +36,8 @@
 #include "adImageUtils.h"
 #include "adPixelData.h"
 #include "adBlurringDetector.h"
+#include "adCompression.h"
+#include "adJpegTrace.h"
 
 #define XXH_INLINE_ALL
 #include <xxhash.h>
@@ -355,6 +357,23 @@ namespace ad
 			pImageData->blurring = blurringDetector.Detect(gray);
 
 			pImageData->imageExif = pImage->ImageExif();
+
+			TCompression compression;
+			const unsigned char * bytes = (const unsigned char*)::GlobalLock(pImageData->hGlobal);
+			if (bytes)
+			{
+				compression = GetCompression(pImageData->type, bytes, ::GlobalSize(pImageData->hGlobal));
+				::GlobalUnlock(pImageData->hGlobal);
+			}
+			pImageData->compression = compression.type;
+			pImageData->jpegQuality = compression.quality;
+			pImageData->jpegQualityStandard = compression.standard;
+			// Only where a trace can say more than the file does: a lossless
+			// file made from a JPEG, a JPEG re-saved from a stronger one.
+			pImageData->jpegTrace = m_pOptions->defect.readJpegHistory == TRUE &&
+				(compression.type == AD_COMPRESSION_LOSSLESS || compression.type == AD_COMPRESSION_JPEG) ?
+				GetJpegTrace(gray.data, gray.width, gray.height, gray.stride,
+					compression.type == AD_COMPRESSION_JPEG ? compression.table : NULL) : -1;
 
 			TPixelData & data = *pImageData->data;
 			data.asShown = asShown;
