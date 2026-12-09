@@ -1,7 +1,8 @@
 <#
 Checks the scale marks' rules (T68, T70) in ScaleMarks of a built checkout,
 without the GUI: made-up scale checks of pairs (line detail, resdet's
-confidence across and down) stored for made-up image infos, each mark
+confidence and the JPEG grid's strength across and down, whether resdet's
+size lay on a block echo) stored for made-up image infos, each mark
 against what it should be, ok/WRONG per check. Exit 1 on a difference.
 
 The core is loaded (ScaleMarks needs its adScaleCheck export to be on) with
@@ -30,9 +31,10 @@ function Image($name, $w, $h) {
     $s.path = $name; $s.width = $w; $s.height = $h; $s.size = 1000
     New-Object AntiDupl.NET.Core.CoreImageInfo -ArgumentList ([ref]$s)
 }
-function Check($lineDetail, $x, $y) {
+function Check($lineDetail, $x, $y, $gridX = 0, $gridY = 0, $echoX = $false, $echoY = $false) {
     $c = New-Object 'AntiDupl.NET.Core.CoreLib+ScaleCheckResult'
     $c.LineDetail = $lineDetail; $c.NamedX = $x; $c.NamedY = $y
+    $c.GridX = $gridX; $c.GridY = $gridY; $c.EchoX = $echoX; $c.EchoY = $echoY
     $c
 }
 $UP = [AntiDupl.NET.WinForms.ScaleMarks]::UP; $DOWN = [AntiDupl.NET.WinForms.ScaleMarks]::DOWN
@@ -50,23 +52,28 @@ function Expect($label, $image, $other, $want) {
 }
 
 # One pair per case: a smaller image and a larger one twice its size.
+# Line detail, resdet across and down, the JPEG grid across and down.
 $cases = @(
-    @('softer lines, resdet nothing', 0.70, 0, 0, $UP, $NONE),
-    @('sharp lines, resdet nothing', 0.95, 0, 0, $NONE, $DOWN),
-    @('sharp lines, resdet across and down', 0.95, 0.70, 0.65, $UP, $SOURCE),
-    @('softer lines, resdet across and down', 0.70, 0.70, 0.65, $UP, $SOURCE),
-    @('sharp lines, resdet across only', 0.95, 0.70, 0.30, $NONE, $LIKELY),
-    @('softer lines, resdet down only', 0.70, 0, 0.61, $UP, $LIKELY),
-    @('resdet just under the bar', 0.95, 0.59, 0.59, $NONE, $DOWN),
-    @('not measurable (NaN)', [double]::NaN, 0.9, 0.9, $NONE, $NONE)
+    @('softer lines, resdet nothing', 0.70, 0, 0, 0, 0, $UP, $NONE),
+    @('sharp lines, resdet nothing', 0.95, 0, 0, 0, 0, $NONE, $DOWN),
+    @('sharp lines, resdet across and down', 0.95, 0.70, 0.65, 0, 0, $UP, $SOURCE),
+    @('softer lines, resdet across and down', 0.70, 0.70, 0.65, 0, 0, $UP, $SOURCE),
+    @('sharp lines, resdet across only', 0.95, 0.70, 0.30, 0, 0, $NONE, $LIKELY),
+    @('softer lines, resdet down only', 0.70, 0, 0.61, 0, 0, $UP, $LIKELY),
+    @('resdet just under the bar', 0.95, 0.59, 0.59, 0, 0, $NONE, $DOWN),
+    @('not measurable (NaN)', [double]::NaN, 0.9, 0.9, 9, 9, $NONE, $NONE),
+    @('sharp lines, grid across and down', 0.95, 0, 0, 6.0, 5.5, $UP, $SOURCE),
+    @('sharp lines, resdet across, grid down', 0.95, 0.65, 0, 0, 5.2, $UP, $SOURCE),
+    @('sharp lines, grid across only', 0.95, 0, 0, 7.0, 1.0, $NONE, $LIKELY),
+    @('grid just under the bar', 0.95, 0, 0, 4.9, 4.9, $NONE, $DOWN)
 )
 $i = 0
 foreach ($c in $cases) {
     $i++
     $small = Image "small$i" 500 400; $large = Image "large$i" 1000 800
-    $marks.Store($small, $large, (Check $c[1] $c[2] $c[3]))
-    Expect "$($c[0]): larger" $large $small $c[4]
-    Expect "$($c[0]): smaller" $small $large $c[5]
+    $marks.Store($small, $large, (Check $c[1] $c[2] $c[3] $c[4] $c[5]))
+    Expect "$($c[0]): larger" $large $small $c[6]
+    Expect "$($c[0]): smaller" $small $large $c[7]
 }
 
 # A group: one smaller image, two larger copies of it, each named on one
@@ -104,6 +111,15 @@ ExpectTip 'DOWN' $DOWN $small (Check 0.95 0 0) @('0.95')
 ExpectTip 'SOURCE, both axes' $SOURCE $small (Check 0.95 0.70 0.65) @('0.70', '0.65')
 ExpectTip 'SOURCE, two copies' $SOURCE (Image 'groupSmall' 500 400) (Check 0.95 0.70 0) @('0.70', ' 2 ')
 ExpectTip 'LIKELY' $LIKELY $small (Check 0.95 0.70 0) @('0.70', '0.00')
+ExpectTip 'SOURCE from the grid' $SOURCE $small (Check 0.95 0 0 6.0 5.5) @('6.0', '5.5', 'blocks of a JPEG')
+ExpectTip 'SOURCE on a block echo' $SOURCE $small (Check 0.95 0.72 0.75 0 0 $true $false) @('0.72', '0.75', 'own 8-pixel blocks')
+ExpectTip 'no echo note when not named' $SOURCE $small (Check 0.95 0.72 0.75 0 0 $false $false) @('0.72')
+$sized = Check 0.95 0.72 0.75
+$sized.SourceWidth = 812.4; $sized.SourceHeight = 600
+ExpectTip 'size looked for' $SOURCE $small $sized @("812 $([char]0xD7) 600")
+$tip = $marks.ToolTip($SOURCE, $small, (Check 0.95 0.72 0.75 0 0 $false $false))
+if ($tip.Contains('own 8-pixel blocks')) { 'tooltip: echo note shown without an echo         WRONG'; $bad++ }
+else { '{0,-52} ok' -f 'tooltip: no echo note without an echo' }
 
 $core.Dispose()
 exit [int]($bad -gt 0)

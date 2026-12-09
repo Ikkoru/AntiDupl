@@ -9,6 +9,8 @@ over each other and asks resdet whether the larger was blown up from the
 smaller's size. Per group: how often the core names the size on both axes
 at the bar, how often resdet's program did, and how often they agree.
 Pictures never resampled measure false hits, blown-up ones what is found.
+Beside resdet: the core's JPEG grid at GRID_NAMED, and either of the two
+per axis, as the scale marks name the smaller's size.
 
     py -3 resdet_check.py <bin\\Release> <made set> <features.tsv>
         [--per-group 300] [--bar 0.6] [--workers 8] [--seed 1]
@@ -30,6 +32,7 @@ Image.MAX_IMAGE_PIXELS = None
 FACTORS = [1.25, 1.33, 1.5, 2, 3]
 TOLERANCE = 0.02  # as the core's SIZE_TOLERANCE (adResdet.cpp)
 ECHO_TOLERANCE = 0.005  # as the core's ECHO_TOLERANCE (adResdet.cpp)
+GRID_NAMED = 5.0  # CoreLib.GridNamed
 
 
 class Bitmap(ctypes.Structure):
@@ -39,7 +42,10 @@ class Bitmap(ctypes.Structure):
 
 class Result(ctypes.Structure):
     _fields_ = [("lineDetail", ctypes.c_double), ("aligned", ctypes.c_int32),
-                ("namedX", ctypes.c_float), ("namedY", ctypes.c_float)]
+                ("namedX", ctypes.c_float), ("namedY", ctypes.c_float),
+                ("gridX", ctypes.c_float), ("gridY", ctypes.c_float),
+                ("echoX", ctypes.c_int32), ("echoY", ctypes.c_int32),
+                ("sourceWidth", ctypes.c_double), ("sourceHeight", ctypes.c_double)]  # as AntiDupl.h's adScaleCheckResult
 
 
 _dll = None
@@ -63,7 +69,8 @@ def check(job):
     group, path, jpeg, small_w, small_h, cli = job
     if _jpegqs and jpeg:
         # jpegQS at the user's setting; its output is a JPEG on the same
-        # block grid, so the core still drops the grid's echoes.
+        # block grid, so the core still holds the grid's echoes to the
+        # higher bar.
         exe, scratch = _jpegqs
         out = os.path.join(scratch, os.path.basename(path))
         if not os.path.isfile(out):
@@ -80,8 +87,8 @@ def check(job):
     err = _dll.adScaleCheck(ctypes.byref(bl), ctypes.byref(bs), int(jpeg), 0, ctypes.byref(r))
     seconds = time.perf_counter() - t
     if err:
-        return group, None, None, cli, seconds, large.width * large.height
-    return group, r.namedX, r.namedY, cli, seconds, large.width * large.height
+        return group, None, None, None, cli, seconds, large.width * large.height
+    return group, r.namedX, r.namedY, (r.gridX, r.gridY), cli, seconds, large.width * large.height
 
 
 def dets(s):
@@ -104,7 +111,8 @@ def main():
     ap.add_argument("--jpegqs", nargs=2, metavar=("EXE", "SCRATCH"),
                     help="pass each JPEG through jpegQS (-q 3 -n 3) into SCRATCH before the core sees it")
     ap.add_argument("--by-echo", action="store_true",
-                    help="split the JPEG groups by whether the asked size falls on a block echo, where the core drops it")
+                    help="split the JPEG groups by whether the asked size falls on a block echo, "
+                         "where the core needs a higher confidence")
     a = ap.parse_args()
 
     def echo(size, length):
@@ -144,11 +152,12 @@ def main():
     n = defaultdict(int)
     core_both, cli_both, agree, failed = defaultdict(int), defaultdict(int), defaultdict(int), 0
     core_one = defaultdict(int)
+    grid_both, grid_one, either_both, either_one = (defaultdict(int) for _ in range(4))
     seconds, pixels = 0.0, 0
     if a.jpegqs:
         os.makedirs(a.jpegqs[1], exist_ok=True)
     with Pool(a.workers, initializer=init, initargs=(a.bin, a.jpegqs)) as pool:
-        for g, x, y, cli, s, px in pool.imap_unordered(check, jobs, chunksize=4):
+        for g, x, y, grid, cli, s, px in pool.imap_unordered(check, jobs, chunksize=4):
             if x is None:
                 failed += 1
                 continue
@@ -157,6 +166,12 @@ def main():
             p = cli[0] >= a.bar and cli[1] >= a.bar
             core_both[g] += c
             core_one[g] += (x >= a.bar) != (y >= a.bar)
+            gx, gy = grid[0] >= GRID_NAMED, grid[1] >= GRID_NAMED
+            grid_both[g] += gx and gy
+            grid_one[g] += gx != gy
+            ex, ey = x >= a.bar or gx, y >= a.bar or gy
+            either_both[g] += ex and ey
+            either_one[g] += ex != ey
             cli_both[g] += p
             agree[g] += c == p
             seconds += s
@@ -165,7 +180,9 @@ def main():
           f"{failed} pairs the core refused")
     for g in sorted(n):
         print(f"  {g:<22} {n[g]:>5}  core {core_both[g] / n[g]:7.2%} ({core_one[g] / n[g]:6.2%})  "
-              f"resdet's program {cli_both[g] / n[g]:7.2%}  same call {agree[g] / n[g]:7.2%}")
+              f"resdet's program {cli_both[g] / n[g]:7.2%}  same call {agree[g] / n[g]:7.2%}  "
+              f"grid {grid_both[g] / n[g]:7.2%} ({grid_one[g] / n[g]:6.2%})  "
+              f"either {either_both[g] / n[g]:7.2%} ({either_one[g] / n[g]:6.2%})")
     if pixels:
         print(f"adScaleCheck: {seconds / pixels * 1e6:.2f} s per million pixels of the larger, alignment included")
 
