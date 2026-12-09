@@ -94,7 +94,7 @@ def main():
                 line = [f"{case} {colours:3d} colours {'dithered' if dither else 'plain':8s}: stored {s2(ref, stored):6.2f}"]
                 for sigma in (10, 25):
                     smooth = lambda z: cv2.bilateralFilter(z.astype(np.float32), 5, sigma, 3).astype(np.float64)
-                    cell = f""
+                    cell = ""
                     if dither == Image.Dither.NONE:
                         x = stored.copy()
                         for _ in range(4):

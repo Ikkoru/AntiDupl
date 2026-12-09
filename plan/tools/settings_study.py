@@ -822,7 +822,7 @@ def compute(a, images):
 
     # Only what is small is kept here: the changed areas and the per-image
     # quality values.
-    small, original_changed, changed_of = {}, {}, {}
+    small, original_changed = {}, {}
     for i in range(len(images)):
         f = feats(jobs[i][1])
         small[i] = {"rgb512": f["rgb512"], "shape": f["shape"], "pixels": f["pixels"], "bpp": f["bpp"],

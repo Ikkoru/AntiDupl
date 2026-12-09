@@ -1,6 +1,6 @@
 # Reproduction & experiment tools
 
-Python 3.10+. `pip install -r requirements.txt`. Nothing here is part of the build; it exists so every number quoted in [`../`](../README.md) can be re-checked on your machine (the scripts run on Windows too). "Current" in `adsim.py`, `repro_difference.py` and `float_noise.py` means v2.3.13, before the fixes.
+Python 3.10+. `pip install -r requirements.txt`. Nothing here is part of the build; it exists so every number quoted in [`../`](../README.md) can be re-checked on your machine (the scripts run on Windows too). "Current" in `adsim.py`, `repro_difference.py` and `float_noise.py` means v2.3.13, before the fixes. After changing a script, lint them with pyflakes' rules only, the version pinned: `git ls-files -z '*.py' | xargs -0 uvx ruff@0.17.5 check --select F` (ruff's wider rule sets mostly raise false alarms on these scripts).
 
 | Script | What it shows | Example |
 |---|---|---|

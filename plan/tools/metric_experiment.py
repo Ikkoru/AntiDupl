@@ -22,7 +22,7 @@ Optional native tools, looked up in --tool-dir / %ANTIDUPL_TOOL_DIRS% first, the
   dssim           (cargo install dssim)
   bh              (butteraugli_harness, google/butteraugli C++; see README) -> 512 px timing
 """
-import argparse, io, json, os, shutil, subprocess, struct, tempfile, time
+import argparse, io, json, os, shutil, subprocess, struct, tempfile
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from adsim import reduced, gray_correct, antidupl_ssim_difference
