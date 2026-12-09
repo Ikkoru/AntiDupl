@@ -38,12 +38,13 @@ namespace ad
 	const float RESDET_NAMED = 0.6f;
 
 	// A JPEG's 8-pixel blocks leave resdet traces at k/8 of its own size, so
-	// a detection within 0.5 % of one counts only at this or over. On test
-	// JPEGs never resampled, asked about such a size, resdet's confidence
-	// there was mostly 0.52-0.54 and reached this on both axes for about
-	// 1.5 %; JPEGs blown up by such a factor reached it on both for about
-	// half.
-	const float RESDET_ECHO_NAMED = 0.7f;
+	// a detection within 0.5 % of one counts only at this or over, where
+	// false hits are about as rare as elsewhere at RESDET_NAMED. On test
+	// JPEGs never resampled, asked about such a size on both axes, resdet's
+	// confidence there was mostly 0.52-0.54, and with the grid it named the
+	// size on both axes for 2.3 % at 0.7, 1.0 % at 0.75 and 0.5 % at 0.8;
+	// of JPEGs blown up by such a factor, for 57 %, 42 % and 26 %.
+	const float RESDET_ECHO_NAMED = 0.75f;
 
 	// A grid strength at or over this, on an axis, names the size asked
 	// about (TUpscaleEvidence::gridX). On the same test pictures never

@@ -641,7 +641,7 @@ namespace AntiDupl.NET.Core
             /// resdet's confidence that the larger was blown up from the
             /// smaller's width and height (0 for none); ResdetNamed or over
             /// names it. A detection on a JPEG's own block traces (EchoX,
-            /// EchoY) is only reported from 0.7.
+            /// EchoY) is only reported from 0.75.
             /// </summary>
             public float NamedX, NamedY;
             /// <summary>
