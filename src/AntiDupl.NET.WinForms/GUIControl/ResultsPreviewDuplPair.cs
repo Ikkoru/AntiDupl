@@ -89,7 +89,7 @@ namespace AntiDupl.NET.WinForms
         private void OnScaleMarksSwitched()
         {
             if (m_currentSearchResult != null && !IsDisposed)
-                StartLineDetail();
+                StartScaleCheck();
         }
 
         private void InitializeComponents()
@@ -165,27 +165,28 @@ namespace AntiDupl.NET.WinForms
             m_currentSearchResult = currentSearchResult;
             m_firstImagePreviewPanel.SetResult(m_currentSearchResult);
             m_secondImagePreviewPanel.SetResult(m_currentSearchResult);
-            StartLineDetail();
+            StartScaleCheck();
             SetDifference();
             SetHint(m_currentSearchResult.hint);
             UpdateNextAndPreviousButtonEnabling();
         }
 
-        private int m_lineDetailRequest;
+        private int m_scaleCheckRequest;
 
         /// <summary>
         /// The scale marks of the pair shown (ScaleMarks): at once if the pair
         /// was measured before, else measured on the two pictures as decoded
-        /// for the preview, in the background (40-180 ms on pictures up to
-        /// 3000 px); the marks go on only if the pair is still shown.
+        /// for the preview, in the background (the line detail 40-180 ms on
+        /// pictures up to 3000 px, resdet about 0.2 s per million pixels of
+        /// the larger); the marks go on only if the pair is still shown.
         /// </summary>
-        private void StartLineDetail()
+        private void StartScaleCheck()
         {
-            int request = ++m_lineDetailRequest;
+            int request = ++m_scaleCheckRequest;
             ShowScaleMarks();
             ScaleMarks marks = m_resultsListView.ScaleMarks;
             CoreImageInfo firstInfo = m_currentSearchResult.first, secondInfo = m_currentSearchResult.second;
-            double measured;
+            CoreLib.ScaleCheckResult measured;
             if (!marks.Enabled || !ScaleMarks.Measurable(firstInfo, secondInfo) || marks.TryGet(firstInfo, secondInfo, out measured))
                 return;
             Bitmap first = m_firstImagePreviewPanel.ShownBitmap, second = m_secondImagePreviewPanel.ShownBitmap;
@@ -195,12 +196,11 @@ namespace AntiDupl.NET.WinForms
                 return;
             }
             byte[] a = Argb(first), b = Argb(second);
-            int aw = first.Width, ah = first.Height, bw = second.Width, bh = second.Height;
-            System.Threading.Tasks.Task.Run(() => m_core.LineDetail(a, aw, ah, b, bw, bh)).ContinueWith(t =>
+            System.Threading.Tasks.Task.Run(() => marks.Check(firstInfo, a, secondInfo, b)).ContinueWith(t =>
             {
                 if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)
                     marks.Store(firstInfo, secondInfo, t.Result);
-                if (request == m_lineDetailRequest && !IsDisposed)
+                if (request == m_scaleCheckRequest && !IsDisposed)
                     ShowScaleMarks();
             }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
         }
@@ -211,11 +211,12 @@ namespace AntiDupl.NET.WinForms
             if (m_currentSearchResult == null || IsDisposed)
                 return;
             ScaleMarks marks = m_resultsListView.ScaleMarks;
-            double lineDetail;
-            char mark = marks.Mark(m_currentSearchResult.first, m_currentSearchResult.second, false, out lineDetail);
-            m_firstImagePreviewPanel.ShowScaleMark(mark, lineDetail);
-            mark = marks.Mark(m_currentSearchResult.second, m_currentSearchResult.first, false, out lineDetail);
-            m_secondImagePreviewPanel.ShowScaleMark(mark, lineDetail);
+            CoreImageInfo first = m_currentSearchResult.first, second = m_currentSearchResult.second;
+            CoreLib.ScaleCheckResult check;
+            char mark = marks.Mark(first, second, false, out check);
+            m_firstImagePreviewPanel.ShowScaleMark(mark, marks.ToolTip(mark, first, check));
+            mark = marks.Mark(second, first, false, out check);
+            m_secondImagePreviewPanel.ShowScaleMark(mark, marks.ToolTip(mark, second, check));
         }
 
         // A copy of the picture's pixels as ARGB32 rows without padding (in

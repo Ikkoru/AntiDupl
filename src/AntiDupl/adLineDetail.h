@@ -46,8 +46,15 @@ namespace ad
 	// a new canvas compares only what both show; *pAligned says whether they
 	// were (the whole images are compared otherwise). Two images at about the
 	// same scale get 1: one can't be an upscale of the other. So does a pair
-	// with next to no lines to judge by. Either image may be the smaller.
-	double LineDetail(const TView & first, const TView & second, bool * pAligned);
+	// with next to no lines to judge by. Either image may be the smaller: the
+	// one with fewer pixels is.
+	//
+	// *pSourceWidth and *pSourceHeight, if given, get the size the whole
+	// larger image would have had at the smaller's scale: the size it was
+	// blown up from if it was (the smaller's own size when they weren't laid
+	// over each other).
+	double LineDetail(const TView & first, const TView & second, bool * pAligned,
+		double * pSourceWidth = NULL, double * pSourceHeight = NULL);
 }
 
 #endif//__adLineDetail_h__

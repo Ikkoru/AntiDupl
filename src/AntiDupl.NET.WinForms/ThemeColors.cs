@@ -177,6 +177,12 @@ namespace AntiDupl.NET.WinForms
         /// <summary>Text of the value that is worse than the other image's.</summary>
         static public Color Worse { get { return Dark ? Color.FromArgb(0xFF, 0x70, 0x70) : Color.Red; } }
 
+        /// <summary>A mark for the better of two images: DifferenceFormat's green.</summary>
+        static public Color Better { get { return Dark ? Color.LightGreen : Color.Green; } }
+
+        /// <summary>A mark less certain than Better: DifferenceFormat's orange.</summary>
+        static public Color Unsure { get { return Dark ? Color.FromArgb(0xFF, 0xB3, 0x66) : Color.FromArgb(0xB3, 0x59, 0x00); } }
+
         /// <summary>
         /// A coloured text on a selected row of the results table
         /// (GridSelection): the light theme's own colours become their dark

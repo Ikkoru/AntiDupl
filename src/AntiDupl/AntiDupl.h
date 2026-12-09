@@ -384,6 +384,7 @@ extern "C"
         AD_VERSION_TYPE_LIBHEIF = 5,
         AD_VERSION_TYPE_LIBAVIF = 6,
         AD_VERSION_TYPE_LIBJXL = 7,
+        AD_VERSION_TYPE_RESDET = 8,
         AD_VERSION_TYPE_SIZE
 	};
 
@@ -739,6 +740,27 @@ extern "C"
     // about the same scale. ARGB32 pictures; *pAligned says whether they
     // were laid over each other (the whole pictures are compared if not).
     DLLAPI adError adLineDetail(adBitmapPtr pFirst, adBitmapPtr pSecond, double* pRatio, adBool* pAligned);
+
+    // What tells whether the larger of a pair was blown up (adScaleCheck).
+    struct adScaleCheckResult
+    {
+        double lineDetail; // adLineDetail's ratio
+        adBool aligned;    // adLineDetail's *pAligned
+        // resdet's confidence that the larger was blown up from the
+        // smaller's size (from the size the whole larger would have at the
+        // smaller's scale, when laid over each other), across and down; 0
+        // for none. At 0.6 (adResdet.h, RESDET_NAMED) or over it names it.
+        float namedX, namedY;
+    };
+    typedef adScaleCheckResult* adScaleCheckResultPtr;
+
+    // adLineDetail, and resdet asked whether the larger picture was blown up
+    // from the smaller's size (adResdet.h). firstJpeg and secondJpeg: the
+    // picture is a JPEG file (resdet's detections at its 8-pixel blocks'
+    // traces are dropped). About 0.3 s per million pixels of the larger
+    // picture, alignment included.
+    DLLAPI adError adScaleCheck(adBitmapPtr pFirst, adBitmapPtr pSecond, adBool firstJpeg, adBool secondJpeg,
+        adScaleCheckResultPtr pResult);
 
     /*------------Unicode/Ansi defines-------------------------------------------*/
 

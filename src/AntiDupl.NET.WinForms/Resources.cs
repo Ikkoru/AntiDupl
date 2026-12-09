@@ -370,6 +370,7 @@ namespace AntiDupl.NET.WinForms
             public const string LibHeif = "http://www.libheif.org";
             public const string LibAvif = "https://github.com/AOMediaCodec/libavif";
             public const string LibJxl = "https://github.com/libjxl/libjxl";
+            public const string Resdet = "https://github.com/0x09/resdet";
 
 
             public static string GithubComAntiduplCurrent

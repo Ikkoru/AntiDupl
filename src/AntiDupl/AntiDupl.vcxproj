@@ -131,6 +131,7 @@
     <ClCompile Include="adPixelData.cpp" />
     <ClCompile Include="adPsd.cpp" />
     <ClCompile Include="adRecycleBin.cpp" />
+    <ClCompile Include="adResdet.cpp" />
     <ClCompile Include="adResult.cpp" />
     <ClCompile Include="adResultStorage.cpp" />
     <ClCompile Include="adSearcher.cpp" />
@@ -188,6 +189,7 @@
     <ClInclude Include="adPixelData.h" />
     <ClInclude Include="adPsd.h" />
     <ClInclude Include="adRecycleBin.h" />
+    <ClInclude Include="adResdet.h" />
     <ClInclude Include="adResult.h" />
     <ClInclude Include="adResultStorage.h" />
     <ClInclude Include="adSearcher.h" />

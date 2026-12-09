@@ -275,6 +275,10 @@ namespace AntiDupl.NET.WinForms
         public string ImagePreviewPanel_Quality_ToolTip_Text;
         public string ImagePreviewPanel_Upscaled_ToolTip_Text;
         public string ImagePreviewPanel_Reduced_ToolTip_Text;
+        public string ImagePreviewPanel_UpscaledResdet_ToolTip_Text;
+        public string ImagePreviewPanel_Source_ToolTip_Text;
+        public string ImagePreviewPanel_SourceCopies_ToolTip_Text;
+        public string ImagePreviewPanel_LikelySource_ToolTip_Text;
 
         public string ResultsListViewContextMenu_DeleteDefectItem_Text;
         public string ResultsListViewContextMenu_DeleteFirstItem_Text;

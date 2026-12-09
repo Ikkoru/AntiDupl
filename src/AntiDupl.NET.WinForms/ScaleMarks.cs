@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,16 +13,24 @@ using AntiDupl.NET.Core.Original;
 namespace AntiDupl.NET.WinForms
 {
     /// <summary>
-    /// The scale marks of a pair of different sizes, from the core's line
-    /// detail (CoreLib.LineDetail): UP after the larger image's size when it
-    /// was most likely blown up from about the smaller's size, DOWN after the
-    /// smaller's when the larger holds detail of its own. Each pair is
-    /// measured once, in the background, when a row or the preview asks for
-    /// it; Measured is raised on the UI thread once results are in.
+    /// The scale marks of a pair of different sizes, from the core's scale
+    /// check (CoreLib.ScaleCheck): the line detail, and resdet asked whether
+    /// the larger was blown up from the smaller's size.
+    ///
+    /// On the larger image, UP when it was most likely blown up: its lines
+    /// softer than the smaller's at the smaller's size, or resdet naming the
+    /// smaller's size across and down. On the smaller, SOURCE when the
+    /// larger was likely blown up from it: resdet names its size across and
+    /// down, or on one axis in two larger copies of it; LIKELY when on one
+    /// axis in one; else DOWN when the larger holds detail of its own.
+    ///
+    /// Each pair is measured once, in the background, when a row or the
+    /// preview asks for it; Measured is raised on the UI thread once results
+    /// are in.
     /// </summary>
     public class ScaleMarks
     {
-        public const char UP = '\u25B2', DOWN = '\u25BC';
+        public const char UP = '▲', DOWN = '▼', SOURCE = '●', LIKELY = '~';
 
         // 1.1 times as wide and high: below that, one can't be told an
         // upscale of the other.
@@ -31,12 +40,20 @@ namespace AntiDupl.NET.WinForms
         // which has decoded them anyway.
         private const int WORKERS = 3;
         private const double MAX_PAIR_PIXELS = 64e6;
+        // Two copies of a picture never resampled, asked about one size, both
+        // name it on at least one axis about as rarely as one names it on
+        // both axes (test pictures, resdet's bar), while two copies blown up
+        // from that size name it far more often than one.
+        private const int SOURCE_COPIES = 2;
 
         private readonly CoreLib m_core;
         private readonly ResultsOptions m_options;
         private readonly Control m_owner;
         private readonly object m_lock = new object();
-        private readonly Dictionary<string, double> m_measured = new Dictionary<string, double>();
+        private readonly Dictionary<string, CoreLib.ScaleCheckResult> m_measured = new Dictionary<string, CoreLib.ScaleCheckResult>();
+        // By an image's Id, the larger copies in which resdet names its size
+        // on at least one axis.
+        private readonly Dictionary<string, HashSet<string>> m_namedBy = new Dictionary<string, HashSet<string>>();
         private readonly HashSet<string> m_waiting = new HashSet<string>();
         // Last in, first out: the rows painted last are the ones on screen.
         private readonly List<(string key, CoreImageInfo first, CoreImageInfo second)> m_stack =
@@ -53,7 +70,7 @@ namespace AntiDupl.NET.WinForms
             m_owner = owner;
         }
 
-        public bool Enabled => m_options.ShowScaleMarks && m_core.SupportsLineDetail;
+        public bool Enabled => m_options.ShowScaleMarks && m_core.SupportsScaleCheck;
 
         static private double Area(CoreImageInfo image) => (double)image.width * image.height;
 
@@ -74,54 +91,125 @@ namespace AntiDupl.NET.WinForms
         static private string Id(CoreImageInfo image) =>
             image.path + "|" + image.size + "|" + image.time + "|" + image.width + "x" + image.height;
 
+        static private bool IsJpeg(CoreImageInfo image) => image.type == CoreDll.ImageType.Jpeg;
+
         /// <summary>
-        /// The mark after image's size against other (UP, DOWN, or '\0' for
-        /// none, also while the pair is being measured), with the line detail
-        /// it rests on; measure asks for a measurement if there is none yet.
+        /// The mark after image's size against other (UP, DOWN, SOURCE,
+        /// LIKELY, or '\0' for none, also while the pair is being measured),
+        /// with the check it rests on; measure asks for a measurement if there
+        /// is none yet.
         /// </summary>
-        public char Mark(CoreImageInfo image, CoreImageInfo other, bool measure, out double lineDetail)
+        public char Mark(CoreImageInfo image, CoreImageInfo other, bool measure, out CoreLib.ScaleCheckResult check)
         {
-            lineDetail = double.NaN;
+            check = CoreLib.ScaleCheckResult.Failed;
             if (!Enabled || image == null || other == null || !Measurable(image, other))
                 return '\0';
             string key = Key(image, other);
             lock (m_lock)
             {
-                if (!m_measured.TryGetValue(key, out lineDetail))
+                if (!m_measured.TryGetValue(key, out check))
                 {
-                    lineDetail = double.NaN;
+                    check = CoreLib.ScaleCheckResult.Failed;
                     if (measure && Area(image) + Area(other) <= MAX_PAIR_PIXELS)
                         Push(key, image, other);
                     return '\0';
                 }
+                return MarkOf(image, other, check);
             }
-            return MarkOf(Area(image) > Area(other), lineDetail);
         }
 
-        /// <summary>True once the pair is measured (lineDetail NaN if it couldn't be).</summary>
-        public bool TryGet(CoreImageInfo first, CoreImageInfo second, out double lineDetail)
+        // Under m_lock.
+        private char MarkOf(CoreImageInfo image, CoreImageInfo other, CoreLib.ScaleCheckResult check)
+        {
+            if (double.IsNaN(check.LineDetail))
+                return '\0';
+            bool x = check.NamedX >= CoreLib.ResdetNamed, y = check.NamedY >= CoreLib.ResdetNamed;
+            if (Area(image) > Area(other))
+                return check.LineDetail < CoreLib.LineDetailUpscaled || (x && y) ? UP : '\0';
+            if (x && y)
+                return SOURCE;
+            if (x || y)
+                return NamedBy(image) >= SOURCE_COPIES ? SOURCE : LIKELY;
+            return check.LineDetail >= CoreLib.LineDetailUpscaled ? DOWN : '\0';
+        }
+
+        // Under m_lock.
+        private int NamedBy(CoreImageInfo image)
+        {
+            HashSet<string> larger;
+            return m_namedBy.TryGetValue(Id(image), out larger) ? larger.Count : 0;
+        }
+
+        /// <summary>The colour a mark is drawn in.</summary>
+        static public Color ColorOf(char mark)
+        {
+            if (mark == SOURCE)
+                return ThemeColors.Better;
+            if (mark == LIKELY)
+                return ThemeColors.Unsure;
+            return ThemeColors.Worse;
+        }
+
+        /// <summary>Why image has the mark it has against other, from the check it rests on; null for no mark.</summary>
+        public string ToolTip(char mark, CoreImageInfo image, CoreLib.ScaleCheckResult check)
+        {
+            Strings s = Resources.Strings.Current;
+            float x = check.NamedX, y = check.NamedY;
+            switch (mark)
+            {
+                case UP:
+                    List<string> reasons = new List<string>();
+                    if (check.LineDetail < CoreLib.LineDetailUpscaled)
+                        reasons.Add(string.Format(s.ImagePreviewPanel_Upscaled_ToolTip_Text, check.LineDetail));
+                    if (x >= CoreLib.ResdetNamed && y >= CoreLib.ResdetNamed)
+                        reasons.Add(string.Format(s.ImagePreviewPanel_UpscaledResdet_ToolTip_Text, x, y));
+                    return string.Join(Environment.NewLine, reasons);
+                case DOWN:
+                    return string.Format(s.ImagePreviewPanel_Reduced_ToolTip_Text, check.LineDetail);
+                case SOURCE:
+                    if (x >= CoreLib.ResdetNamed && y >= CoreLib.ResdetNamed)
+                        return string.Format(s.ImagePreviewPanel_Source_ToolTip_Text, x, y);
+                    int copies;
+                    lock (m_lock)
+                        copies = NamedBy(image);
+                    return string.Format(s.ImagePreviewPanel_SourceCopies_ToolTip_Text, x, y, copies);
+                case LIKELY:
+                    return string.Format(s.ImagePreviewPanel_LikelySource_ToolTip_Text, x, y);
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>True once the pair is measured (LineDetail NaN if it couldn't be).</summary>
+        public bool TryGet(CoreImageInfo first, CoreImageInfo second, out CoreLib.ScaleCheckResult check)
         {
             lock (m_lock)
-                return m_measured.TryGetValue(Key(first, second), out lineDetail);
-        }
-
-        static public char MarkOf(bool larger, double lineDetail)
-        {
-            if (double.IsNaN(lineDetail))
-                return '\0';
-            if (larger)
-                return lineDetail < CoreLib.LineDetailUpscaled ? UP : '\0';
-            return lineDetail >= CoreLib.LineDetailUpscaled ? DOWN : '\0';
+                return m_measured.TryGetValue(Key(first, second), out check);
         }
 
         /// <summary>A measurement made elsewhere (the preview, on the pictures it shows).</summary>
-        public void Store(CoreImageInfo first, CoreImageInfo second, double lineDetail)
+        public void Store(CoreImageInfo first, CoreImageInfo second, CoreLib.ScaleCheckResult check)
         {
-            if (double.IsNaN(lineDetail))
+            if (double.IsNaN(check.LineDetail))
                 return;
             lock (m_lock)
-                m_measured[Key(first, second)] = lineDetail;
+                Record(Key(first, second), first, second, check);
             Notify();
+        }
+
+        // Under m_lock.
+        private void Record(string key, CoreImageInfo first, CoreImageInfo second, CoreLib.ScaleCheckResult check)
+        {
+            m_measured[key] = check;
+            if (check.NamedX < CoreLib.ResdetNamed && check.NamedY < CoreLib.ResdetNamed)
+                return;
+            // The larger as the core takes it: more pixels.
+            bool firstLarger = Area(first) > Area(second);
+            string smaller = Id(firstLarger ? second : first);
+            HashSet<string> larger;
+            if (!m_namedBy.TryGetValue(smaller, out larger))
+                m_namedBy[smaller] = larger = new HashSet<string>();
+            larger.Add(Id(firstLarger ? first : second));
         }
 
         /// <summary>Drops the pairs waiting to be measured (the results were replaced).</summary>
@@ -161,13 +249,13 @@ namespace AntiDupl.NET.WinForms
                     item = m_stack[m_stack.Count - 1];
                     m_stack.RemoveAt(m_stack.Count - 1);
                 }
-                double lineDetail = double.NaN;
+                CoreLib.ScaleCheckResult check = CoreLib.ScaleCheckResult.Failed;
                 try
                 {
                     byte[] a = Decode(item.first), b = Decode(item.second);
                     if (a != null && b != null)
-                        lineDetail = m_core.LineDetail(a, (int)item.first.width, (int)item.first.height,
-                            b, (int)item.second.width, (int)item.second.height);
+                        check = m_core.ScaleCheck(a, (int)item.first.width, (int)item.first.height, IsJpeg(item.first),
+                            b, (int)item.second.width, (int)item.second.height, IsJpeg(item.second));
                 }
                 catch (Exception)
                 {
@@ -176,11 +264,18 @@ namespace AntiDupl.NET.WinForms
                 lock (m_lock)
                 {
                     m_waiting.Remove(item.key);
-                    // NaN is kept too, so a pair that can't be measured isn't tried again.
-                    m_measured[item.key] = lineDetail;
+                    // A failed check is kept too, so a pair that can't be measured isn't tried again.
+                    Record(item.key, item.first, item.second, check);
                 }
                 Notify();
             }
+        }
+
+        /// <summary>The check of a pair on pictures already decoded at full size (ARGB32 rows without padding).</summary>
+        public CoreLib.ScaleCheckResult Check(CoreImageInfo first, byte[] firstPixels, CoreImageInfo second, byte[] secondPixels)
+        {
+            return m_core.ScaleCheck(firstPixels, (int)first.width, (int)first.height, IsJpeg(first),
+                secondPixels, (int)second.width, (int)second.height, IsJpeg(second));
         }
 
         // The picture at full size as ARGB32 rows without padding.

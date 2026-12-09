@@ -273,6 +273,7 @@ namespace AntiDupl.NET.Core.Original
             Heif = 5,
             Avif = 6,
             Jxl = 7,
+            Resdet = 8,
         }
 
         public enum SelectionType : int
@@ -675,13 +676,21 @@ namespace AntiDupl.NET.Core.Original
         [DynamicModuleApi]
         public adLoadBitmapLetterboxW_fn adLoadBitmapLetterboxW = null;
 
-        // adLineDetail: how much of the smaller picture's sharpness the larger
-        // keeps on its strongest lines (under 0.865: blown up from about the
-        // smaller's size). Two adBitmap pointers, ARGB32.
+        // adScaleCheck: adLineDetail, and resdet's confidence that the larger
+        // was blown up from the smaller's size, across and down (AntiDupl.h).
+        [StructLayout(LayoutKind.Sequential)]
+        public struct adScaleCheckResult
+        {
+            public double lineDetail;
+            public int aligned;
+            public float namedX;
+            public float namedY;
+        }
+
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        public delegate Error adLineDetail_fn(IntPtr pFirst, IntPtr pSecond, IntPtr pRatio, IntPtr pAligned);
+        public delegate Error adScaleCheck_fn(IntPtr pFirst, IntPtr pSecond, int firstJpeg, int secondJpeg, IntPtr pResult);
         [DynamicModuleApi]
-        public adLineDetail_fn adLineDetail = null;
+        public adScaleCheck_fn adScaleCheck = null;
 
         // NEW: adLoadBitmapW + нативные (до ресайза) размеры изображения.
         // pNativeWidth/pNativeHeight — указатели на adUInt32 (NULL = не сообщать).

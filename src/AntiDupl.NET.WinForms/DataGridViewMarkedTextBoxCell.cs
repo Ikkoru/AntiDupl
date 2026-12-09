@@ -24,6 +24,8 @@ namespace AntiDupl.NET.WinForms
         private const string SEPARATOR = " x ";
 
         public CharacterRange[] marks { get; set; }
+        /// <summary>A colour of its own for each of marks; null or Color.Empty for the colour of worse values.</summary>
+        public Color[] markColors { get; set; }
 
         /// <summary>
         /// The numbers of an image's GetImageSizeString that are lesser than
@@ -66,16 +68,17 @@ namespace AntiDupl.NET.WinForms
             if (text == null || marks == null || marks.Length == 0 || (paintParts & DataGridViewPaintParts.ContentForeground) == 0)
                 return;
 
-            DataGridViewCellStyle marked = new DataGridViewCellStyle(cellStyle);
-            marked.ForeColor = ThemeColors.Worse;
-            Color onSelection = ThemeColors.OnSelection(ThemeColors.Worse);
-            if (!onSelection.IsEmpty)
-                marked.SelectionForeColor = onSelection;
-
             using (Region whole = graphics.Clip)
             {
-                foreach (CharacterRange part in marks)
+                for (int i = 0; i < marks.Length; i++)
                 {
+                    CharacterRange part = marks[i];
+                    Color color = markColors != null && i < markColors.Length && !markColors[i].IsEmpty ? markColors[i] : ThemeColors.Worse;
+                    DataGridViewCellStyle marked = new DataGridViewCellStyle(cellStyle);
+                    marked.ForeColor = color;
+                    Color onSelection = ThemeColors.OnSelection(color);
+                    if (!onSelection.IsEmpty)
+                        marked.SelectionForeColor = onSelection;
                     Rectangle bounds = PartBounds(graphics, text, part, cellBounds, cellStyle.Font);
                     graphics.SetClip(bounds, CombineMode.Intersect);
                     base.Paint(graphics, bounds, cellBounds, rowIndex, cellState, value, formattedValue, errorText, marked,

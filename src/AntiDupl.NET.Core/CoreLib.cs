@@ -623,45 +623,70 @@ namespace AntiDupl.NET.Core
             }
         }
 
-        /// <summary>True if the core provides the adLineDetail export (the upscale mark).</summary>
-        public bool SupportsLineDetail => m_dll.adLineDetail != null;
+        /// <summary>True if the core provides the adScaleCheck export (the scale marks).</summary>
+        public bool SupportsScaleCheck => m_dll.adScaleCheck != null;
+
+        /// <summary>What a pair of different sizes tells of the larger being blown up (ScaleCheck).</summary>
+        public struct ScaleCheckResult
+        {
+            /// <summary>
+            /// How much of the smaller picture's sharpness the larger keeps on
+            /// its strongest lines, at the smaller's size, once laid over each
+            /// other: under LineDetailUpscaled the larger was most likely blown
+            /// up from about the smaller's size. NaN when the core can't tell,
+            /// which marks neither picture.
+            /// </summary>
+            public double LineDetail;
+            /// <summary>
+            /// resdet's confidence that the larger was blown up from the
+            /// smaller's width and height (0 for none); ResdetNamed or over
+            /// names it.
+            /// </summary>
+            public float NamedX, NamedY;
+
+            public static ScaleCheckResult Failed => new ScaleCheckResult { LineDetail = double.NaN };
+        }
 
         /// <summary>
-        /// How much of the smaller picture's sharpness the larger keeps on its
-        /// strongest lines, at the smaller's size, once laid over each other;
-        /// under LineDetailUpscaled the larger was most likely blown up from about
-        /// the smaller's size. Pixels as ARGB32 rows without padding. NaN when
-        /// the core can't tell, which marks neither picture. Safe on any
-        /// thread: the export holds no state.
+        /// The pair's line detail, and resdet asked whether the larger was
+        /// blown up from the smaller's size (AntiDupl.h, adScaleCheck). Pixels
+        /// as ARGB32 rows without padding; a JPEG's 8-pixel blocks leave
+        /// traces resdet must leave out. Safe on any thread: the export holds
+        /// no state.
         /// </summary>
-        public double LineDetail(byte[] first, int firstWidth, int firstHeight, byte[] second, int secondWidth, int secondHeight)
+        public ScaleCheckResult ScaleCheck(byte[] first, int firstWidth, int firstHeight, bool firstJpeg,
+            byte[] second, int secondWidth, int secondHeight, bool secondJpeg)
         {
-            if (m_dll.adLineDetail == null)
-                return double.NaN;
+            if (m_dll.adScaleCheck == null)
+                return ScaleCheckResult.Failed;
             GCHandle a = GCHandle.Alloc(first, GCHandleType.Pinned), b = GCHandle.Alloc(second, GCHandleType.Pinned);
             CoreDll.adBitmap[] bitmaps = new CoreDll.adBitmap[2];
             bitmaps[0] = new CoreDll.adBitmap { width = (uint)firstWidth, height = (uint)firstHeight, stride = firstWidth * 4,
                 format = CoreDll.PixelFormatType.Argb32, data = a.AddrOfPinnedObject() };
             bitmaps[1] = new CoreDll.adBitmap { width = (uint)secondWidth, height = (uint)secondHeight, stride = secondWidth * 4,
                 format = CoreDll.PixelFormatType.Argb32, data = b.AddrOfPinnedObject() };
-            double[] ratio = new double[1];
-            int[] aligned = new int[1];
-            GCHandle hb = GCHandle.Alloc(bitmaps, GCHandleType.Pinned), hr = GCHandle.Alloc(ratio, GCHandleType.Pinned),
-                ha = GCHandle.Alloc(aligned, GCHandleType.Pinned);
+            CoreDll.adScaleCheckResult[] result = new CoreDll.adScaleCheckResult[1];
+            GCHandle hb = GCHandle.Alloc(bitmaps, GCHandleType.Pinned), hr = GCHandle.Alloc(result, GCHandleType.Pinned);
             try
             {
-                Error error = m_dll.adLineDetail(Marshal.UnsafeAddrOfPinnedArrayElement(bitmaps, 0),
-                    Marshal.UnsafeAddrOfPinnedArrayElement(bitmaps, 1), hr.AddrOfPinnedObject(), ha.AddrOfPinnedObject());
-                return error == Error.Ok ? ratio[0] : double.NaN;
+                Error error = m_dll.adScaleCheck(Marshal.UnsafeAddrOfPinnedArrayElement(bitmaps, 0),
+                    Marshal.UnsafeAddrOfPinnedArrayElement(bitmaps, 1), firstJpeg ? 1 : 0, secondJpeg ? 1 : 0,
+                    hr.AddrOfPinnedObject());
+                if (error != Error.Ok)
+                    return ScaleCheckResult.Failed;
+                return new ScaleCheckResult { LineDetail = result[0].lineDetail, NamedX = result[0].namedX, NamedY = result[0].namedY };
             }
             finally
             {
-                a.Free(); b.Free(); hb.Free(); hr.Free(); ha.Free();
+                a.Free(); b.Free(); hb.Free(); hr.Free();
             }
         }
 
         /// <summary>Line detail under this: the larger of a pair was most likely blown up (AntiDupl.h, adLineDetail).</summary>
         public const double LineDetailUpscaled = 0.865;
+
+        /// <summary>resdet's confidence at or over this names a size (adResdet.h, RESDET_NAMED).</summary>
+        public const float ResdetNamed = 0.6f;
 
         /// <summary>True if the core provides the adLoadBitmapLetterboxW export (aspect-preserving decode).</summary>
         public bool SupportsLoadBitmapLetterbox => m_dll.adLoadBitmapLetterboxW != null;

@@ -184,12 +184,17 @@ namespace ad
 		}
 	}
 
-	double LineDetail(const TView & first, const TView & second, bool * pAligned)
+	double LineDetail(const TView & first, const TView & second, bool * pAligned,
+		double * pSourceWidth, double * pSourceHeight)
 	{
 		if (pAligned)
 			*pAligned = false;
 		const bool firstSmaller = double(first.width) * first.height <= double(second.width) * second.height;
 		const TView & smallerBgra = firstSmaller ? first : second, & largerBgra = firstSmaller ? second : first;
+		if (pSourceWidth)
+			*pSourceWidth = double(smallerBgra.width);
+		if (pSourceHeight)
+			*pSourceHeight = double(smallerBgra.height);
 		TView smaller(smallerBgra.width, smallerBgra.height, TView::Gray8), larger(largerBgra.width, largerBgra.height, TView::Gray8);
 		Simd::BgraToGray(smallerBgra, smaller);
 		Simd::BgraToGray(largerBgra, larger);
@@ -214,6 +219,12 @@ namespace ad
 			{
 				if (pAligned)
 					*pAligned = true;
+				// toLarge's a and e: the larger's pixels per smaller pixel,
+				// across and down (its small turn ignored, as in Reduce).
+				if (pSourceWidth && toLarge.a > 0)
+					*pSourceWidth = larger.width / toLarge.a;
+				if (pSourceHeight && toLarge.e > 0)
+					*pSourceHeight = larger.height / toLarge.e;
 				if (scale < SCALE_MIN)
 					return 1.0;
 				return Ratio(Floats(smaller.Region(box.left, box.top, box.right, box.bottom)),

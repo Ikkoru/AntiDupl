@@ -336,13 +336,12 @@ namespace AntiDupl.NET.WinForms
         public Bitmap ShownBitmap { get { return m_pictureBoxPanel.Bitmap; } }
 
         /// <summary>
-        /// The scale mark after this image's size (ScaleMarks), red, and why in
-        /// the size's tooltip: UP for the larger of the pair blown up from about
-        /// the other's size, DOWN for the smaller when the other has detail of
-        /// its own, '\0' for none. Called for every pair shown, so a mark of the
-        /// last pair never stays on an image that is shown again.
+        /// The scale mark after this image's size (ScaleMarks, '\0' for none)
+        /// in its colour, and why in the size's tooltip. Called for every pair
+        /// shown, so a mark of the last pair never stays on an image that is
+        /// shown again.
         /// </summary>
-        public void ShowScaleMark(char mark, double lineDetail)
+        public void ShowScaleMark(char mark, string tip)
         {
             if (m_currentImageInfo == null)
                 return;
@@ -352,14 +351,9 @@ namespace AntiDupl.NET.WinForms
                 MarkDifferences();
             else
                 m_imageSizeLabel.ClearMarks();
-            string tip = null;
             if (mark != '\0')
-            {
-                m_imageSizeLabel.AddMark(size.Length + 1, 1, ThemeColors.Worse);
-                tip = string.Format(mark == ScaleMarks.UP ? Resources.Strings.Current.ImagePreviewPanel_Upscaled_ToolTip_Text :
-                    Resources.Strings.Current.ImagePreviewPanel_Reduced_ToolTip_Text, lineDetail);
-            }
-            m_toolTip.SetToolTip(m_imageSizeLabel, tip);
+                m_imageSizeLabel.AddMark(size.Length + 1, 1, ScaleMarks.ColorOf(mark));
+            m_toolTip.SetToolTip(m_imageSizeLabel, mark == '\0' ? null : tip);
         }
 
         public void SetResult(CoreResult result)
