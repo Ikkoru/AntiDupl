@@ -9,8 +9,9 @@ columns are carried through). Output: one row per pair measured, with
 both sizes, whether each file is a JPEG (as the core's flag: Pillow
 reads it as JPEG), line detail, whether the pair was aligned, resdet's
 confidence and the JPEG grid's strength across and down, whether
-resdet's detection lay on the larger JPEG's own block traces, and the
-mark on the larger and the smaller.
+resdet's detection lay on the larger JPEG's own block traces, the size
+looked for (the whole larger at the smaller's scale), and the mark on
+the larger and the smaller.
 Then counts per mark, per `group` column value when there is one.
 
 Pillow decodes the files (an animation's first frame), not the core,
@@ -89,6 +90,7 @@ def measure(job):
     return i, dict(w1=b1.width, h1=b1.height, jpeg1=int(j1), w2=b2.width, h2=b2.height, jpeg2=int(j2),
                    line_detail=r.lineDetail, aligned=r.aligned, named_x=r.namedX, named_y=r.namedY,
                    grid_x=r.gridX, grid_y=r.gridY, echo_x=r.echoX, echo_y=r.echoY,
+                   source_w=r.sourceWidth, source_h=r.sourceHeight,
                    seconds=seconds), None
 
 
@@ -156,7 +158,8 @@ def main():
     marks(rows)
 
     out_cols = columns + ["w1", "h1", "jpeg1", "w2", "h2", "jpeg2", "line_detail", "aligned", "named_x",
-                          "named_y", "grid_x", "grid_y", "echo_x", "echo_y", "mark_larger", "mark_smaller", "seconds"]
+                          "named_y", "grid_x", "grid_y", "echo_x", "echo_y", "source_w", "source_h",
+                          "mark_larger", "mark_smaller", "seconds"]
     with open(a.out, "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, delimiter="\t", lineterminator="\n")
         w.writerow(out_cols)
