@@ -685,6 +685,12 @@ namespace AntiDupl.NET.Core.Original
             public int aligned;
             public float namedX;
             public float namedY;
+            public float gridX;
+            public float gridY;
+            public int echoX;
+            public int echoY;
+            public double sourceWidth;
+            public double sourceHeight;
         }
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

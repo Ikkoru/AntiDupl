@@ -271,10 +271,14 @@ namespace AntiDupl.NET.WinForms
             s.ResultsListView_SecondQuality_Column_Text = "2: Quality";
             s.ImagePreviewPanel_Upscaled_ToolTip_Text = "Most likely blown up from a picture about the other's size: reduced to it, its strongest lines are softer than the other's (line detail {0:F2}; under 0.865 counts)";
             s.ImagePreviewPanel_Reduced_ToolTip_Text = "The other, larger picture's strongest lines are as sharp as this one's at this size: a genuine larger copy, or an upscale sharpened afterwards or made by an AI upscaler (line detail {0:F2}; 0.865 and over counts)";
-            s.ImagePreviewPanel_UpscaledResdet_ToolTip_Text = "Its spectrum shows a resize from the other's size, across and down (resdet's confidence {0:F2} across, {1:F2} down; 0.60 and over counts)";
-            s.ImagePreviewPanel_Source_ToolTip_Text = "The other, larger picture was most likely blown up from this one's size: its spectrum shows a resize from it, across and down (resdet's confidence {0:F2} across, {1:F2} down; 0.60 and over counts)";
-            s.ImagePreviewPanel_SourceCopies_ToolTip_Text = "Larger copies were likely blown up from this one's size: the spectra of {2} of them show a resize from it, across or down (in the other: resdet's confidence {0:F2} across, {1:F2} down; 0.60 and over counts)";
-            s.ImagePreviewPanel_LikelySource_ToolTip_Text = "The other, larger picture may have been blown up from this one's size: its spectrum shows a resize from it on one side only (resdet's confidence {0:F2} across, {1:F2} down; 0.60 and over counts)";
+            s.ImagePreviewPanel_UpscaledResdet_ToolTip_Text = "It shows a resize from the other's size, across and down:";
+            s.ImagePreviewPanel_Source_ToolTip_Text = "The other, larger picture was most likely blown up from this one's size: it shows a resize from it, across and down:";
+            s.ImagePreviewPanel_SourceCopies_ToolTip_Text = "Larger copies were likely blown up from this one's size: {0} of them show a resize from it, across or down. In the other:";
+            s.ImagePreviewPanel_LikelySource_ToolTip_Text = "The other, larger picture may have been blown up from this one's size: it shows a resize from it on one side only:";
+            s.ImagePreviewPanel_ScaleSize_ToolTip_Text = "size looked for: {0:F0} × {1:F0}, the whole larger picture at the smaller's scale";
+            s.ImagePreviewPanel_ScaleResdet_ToolTip_Text = "its spectrum: resdet's confidence {0:F2} across, {1:F2} down (0.60 and over counts)";
+            s.ImagePreviewPanel_ScaleEcho_ToolTip_Text = "resdet's size falls where the larger JPEG's own 8-pixel blocks also leave traces, so there it counts only from 0.70";
+            s.ImagePreviewPanel_ScaleGrid_ToolTip_Text = "the 8-pixel blocks of a JPEG at the smaller's size show in the larger: strength {0:F1} across, {1:F1} down (5.0 and over counts)";
             s.ImagePreviewPanel_Quality_ToolTip_Text = "How the file stores the image: lossless; palette (lossless, 256 colours or fewer: the picture as made, or a copy with its colours reduced); a JPEG's quality, from its quantisation table (~ when the table is a program's own); lossy? (another lossy format, quality not stated). q50 in q90, q60 in LL (lossless): the pixels show an earlier JPEG save at q50 or q60, which counts. A JPEG's blocks can be removed afterwards (jpegQS), its detail stays: weigh its quality against another lossy format's by the pictures; a re-saved JPEG keeps most of the earlier blocks";
 
             s.ResultsListViewContextMenu_DeleteDefectItem_Text = "Delete defect pictures in selected results";

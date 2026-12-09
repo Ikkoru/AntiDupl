@@ -14,15 +14,16 @@ namespace AntiDupl.NET.WinForms
 {
     /// <summary>
     /// The scale marks of a pair of different sizes, from the core's scale
-    /// check (CoreLib.ScaleCheck): the line detail, and resdet asked whether
-    /// the larger was blown up from the smaller's size.
+    /// check (CoreLib.ScaleCheck): the line detail, and resdet and the JPEG
+    /// grid asked whether the larger was blown up from the smaller's size;
+    /// either names the size on an axis.
     ///
     /// On the larger image, UP when it was most likely blown up: its lines
-    /// softer than the smaller's at the smaller's size, or resdet naming the
-    /// smaller's size across and down. On the smaller, SOURCE when the
-    /// larger was likely blown up from it: resdet names its size across and
-    /// down, or on one axis in two larger copies of it; LIKELY when on one
-    /// axis in one; else DOWN when the larger holds detail of its own.
+    /// softer than the smaller's at the smaller's size, or the smaller's
+    /// size named across and down. On the smaller, SOURCE when the larger
+    /// was likely blown up from it: its size named across and down, or on
+    /// one axis in two larger copies of it; LIKELY when on one axis in one;
+    /// else DOWN when the larger holds detail of its own.
     ///
     /// Each pair is measured once, in the background, when a row or the
     /// preview asks for it; Measured is raised on the UI thread once results
@@ -123,7 +124,7 @@ namespace AntiDupl.NET.WinForms
         {
             if (double.IsNaN(check.LineDetail))
                 return '\0';
-            bool x = check.NamedX >= CoreLib.ResdetNamed, y = check.NamedY >= CoreLib.ResdetNamed;
+            bool x = check.NamedAcross, y = check.NamedDown;
             if (Area(image) > Area(other))
                 return check.LineDetail < CoreLib.LineDetailUpscaled || (x && y) ? UP : '\0';
             if (x && y)
@@ -154,30 +155,55 @@ namespace AntiDupl.NET.WinForms
         public string ToolTip(char mark, CoreImageInfo image, CoreLib.ScaleCheckResult check)
         {
             Strings s = Resources.Strings.Current;
-            float x = check.NamedX, y = check.NamedY;
+            bool both = check.NamedAcross && check.NamedDown;
+            List<string> lines = new List<string>();
             switch (mark)
             {
                 case UP:
-                    List<string> reasons = new List<string>();
                     if (check.LineDetail < CoreLib.LineDetailUpscaled)
-                        reasons.Add(string.Format(s.ImagePreviewPanel_Upscaled_ToolTip_Text, check.LineDetail));
-                    if (x >= CoreLib.ResdetNamed && y >= CoreLib.ResdetNamed)
-                        reasons.Add(string.Format(s.ImagePreviewPanel_UpscaledResdet_ToolTip_Text, x, y));
-                    return string.Join(Environment.NewLine, reasons);
+                        lines.Add(string.Format(s.ImagePreviewPanel_Upscaled_ToolTip_Text, check.LineDetail));
+                    if (both)
+                    {
+                        lines.Add(s.ImagePreviewPanel_UpscaledResdet_ToolTip_Text);
+                        lines.AddRange(Evidence(s, check));
+                    }
+                    break;
                 case DOWN:
                     return string.Format(s.ImagePreviewPanel_Reduced_ToolTip_Text, check.LineDetail);
                 case SOURCE:
-                    if (x >= CoreLib.ResdetNamed && y >= CoreLib.ResdetNamed)
-                        return string.Format(s.ImagePreviewPanel_Source_ToolTip_Text, x, y);
-                    int copies;
-                    lock (m_lock)
-                        copies = NamedBy(image);
-                    return string.Format(s.ImagePreviewPanel_SourceCopies_ToolTip_Text, x, y, copies);
+                    if (both)
+                        lines.Add(s.ImagePreviewPanel_Source_ToolTip_Text);
+                    else
+                    {
+                        int copies;
+                        lock (m_lock)
+                            copies = NamedBy(image);
+                        lines.Add(string.Format(s.ImagePreviewPanel_SourceCopies_ToolTip_Text, copies));
+                    }
+                    lines.AddRange(Evidence(s, check));
+                    break;
                 case LIKELY:
-                    return string.Format(s.ImagePreviewPanel_LikelySource_ToolTip_Text, x, y);
+                    lines.Add(s.ImagePreviewPanel_LikelySource_ToolTip_Text);
+                    lines.AddRange(Evidence(s, check));
+                    break;
                 default:
                     return null;
             }
+            return string.Join(Environment.NewLine, lines);
+        }
+
+        // The lines giving what named the smaller's size: the size looked for,
+        // resdet, the JPEG grid, and whether resdet's size lay on the
+        // larger's own blocks.
+        static private IEnumerable<string> Evidence(Strings s, CoreLib.ScaleCheckResult check)
+        {
+            yield return "- " + string.Format(s.ImagePreviewPanel_ScaleSize_ToolTip_Text, check.SourceWidth, check.SourceHeight);
+            if (check.NamedX >= CoreLib.ResdetNamed || check.NamedY >= CoreLib.ResdetNamed)
+                yield return "- " + string.Format(s.ImagePreviewPanel_ScaleResdet_ToolTip_Text, check.NamedX, check.NamedY);
+            if ((check.EchoX && check.NamedX >= CoreLib.ResdetNamed) || (check.EchoY && check.NamedY >= CoreLib.ResdetNamed))
+                yield return "- " + s.ImagePreviewPanel_ScaleEcho_ToolTip_Text;
+            if (check.GridX >= CoreLib.GridNamed || check.GridY >= CoreLib.GridNamed)
+                yield return "- " + string.Format(s.ImagePreviewPanel_ScaleGrid_ToolTip_Text, check.GridX, check.GridY);
         }
 
         /// <summary>True once the pair is measured (LineDetail NaN if it couldn't be).</summary>
@@ -201,7 +227,7 @@ namespace AntiDupl.NET.WinForms
         private void Record(string key, CoreImageInfo first, CoreImageInfo second, CoreLib.ScaleCheckResult check)
         {
             m_measured[key] = check;
-            if (check.NamedX < CoreLib.ResdetNamed && check.NamedY < CoreLib.ResdetNamed)
+            if (!check.NamedAcross && !check.NamedDown)
                 return;
             // The larger as the core takes it: more pixels.
             bool firstLarger = Area(first) > Area(second);

@@ -37,23 +37,56 @@ namespace ad
 	// those saved as JPEG afterwards.
 	const float RESDET_NAMED = 0.6f;
 
-	// resdet's confidence (github.com/0x09/resdet, libresdet) that a
-	// picture was blown up from width across and from height down: its
-	// strongest detection within 2 % of each, 0 for none. resdet finds the
-	// sizes whose spectrum a resize left a trace at, from the zero crossings
-	// in the DCT of the picture's rows and columns; it reports nothing under
-	// about 0.55.
+	// A JPEG's 8-pixel blocks leave resdet traces at k/8 of its own size, so
+	// a detection within 0.5 % of one counts only at this or over. On test
+	// JPEGs never resampled, asked about such a size, resdet's confidence
+	// there was mostly 0.52-0.54 and reached this on both axes for about
+	// 1.5 %; JPEGs blown up by such a factor reached it on both for about
+	// half.
+	const float RESDET_ECHO_NAMED = 0.7f;
+
+	// A grid strength at or over this, on an axis, names the size asked
+	// about (TUpscaleEvidence::gridX). On the same test pictures never
+	// resampled it named it on both axes for under 0.5 %. On kernel upscales
+	// it named the source on both axes for 35-53 % of those blown up from a
+	// JPEG under quality 70, 27-36 % at quality 70-84 and 10-14 % above,
+	// whether saved as JPEG or PNG afterwards, and 1-12 % of those blown up
+	// from a picture kept lossless.
+	const float GRID_NAMED = 5.0f;
+
+	// What a single picture tells of having been blown up from a given size.
+	struct TUpscaleEvidence
+	{
+		// resdet's confidence (github.com/0x09/resdet, libresdet) that the
+		// picture was blown up from width across and from height down: its
+		// strongest detection within 2 % of each, 0 for none. resdet finds
+		// the sizes whose spectrum a resize left a trace at, from the zero
+		// crossings in the DCT of the picture's rows and columns; it reports
+		// nothing under about 0.55.
+		float namedX, namedY;
+		// The detection named lies on a JPEG block trace (RESDET_ECHO_NAMED).
+		bool echoX, echoY;
+		// How strongly the 8-pixel blocks of a JPEG at width x height show in
+		// the picture, across and down: a JPEG blown up by f repeats its
+		// block edges every 8f pixels, a spacing the picture's own blocks
+		// never have. The spectrum of the mean absolute second difference
+		// between neighbouring columns (rows) at 1/(8f) and its next two
+		// harmonics, over the median of the spectrum around each, those
+		// harmonics left out that fall on the picture's own 8-pixel blocks.
+		float gridX, gridY;
+	};
+
+	// The evidence for bgra having been blown up from width x height.
 	//
-	// jpeg: the file is a JPEG, whose 8-pixel blocks leave traces at k/8 of
-	// its own size; detections within 0.5 % of those are dropped, so a JPEG
-	// can't be named blown up by exactly 8/7, 4/3, 8/5, 2, 8/3, 4 or 8. Its
-	// luma is BT.601's, as a JPEG stores it; other files take the mean of
-	// their colour channels. Both as resdet's own program reads them, with
-	// which RESDET_NAMED was measured.
+	// jpeg: the file is a JPEG, whose detections on its own block traces
+	// count only from RESDET_ECHO_NAMED. Its luma for resdet is BT.601's, as
+	// a JPEG stores it; other files take the mean of their colour channels.
+	// Both as resdet's own program reads them, with which RESDET_NAMED was
+	// measured. The grid is measured on BT.601 luma.
 	//
 	// Takes 8 bytes per pixel of the picture: its luma and resdet's
 	// coefficients, as floats.
-	void UpscaleSource(const TView & bgra, bool jpeg, double width, double height, float & namedX, float & namedY);
+	void UpscaleSource(const TView & bgra, bool jpeg, double width, double height, TUpscaleEvidence & evidence);
 
 	// libresdet's version, for the About window.
 	const char * ResdetVersion();

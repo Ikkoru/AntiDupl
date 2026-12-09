@@ -749,16 +749,28 @@ extern "C"
         // resdet's confidence that the larger was blown up from the
         // smaller's size (from the size the whole larger would have at the
         // smaller's scale, when laid over each other), across and down; 0
-        // for none. At 0.6 (adResdet.h, RESDET_NAMED) or over it names it.
+        // for none. At 0.6 (adResdet.h, RESDET_NAMED) or over it names it;
+        // where the larger is a JPEG and the size lies on its own blocks'
+        // traces, only from 0.7 (RESDET_ECHO_NAMED), and echoX/echoY say so.
         float namedX, namedY;
+        // How strongly the blocks of a JPEG at that size show in the larger,
+        // across and down (adResdet.h, TUpscaleEvidence); at 5 (GRID_NAMED)
+        // or over it names the size.
+        float gridX, gridY;
+        adBool echoX, echoY;
+        // The size asked about: the whole larger's at the smaller's scale.
+        double sourceWidth, sourceHeight;
     };
     typedef adScaleCheckResult* adScaleCheckResultPtr;
 
-    // adLineDetail, and resdet asked whether the larger picture was blown up
-    // from the smaller's size (adResdet.h). firstJpeg and secondJpeg: the
-    // picture is a JPEG file (resdet's detections at its 8-pixel blocks'
-    // traces are dropped). About 0.3 s per million pixels of the larger
-    // picture, alignment included.
+    // adLineDetail, and resdet and the JPEG grid asked whether the larger
+    // picture was blown up from the smaller's size (adResdet.h). firstJpeg
+    // and secondJpeg: the picture is a JPEG file (resdet's detections at its
+    // 8-pixel blocks' traces count only from a higher confidence). A pair
+    // with transparency is measured laid over white and over black, and the
+    // result that marks less kept. About 0.3 s per million pixels of the
+    // larger picture, alignment included; twice that for a pair with
+    // transparency.
     DLLAPI adError adScaleCheck(adBitmapPtr pFirst, adBitmapPtr pSecond, adBool firstJpeg, adBool secondJpeg,
         adScaleCheckResultPtr pResult);
 
