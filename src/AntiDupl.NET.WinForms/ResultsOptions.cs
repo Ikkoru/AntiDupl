@@ -337,7 +337,8 @@ namespace AntiDupl.NET.WinForms
         private bool m_showScaleMarks = true;
         /// <summary>
         /// The marks after a pair's image sizes: the larger blown up from
-        /// about the smaller's size, or the smaller a reduction (ScaleMarks).
+        /// a picture not much larger than the smaller, or the smaller a
+        /// reduction (ScaleMarks).
         /// </summary>
         public bool ShowScaleMarks
         {
