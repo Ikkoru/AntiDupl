@@ -316,7 +316,7 @@ namespace AntiDupl.NET.WinForms
             s.ResultsListView_Quality_Column_Text = "Quality";
             s.ResultsListView_FirstQuality_Column_Text = "1: Quality";
             s.ResultsListView_SecondQuality_Column_Text = "2: Quality";
-            s.ImagePreviewPanel_Upscaled_ToolTip_Text = "Most likely blown up from a picture about the other's size:\nreduced to that size, its strongest lines are softer than the other's.\nLine detail {0:F2} (under 0.865 counts)";
+            s.ImagePreviewPanel_Upscaled_ToolTip_Text = "Most likely blown up from a picture not much larger than the other:\nreduced to the other's size, its strongest lines come out softer.\nLine detail {0:F2} (under 0.865 counts)";
             s.ImagePreviewPanel_Reduced_ToolTip_Text = "Reduced to this size, the other, larger picture's strongest lines\nare as sharp as this one's: a genuine larger copy, or an upscale\nsharpened afterwards or made by an AI upscaler.\nLine detail {0:F2} (0.865 and over counts)";
             s.ImagePreviewPanel_UpscaledResdet_ToolTip_Text = "It also shows a resize from the other's size, across and down:";
             s.ImagePreviewPanel_UpscaledResdetOnly_ToolTip_Text = "Most likely blown up from the other's size.\nIt shows a resize from it, across and down:";
@@ -327,7 +327,8 @@ namespace AntiDupl.NET.WinForms
             s.ImagePreviewPanel_ScaleResdet_ToolTip_Text = "the larger's spectrum: resdet's confidence {0:F2} across, {1:F2} down\n(0.60 and over counts)";
             s.ImagePreviewPanel_ScaleEcho_ToolTip_Text = "resdet's size falls where the larger JPEG's own 8-pixel blocks\nalso leave traces, so there it counts only from 0.75";
             s.ImagePreviewPanel_ScaleGrid_ToolTip_Text = "the 8-pixel blocks of a JPEG at the smaller's size show in the larger:\nstrength {0:F1} across, {1:F1} down (5.0 and over counts)";
-            s.ImagePreviewPanel_Quality_ToolTip_Text = "How the file stores the image:\nlossless;\npalette: lossless, 256 colours or fewer\n(the picture as made, or a copy with its colours reduced);\nq85: a JPEG's quality, from its quantisation table\n(~q85 when the table is a program's own);\nlossy?: another lossy format, quality not stated.\nq50 in q90, q60 in LL (lossless): the pixels show an earlier\nJPEG save at q50 or q60, which counts.\nA JPEG's blocks can be removed afterwards (jpegQS), its detail stays:\nweigh its quality against another lossy format's by the pictures.\nA re-saved JPEG keeps most of the earlier blocks";
+            s.ImagePreviewPanel_ScalePending_ToolTip_Text = "Being measured: a mark may follow in a moment";
+            s.ImagePreviewPanel_Quality_ToolTip_Text ="How the file stores the image:\nlossless;\npalette: lossless, 256 colours or fewer\n(the picture as made, or a copy with its colours reduced);\nq85: a JPEG's quality, from its quantisation table\n(~q85 when the table is a program's own);\nlossy?: another lossy format, quality not stated.\nq50 in q90, q60 in LL (lossless): the pixels show an earlier\nJPEG save at q50 or q60, which counts.\nA JPEG's blocks can be removed afterwards (jpegQS), its detail stays:\nweigh its quality against another lossy format's by the pictures.\nA re-saved JPEG keeps most of the earlier blocks";
 
             s.ResultsListViewContextMenu_DeleteDefectItem_Text = "Delete defect pictures in selected results";
             s.ResultsListViewContextMenu_DeleteFirstItem_Text = "Delete first pictures in selected results";
@@ -345,6 +346,7 @@ namespace AntiDupl.NET.WinForms
             s.MainStatusStrip_TotalLabel_Text = "Total: ";
             s.MainStatusStrip_CurrentLabel_Text = "Current: ";
             s.MainStatusStrip_SelectedLabel_Text = "Selected: ";
+            s.MainStatusStrip_ScaleMarksLabel_Text = "Scale marks: ";
 
             s.MainMenu_FileMenuItem_Text = "File";
             s.MainMenu_File_OpenProfileMenuItem_Text = "Open search profile";
@@ -367,6 +369,14 @@ namespace AntiDupl.NET.WinForms
             s.MainMenu_View_ProportionalImageSizeMenuItem_Text = "Proportional size of images";
             s.MainMenu_View_ResultCountsMenuItem_Text = "Status on middle toolbar";
             s.MainMenu_View_AlignImagesToDividerMenuItem_Text = "Align images to the divider";
+            s.ResultCountsPanel_ScaleMarksShort_Text = "Marks";
+
+            s.ScaleMarks_Counts_Text = "{0:N0} of {1:N0} pairs measured";
+            s.ScaleMarks_Left_Text = "about {0} left";
+            s.ScaleMarks_UnderMinuteLeft_Text = "under a minute left";
+            s.ScaleMarks_Hours_Text = "{0} h {1} min";
+            s.ScaleMarks_HoursShort_Text = "{0:0.#} h";
+            s.ScaleMarks_Minutes_Text = "{0} min";
             s.MainMenu_View_ShowNeighbourImageMenuItem_Text = "Show neighbour images";
             s.MainMenu_View_ScaleMarksMenuItem_Text = "Mark blown-up copies and their sources (\u25B2 \u25BC \u25CF ~)";
 

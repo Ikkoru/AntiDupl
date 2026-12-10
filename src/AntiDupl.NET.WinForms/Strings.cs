@@ -331,6 +331,7 @@ namespace AntiDupl.NET.WinForms
         public string ImagePreviewPanel_ScaleResdet_ToolTip_Text;
         public string ImagePreviewPanel_ScaleEcho_ToolTip_Text;
         public string ImagePreviewPanel_ScaleGrid_ToolTip_Text;
+        public string ImagePreviewPanel_ScalePending_ToolTip_Text;
 
         public string ResultsListViewContextMenu_DeleteDefectItem_Text;
         public string ResultsListViewContextMenu_DeleteFirstItem_Text;
@@ -348,6 +349,7 @@ namespace AntiDupl.NET.WinForms
         public string MainStatusStrip_TotalLabel_Text;
         public string MainStatusStrip_CurrentLabel_Text;
         public string MainStatusStrip_SelectedLabel_Text;
+        public string MainStatusStrip_ScaleMarksLabel_Text;
 
         public string MainMenu_FileMenuItem_Text;
         public string MainMenu_File_OpenProfileMenuItem_Text;
@@ -370,6 +372,14 @@ namespace AntiDupl.NET.WinForms
         public string MainMenu_View_ProportionalImageSizeMenuItem_Text;
         public string MainMenu_View_ResultCountsMenuItem_Text;
         public string MainMenu_View_AlignImagesToDividerMenuItem_Text;
+        public string ResultCountsPanel_ScaleMarksShort_Text;
+
+        public string ScaleMarks_Counts_Text;
+        public string ScaleMarks_Left_Text;
+        public string ScaleMarks_UnderMinuteLeft_Text;
+        public string ScaleMarks_Hours_Text;
+        public string ScaleMarks_HoursShort_Text;
+        public string ScaleMarks_Minutes_Text;
         public string MainMenu_View_ShowNeighbourImageMenuItem_Text;
         public string MainMenu_View_ScaleMarksMenuItem_Text;
 

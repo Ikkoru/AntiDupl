@@ -193,19 +193,28 @@ namespace AntiDupl.NET.WinForms
             if (first == null || second == null || first.Width != firstInfo.width || second.Width != secondInfo.width)
             {
                 marks.Mark(firstInfo, secondInfo, true, out measured); // decoded and measured in the background
+                ShowScaleMarks();
                 return;
             }
             byte[] a = Argb(first), b = Argb(second);
+            m_scaleCheckRunning = request;
+            ShowScaleMarks();
             System.Threading.Tasks.Task.Run(() => marks.Check(firstInfo, a, secondInfo, b)).ContinueWith(t =>
             {
                 if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)
                     marks.Store(firstInfo, secondInfo, t.Result);
+                if (m_scaleCheckRunning == request)
+                    m_scaleCheckRunning = 0;
                 if (request == m_scaleCheckRequest && !IsDisposed)
                     ShowScaleMarks();
             }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
         }
 
-        // The marks as measured so far: none for a pair not measured yet.
+        // The request whose check of the pair shown is running here, 0 for none.
+        private int m_scaleCheckRunning;
+
+        // The marks as measured so far; for a pair still being measured, a
+        // placeholder, so that its mark isn't missed by deciding first.
         private void ShowScaleMarks()
         {
             if (m_currentSearchResult == null || IsDisposed)
@@ -213,6 +222,14 @@ namespace AntiDupl.NET.WinForms
             ScaleMarks marks = m_resultsListView.ScaleMarks;
             CoreImageInfo first = m_currentSearchResult.first, second = m_currentSearchResult.second;
             CoreLib.ScaleCheckResult check;
+            if (!marks.TryGet(first, second, out check) && marks.Enabled && ScaleMarks.Measurable(first, second) &&
+                (m_scaleCheckRunning == m_scaleCheckRequest || marks.Pending(first, second)))
+            {
+                string tip = Resources.Strings.Current.ImagePreviewPanel_ScalePending_ToolTip_Text;
+                m_firstImagePreviewPanel.ShowScaleMark(ScaleMarks.PENDING, tip);
+                m_secondImagePreviewPanel.ShowScaleMark(ScaleMarks.PENDING, tip);
+                return;
+            }
             char mark = marks.Mark(first, second, false, out check);
             m_firstImagePreviewPanel.ShowScaleMark(mark, marks.ToolTip(mark, first, check));
             mark = marks.Mark(second, first, false, out check);

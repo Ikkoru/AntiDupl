@@ -316,7 +316,7 @@ namespace AntiDupl.NET.WinForms
             s.ResultsListView_Quality_Column_Text = "Качество";
             s.ResultsListView_FirstQuality_Column_Text = "1: Качество";
             s.ResultsListView_SecondQuality_Column_Text = "2: Качество";
-            s.ImagePreviewPanel_Upscaled_ToolTip_Text = "Скорее всего, увеличено из картинки размером примерно с другую:\nпри уменьшении до её размера его самые чёткие линии мягче, чем у другой.\nЧёткость линий {0:F2} (считается меньше 0,865)";
+            s.ImagePreviewPanel_Upscaled_ToolTip_Text = "Скорее всего, увеличено из картинки ненамного больше другой:\nпри уменьшении до её размера его самые чёткие линии мягче, чем у другой.\nЧёткость линий {0:F2} (считается меньше 0,865)";
             s.ImagePreviewPanel_Reduced_ToolTip_Text = "Самые чёткие линии другой, большей картинки, уменьшенной до этого размера,\nне мягче, чем у этой: настоящая большая копия или увеличенная\nс последующей резкостью или нейросетью.\nЧёткость линий {0:F2} (считается от 0,865)";
             s.ImagePreviewPanel_UpscaledResdet_ToolTip_Text = "Она также показывает увеличение из размера другой, по ширине и по высоте:";
             s.ImagePreviewPanel_UpscaledResdetOnly_ToolTip_Text = "Скорее всего, увеличено из размера другой.\nОна показывает увеличение из него по ширине и по высоте:";
@@ -327,7 +327,8 @@ namespace AntiDupl.NET.WinForms
             s.ImagePreviewPanel_ScaleResdet_ToolTip_Text = "спектр большей: уверенность resdet {0:F2} по ширине, {1:F2} по высоте\n(считается от 0,60)";
             s.ImagePreviewPanel_ScaleEcho_ToolTip_Text = "размер, найденный resdet, совпадает со следами собственных блоков 8×8\nбольшего JPEG, поэтому там он считается только от 0,75";
             s.ImagePreviewPanel_ScaleGrid_ToolTip_Text = "в большей видны блоки 8×8 JPEG размером с меньшую:\nсила {0:F1} по ширине, {1:F1} по высоте (считается от 5,0)";
-            s.ImagePreviewPanel_Quality_ToolTip_Text = "Как файл хранит изображение:\nlossless — без потерь;\npalette — без потерь, не больше 256 цветов\n(как нарисовано или с урезанными цветами);\nq85 — качество JPEG по таблице квантования\n(~q85, если таблица своя у программы);\nlossy? — другой формат с потерями, качество не указано.\nq50 in q90, q60 in LL (lossless, без потерь): по пикселям видно прежнее\nсохранение в JPEG с качеством 50 или 60, оно и считается.\nБлочность JPEG можно потом убрать (jpegQS), детали остаются:\nего качество сравнивать с другим форматом с потерями — по самим картинкам.\nПересохранённый JPEG сохраняет бóльшую часть прежней блочности";
+            s.ImagePreviewPanel_ScalePending_ToolTip_Text = "Измеряется: метка может появиться через мгновение";
+            s.ImagePreviewPanel_Quality_ToolTip_Text ="Как файл хранит изображение:\nlossless — без потерь;\npalette — без потерь, не больше 256 цветов\n(как нарисовано или с урезанными цветами);\nq85 — качество JPEG по таблице квантования\n(~q85, если таблица своя у программы);\nlossy? — другой формат с потерями, качество не указано.\nq50 in q90, q60 in LL (lossless, без потерь): по пикселям видно прежнее\nсохранение в JPEG с качеством 50 или 60, оно и считается.\nБлочность JPEG можно потом убрать (jpegQS), детали остаются:\nего качество сравнивать с другим форматом с потерями — по самим картинкам.\nПересохранённый JPEG сохраняет бóльшую часть прежней блочности";
 
             s.ResultsListViewContextMenu_DeleteDefectItem_Text = "Удалить испорченные картинки в выделенных результатах";
             s.ResultsListViewContextMenu_DeleteFirstItem_Text = "Удалить первые картинки в выделенных результатах";
@@ -345,6 +346,7 @@ namespace AntiDupl.NET.WinForms
             s.MainStatusStrip_TotalLabel_Text = "Всего: ";
             s.MainStatusStrip_CurrentLabel_Text = "Текущий: ";
             s.MainStatusStrip_SelectedLabel_Text = "Выделено: ";
+            s.MainStatusStrip_ScaleMarksLabel_Text = "Метки масштаба: ";
 
             s.MainMenu_FileMenuItem_Text = "Файл";
             s.MainMenu_File_OpenProfileMenuItem_Text = "Открыть профиль поиска";
@@ -367,6 +369,14 @@ namespace AntiDupl.NET.WinForms
             s.MainMenu_View_ProportionalImageSizeMenuItem_Text = "Пропорциональный размер картинок";
             s.MainMenu_View_ResultCountsMenuItem_Text = "Статус на средней панели инструментов";
             s.MainMenu_View_AlignImagesToDividerMenuItem_Text = "Выровнять изображения по разделителю";
+            s.ResultCountsPanel_ScaleMarksShort_Text = "Метки";
+
+            s.ScaleMarks_Counts_Text = "Измерено {0:N0} пар из {1:N0}";
+            s.ScaleMarks_Left_Text = "осталось около {0}";
+            s.ScaleMarks_UnderMinuteLeft_Text = "осталось меньше минуты";
+            s.ScaleMarks_Hours_Text = "{0} ч {1} мин";
+            s.ScaleMarks_HoursShort_Text = "{0:0.#} ч";
+            s.ScaleMarks_Minutes_Text = "{0} мин";
             s.MainMenu_View_ShowNeighbourImageMenuItem_Text = "Показывать соседние изображения";
             s.MainMenu_View_ScaleMarksMenuItem_Text = "Отмечать увеличенные копии и их источники (\u25B2 \u25BC \u25CF ~)";
 

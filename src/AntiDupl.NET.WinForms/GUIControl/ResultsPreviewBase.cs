@@ -59,7 +59,11 @@ namespace AntiDupl.NET.WinForms
 
             InitializeComponents();
             UpdateStrings();
-            Resources.Strings.OnCurrentChange += new Resources.Strings.CurrentChangeHandler(UpdateStrings); 
+            Resources.Strings.OnCurrentChange += new Resources.Strings.CurrentChangeHandler(UpdateStrings);
+            // The list outlives this control.
+            Action progress = UpdateProgress;
+            m_resultsListView.ScaleMarks.Measured += progress;
+            Disposed += (sender, e) => m_resultsListView.ScaleMarks.Measured -= progress;
         }
 
         private void InitializeComponents()
@@ -165,6 +169,15 @@ namespace AntiDupl.NET.WinForms
             int total = m_resultsListView.GetTotalResultCount();
             m_resultCounts.SetCounts(total, total > 0 ? m_resultsListView.GetCurrentRowIndex() + 1 : 0,
                 total > 0 ? m_resultsListView.GetSelectedResultCount() : 0);
+            UpdateProgress();
+        }
+
+        // The status bar's progress field, the same here.
+        private void UpdateProgress()
+        {
+            Strings s = Resources.Strings.Current;
+            m_resultCounts.SetProgress(s.MainStatusStrip_ScaleMarksLabel_Text.TrimEnd(' ', ':'),
+                s.ResultCountsPanel_ScaleMarksShort_Text, m_resultsListView.ScaleMarks.ProgressText(true));
         }
 
         private void OnNextButtonClicked(object sender, System.EventArgs e)
@@ -186,6 +199,7 @@ namespace AntiDupl.NET.WinForms
             m_resultCounts.SetTitles(s.MainStatusStrip_TotalLabel_Text.TrimEnd(' ', ':'),
                 s.MainStatusStrip_CurrentLabel_Text.TrimEnd(' ', ':'), s.MainStatusStrip_SelectedLabel_Text.TrimEnd(' ', ':'),
                 s.ResultCountsPanel_CurrentShort_Text, s.ResultCountsPanel_SelectedShort_Text);
+            UpdateProgress();
         }
         
         protected string GetToolTip(string toolTip, Keys hotKey)

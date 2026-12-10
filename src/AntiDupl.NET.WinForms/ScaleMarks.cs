@@ -25,13 +25,16 @@ namespace AntiDupl.NET.WinForms
     /// one axis in two larger copies of it; LIKELY when on one axis in one;
     /// else DOWN when the larger holds detail of its own.
     ///
-    /// Each pair is measured once, in the background, when a row or the
-    /// preview asks for it; Measured is raised on the UI thread once results
-    /// are in.
+    /// Each pair is measured once, in the background: every pair of the
+    /// results list once it is shown (Queue), the rows on screen and the
+    /// pair in the preview first; Measured is raised on the UI thread once
+    /// results are in. Progress says how far the list is.
     /// </summary>
     public class ScaleMarks
     {
         public const char UP = '▲', DOWN = '▼', SOURCE = '●', LIKELY = '~';
+        // In the preview while its pair is being measured.
+        public const char PENDING = '…';
 
         // 1.1 times as wide and high: below that, one can't be told an
         // upscale of the other.
@@ -61,6 +64,18 @@ namespace AntiDupl.NET.WinForms
             new List<(string, CoreImageInfo, CoreImageInfo)>();
         private int m_workers;
         private int m_notifyPending;
+        // The results list's pairs the workers measure, and how many of them
+        // are measured; with the count's recent history for the time left.
+        private readonly HashSet<string> m_listKeys = new HashSet<string>();
+        private int m_listDone;
+        // The rate counts pairs measured across lists, so that a list changed
+        // by a deletion keeps its time left; it restarts when the workers
+        // start from idle.
+        private long m_listMeasured;
+        private readonly Queue<(long ticks, long measured)> m_rate = new Queue<(long, long)>();
+        // The rate is taken over this many seconds at most, and given once
+        // there are this many seconds of it.
+        private const double RATE_WINDOW = 60, RATE_MIN = 5;
 
         public event Action Measured;
 
@@ -148,7 +163,125 @@ namespace AntiDupl.NET.WinForms
                 return ThemeColors.Better;
             if (mark == LIKELY)
                 return ThemeColors.Unsure;
+            if (mark == PENDING)
+                return ThemeColors.Remark;
             return ThemeColors.Worse;
+        }
+
+        /// <summary>Whether the pair is being measured in the background or waits to be.</summary>
+        public bool Pending(CoreImageInfo first, CoreImageInfo second)
+        {
+            if (!Enabled || first == null || second == null || !Measurable(first, second))
+                return false;
+            string key = Key(first, second);
+            lock (m_lock)
+                return !m_measured.ContainsKey(key) && m_waiting.Contains(key);
+        }
+
+        /// <summary>
+        /// Every pair of results to be measured, from the first row down,
+        /// those already measured kept and those of an earlier list dropped:
+        /// for a list shown or changed (a search, a load, a deletion). Rows
+        /// painted afterwards still go first.
+        /// </summary>
+        public void Queue(CoreResult[] results)
+        {
+            lock (m_lock)
+            {
+                // Pairs a worker has taken stay in m_waiting until measured:
+                // they are pending still, and not to be pushed again.
+                foreach (var item in m_stack)
+                    m_waiting.Remove(item.key);
+                m_stack.Clear();
+                m_listKeys.Clear();
+                m_listDone = 0;
+                if (m_workers == 0)
+                    m_rate.Clear();
+                if (Enabled)
+                {
+                    for (int i = results.Length - 1; i >= 0; i--)
+                    {
+                        CoreResult r = results[i];
+                        if (r.type != CoreDll.ResultType.DuplImagePair || !Measurable(r.first, r.second) ||
+                            Area(r.first) + Area(r.second) > MAX_PAIR_PIXELS)
+                            continue;
+                        string key = Key(r.first, r.second);
+                        if (!m_listKeys.Add(key))
+                            continue;
+                        if (m_measured.ContainsKey(key))
+                            m_listDone++;
+                        else
+                            Push(key, r.first, r.second);
+                    }
+                    if (m_rate.Count == 0)
+                        m_rate.Enqueue((DateTime.UtcNow.Ticks, m_listMeasured));
+                }
+            }
+            Notify();
+        }
+
+        /// <summary>
+        /// How far the measuring of the results list is: false once all of it
+        /// is measured (or the marks are off); left is null until the rate is
+        /// known.
+        /// </summary>
+        public bool Progress(out int done, out int total, out TimeSpan? left)
+        {
+            lock (m_lock)
+            {
+                done = m_listDone;
+                total = m_listKeys.Count;
+                left = null;
+                if (!Enabled || done >= total)
+                    return false;
+                if (m_rate.Count > 0)
+                {
+                    var (ticks, then) = m_rate.Peek();
+                    double seconds = (DateTime.UtcNow.Ticks - ticks) / (double)TimeSpan.TicksPerSecond;
+                    if (seconds >= RATE_MIN && m_listMeasured > then)
+                        left = TimeSpan.FromSeconds((total - done) * seconds / (m_listMeasured - then));
+                }
+                return true;
+            }
+        }
+
+        /// <summary>The progress as the status bar and the preview's bar show it; null when there is none.</summary>
+        public string ProgressText(bool compact)
+        {
+            int done, total;
+            TimeSpan? left;
+            if (!Progress(out done, out total, out left))
+                return null;
+            Strings s = Resources.Strings.Current;
+            string percent = (int)(100.0 * done / total) + " %";
+            if (!left.HasValue)
+                return percent;
+            int minutes = Math.Max(1, (int)Math.Ceiling(left.Value.TotalMinutes));
+            if (compact) // as narrow as the stacked tool bar's other values
+                return percent + "\n" + (minutes < 60 ? string.Format(s.ScaleMarks_Minutes_Text, minutes)
+                    : string.Format(s.ScaleMarks_HoursShort_Text, Math.Ceiling(minutes / 6.0) / 10));
+            if (left.Value.TotalSeconds < 60)
+                return percent + ", " + s.ScaleMarks_UnderMinuteLeft_Text;
+            string time = minutes < 60 ? string.Format(s.ScaleMarks_Minutes_Text, minutes)
+                : string.Format(s.ScaleMarks_Hours_Text, minutes / 60, minutes % 60);
+            return percent + ", " + string.Format(s.ScaleMarks_Left_Text, time);
+        }
+
+        /// <summary>How many of the list's pairs are measured, for the progress's tooltip; null when there is no progress.</summary>
+        public string ProgressCounts()
+        {
+            int done, total;
+            TimeSpan? left;
+            if (!Progress(out done, out total, out left))
+                return null;
+            return string.Format(Resources.Strings.Current.ScaleMarks_Counts_Text, done, total);
+        }
+
+        /// <summary>The longest progress text, for room enough to show it.</summary>
+        public static string LongestProgressText()
+        {
+            Strings s = Resources.Strings.Current;
+            return "100 %, " + string.Format(s.ScaleMarks_Left_Text, string.Format(s.ScaleMarks_Hours_Text, 99, 59));
         }
 
         /// <summary>Why image has the mark it has against other, from the check it rests on; null for no mark.</summary>
@@ -232,6 +365,15 @@ namespace AntiDupl.NET.WinForms
         // Under m_lock.
         private void Record(string key, CoreImageInfo first, CoreImageInfo second, CoreLib.ScaleCheckResult check)
         {
+            if (!m_measured.ContainsKey(key) && m_listKeys.Contains(key))
+            {
+                m_listDone++;
+                m_listMeasured++;
+                long now = DateTime.UtcNow.Ticks;
+                m_rate.Enqueue((now, m_listMeasured));
+                while (m_rate.Count > 2 && now - m_rate.Peek().ticks > RATE_WINDOW * TimeSpan.TicksPerSecond)
+                    m_rate.Dequeue();
+            }
             m_measured[key] = check;
             if (!check.NamedAcross && !check.NamedDown)
                 return;
@@ -244,16 +386,7 @@ namespace AntiDupl.NET.WinForms
             larger.Add(Id(firstLarger ? first : second));
         }
 
-        /// <summary>Drops the pairs waiting to be measured (the results were replaced).</summary>
-        public void ClearWaiting()
-        {
-            lock (m_lock)
-            {
-                m_stack.Clear();
-                m_waiting.Clear();
-            }
-        }
-
+        // Under m_lock.
         private void Push(string key, CoreImageInfo first, CoreImageInfo second)
         {
             if (!m_waiting.Add(key))
@@ -262,7 +395,13 @@ namespace AntiDupl.NET.WinForms
             if (m_workers < WORKERS)
             {
                 m_workers++;
-                Task.Run(Work);
+                // Below normal: a whole list takes minutes, and the preview
+                // and the list must stay quick meanwhile.
+                Thread worker = new Thread(Work);
+                worker.IsBackground = true;
+                worker.Priority = ThreadPriority.BelowNormal;
+                worker.Name = "Scale marks";
+                worker.Start();
             }
         }
 
