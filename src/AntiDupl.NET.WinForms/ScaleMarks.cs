@@ -160,11 +160,13 @@ namespace AntiDupl.NET.WinForms
             switch (mark)
             {
                 case UP:
-                    if (check.LineDetail < CoreLib.LineDetailUpscaled)
+                    bool softer = check.LineDetail < CoreLib.LineDetailUpscaled;
+                    if (softer)
                         lines.Add(string.Format(s.ImagePreviewPanel_Upscaled_ToolTip_Text, check.LineDetail));
                     if (both)
                     {
-                        lines.Add(s.ImagePreviewPanel_UpscaledResdet_ToolTip_Text);
+                        // Without the line detail's lines, this one opens the tooltip.
+                        lines.Add(softer ? s.ImagePreviewPanel_UpscaledResdet_ToolTip_Text : s.ImagePreviewPanel_UpscaledResdetOnly_ToolTip_Text);
                         lines.AddRange(Evidence(s, check));
                     }
                     break;
@@ -189,7 +191,8 @@ namespace AntiDupl.NET.WinForms
                 default:
                     return null;
             }
-            return string.Join(Environment.NewLine, lines);
+            // "\n" as within the strings themselves.
+            return string.Join("\n", lines);
         }
 
         // The lines giving what named the smaller's size: the size looked for,
@@ -197,14 +200,17 @@ namespace AntiDupl.NET.WinForms
         // larger's own blocks.
         static private IEnumerable<string> Evidence(Strings s, CoreLib.ScaleCheckResult check)
         {
-            yield return "- " + string.Format(s.ImagePreviewPanel_ScaleSize_ToolTip_Text, check.SourceWidth, check.SourceHeight);
+            yield return Item(string.Format(s.ImagePreviewPanel_ScaleSize_ToolTip_Text, check.SourceWidth, check.SourceHeight));
             if (check.NamedX >= CoreLib.ResdetNamed || check.NamedY >= CoreLib.ResdetNamed)
-                yield return "- " + string.Format(s.ImagePreviewPanel_ScaleResdet_ToolTip_Text, check.NamedX, check.NamedY);
+                yield return Item(string.Format(s.ImagePreviewPanel_ScaleResdet_ToolTip_Text, check.NamedX, check.NamedY));
             if ((check.EchoX && check.NamedX >= CoreLib.ResdetNamed) || (check.EchoY && check.NamedY >= CoreLib.ResdetNamed))
-                yield return "- " + s.ImagePreviewPanel_ScaleEcho_ToolTip_Text;
+                yield return Item(s.ImagePreviewPanel_ScaleEcho_ToolTip_Text);
             if (check.GridX >= CoreLib.GridNamed || check.GridY >= CoreLib.GridNamed)
-                yield return "- " + string.Format(s.ImagePreviewPanel_ScaleGrid_ToolTip_Text, check.GridX, check.GridY);
+                yield return Item(string.Format(s.ImagePreviewPanel_ScaleGrid_ToolTip_Text, check.GridX, check.GridY));
         }
+
+        // A list item: its later lines indented under its first.
+        static private string Item(string text) => "- " + text.Replace("\n", "\n  ");
 
         /// <summary>True once the pair is measured (LineDetail NaN if it couldn't be).</summary>
         public bool TryGet(CoreImageInfo first, CoreImageInfo second, out CoreLib.ScaleCheckResult check)
