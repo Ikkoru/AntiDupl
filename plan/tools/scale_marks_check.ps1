@@ -105,11 +105,13 @@ function ExpectTip($label, $mark, $image, $check, [string[]]$parts) {
     '{0,-52} {1}' -f "tooltip: $label", ($(if ($missing.Count -eq 0) { 'ok' } else { "WRONG, no '$($missing -join "', '")' in: $tip" }))
     if ($missing.Count) { $script:bad++ }
 }
-ExpectTip 'UP from line detail and resdet' $UP $large (Check 0.70 0.71 0.66) @('0.70', '0.71', '0.66', [Environment]::NewLine)
+ExpectTip 'UP from line detail and resdet' $UP $large (Check 0.70 0.71 0.66) @('0.70', '0.71', '0.66', "`n")
 ExpectTip 'UP from line detail only' $UP $large (Check 0.70 0 0) @('0.70')
+$tip = $marks.ToolTip($UP, $large, (Check 0.95 0.71 0.66))
+'{0,-52} {1}' -f 'tooltip: UP from resdet only opens with its reason', $(if ($tip.StartsWith('Most likely') -and $tip.Contains('0.71')) { 'ok' } else { "WRONG: $tip"; $bad++ })
 ExpectTip 'DOWN' $DOWN $small (Check 0.95 0 0) @('0.95')
 ExpectTip 'SOURCE, both axes' $SOURCE $small (Check 0.95 0.70 0.65) @('0.70', '0.65')
-ExpectTip 'SOURCE, two copies' $SOURCE (Image 'groupSmall' 500 400) (Check 0.95 0.70 0) @('0.70', ' 2 ')
+ExpectTip 'SOURCE, two copies' $SOURCE (Image 'groupSmall' 500 400) (Check 0.95 0.70 0) @('0.70', '2 of them')
 ExpectTip 'LIKELY' $LIKELY $small (Check 0.95 0.70 0) @('0.70', '0.00')
 ExpectTip 'SOURCE from the grid' $SOURCE $small (Check 0.95 0 0 6.0 5.5) @('6.0', '5.5', 'blocks of a JPEG')
 ExpectTip 'SOURCE on a block echo' $SOURCE $small (Check 0.95 0.76 0.80 0 0 $true $false) @('0.76', '0.80', 'own 8-pixel blocks', 'from 0.75')
@@ -120,6 +122,19 @@ ExpectTip 'size looked for' $SOURCE $small $sized @("812 $([char]0xD7) 600")
 $tip = $marks.ToolTip($SOURCE, $small, (Check 0.95 0.72 0.75 0 0 $false $false))
 if ($tip.Contains('own 8-pixel blocks')) { 'tooltip: echo note shown without an echo         WRONG'; $bad++ }
 else { '{0,-52} ok' -f 'tooltip: no echo note without an echo' }
+
+# Broken into short lines, a list item's later lines indented under it:
+# a tooltip is as wide as its longest line.
+$all = Check 0.70 0.76 0.80 6.0 5.5 $true $true
+$all.SourceWidth = 812.4; $all.SourceHeight = 600
+$tips = @($marks.ToolTip($UP, $large, $all), $marks.ToolTip($DOWN, $small, (Check 0.95 0 0)),
+    $marks.ToolTip($SOURCE, $small, $all), $marks.ToolTip($LIKELY, $small, (Check 0.95 0.70 0)),
+    [AntiDupl.NET.WinForms.Resources+Strings]::Current.ImagePreviewPanel_Quality_ToolTip_Text)
+$long = @($tips | ForEach-Object { $_ -split "`n" } | Where-Object { $_.Length -gt 76 })
+'{0,-52} {1}' -f 'tooltip: no line over 76 characters', $(if ($long.Count -eq 0) { 'ok' } else { "WRONG: $($long -join ' | ')" })
+if ($long.Count) { $bad++ }
+$indented = $marks.ToolTip($SOURCE, $small, $all).Contains("`n  (the whole larger picture")
+'{0,-52} {1}' -f 'tooltip: a list item continued indented', $(if ($indented) { 'ok' } else { 'WRONG'; $bad++ })
 
 $core.Dispose()
 exit [int]($bad -gt 0)
