@@ -29,6 +29,10 @@ namespace AntiDupl.NET.WinForms
         private string[] m_shortTitles = { "", "", "" };
         private string[] m_values = { "0", "0", "0" };
         private bool m_stacked;
+        // The status bar's progress field, after the counts while it shows:
+        // its value's lines (a percentage, the time left) one under the other
+        // when stacked, else joined.
+        private string m_progressTitle, m_progressShortTitle, m_progress;
 
         public ResultCountsPanel()
         {
@@ -56,6 +60,19 @@ namespace AntiDupl.NET.WinForms
             Fit();
         }
 
+        /// <summary>The progress shown after the counts; a null value hides it.</summary>
+        public void SetProgress(string title, string shortTitle, string value)
+        {
+            if (value == m_progress && title == m_progressTitle && shortTitle == m_progressShortTitle)
+                return;
+            m_progressTitle = title;
+            m_progressShortTitle = shortTitle;
+            m_progress = value;
+            Fit();
+        }
+
+        private string ProgressSideBySide => m_progress.Replace("\n", ", ");
+
         private int Measure(string text)
         {
             return TextRenderer.MeasureText(text, Font, Size.Empty, FLAGS).Width;
@@ -76,6 +93,8 @@ namespace AntiDupl.NET.WinForms
                 int width = LEFT_PADDING + 2 * GAP;
                 for (int i = 0; i < 3; i++)
                     width += ColumnWidth(i);
+                if (m_progress != null)
+                    width += GAP + Math.Max(Measure(m_progressTitle), Measure(ProgressSideBySide));
                 Size = new Size(width + 1, 2 * Font.Height);
             }
             Invalidate();
@@ -99,6 +118,13 @@ namespace AntiDupl.NET.WinForms
                     DrawRight(e.Graphics, m_shortTitles[i], right, top);
                     DrawRight(e.Graphics, m_values[i], right, top + line);
                 }
+                if (m_progress != null)
+                {
+                    int top = STACK_TOP + 3 * (3 * line - PAIR_TIGHTENING);
+                    DrawRight(e.Graphics, m_progressShortTitle, right, top);
+                    foreach (string value in m_progress.Split('\n'))
+                        DrawRight(e.Graphics, value, right, top += line);
+                }
                 return;
             }
             int column = LEFT_PADDING;
@@ -108,6 +134,12 @@ namespace AntiDupl.NET.WinForms
                 DrawRight(e.Graphics, m_titles[i], column, SIDE_TOP);
                 DrawRight(e.Graphics, m_values[i], column, SIDE_TOP + line);
                 column += GAP;
+            }
+            if (m_progress != null)
+            {
+                column += Math.Max(Measure(m_progressTitle), Measure(ProgressSideBySide));
+                DrawRight(e.Graphics, m_progressTitle, column, SIDE_TOP);
+                DrawRight(e.Graphics, ProgressSideBySide, column, SIDE_TOP + line);
             }
         }
     }

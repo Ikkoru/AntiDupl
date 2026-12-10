@@ -422,6 +422,7 @@ namespace AntiDupl.NET.WinForms
 
         private void RefreshScaleMarks()
         {
+            ScaleMarks.Queue(m_results);
             for (int i = 0; i < Rows.Count; i++)
                 ((DataGridViewCustomRow)Rows[i]).updated = false;
             Invalidate();
@@ -429,8 +430,8 @@ namespace AntiDupl.NET.WinForms
 
         public void UpdateResults()
         {
-            ScaleMarks.ClearWaiting();
             GetResults();
+            ScaleMarks.Queue(m_results);
             UpdateRows();
             Invalidate();
         }
@@ -438,6 +439,7 @@ namespace AntiDupl.NET.WinForms
         public void ClearResults()
         {
             m_results = new CoreResult[0];
+            ScaleMarks.Queue(m_results);
             Rows.Clear();
             RowCount = 1;
             m_currentRowIndex = 0;

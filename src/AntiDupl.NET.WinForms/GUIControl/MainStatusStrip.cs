@@ -36,6 +36,9 @@ namespace AntiDupl.NET.WinForms
         private ToolStripStatusLabel m_totalLabel;
         private ToolStripStatusLabel m_currentLabel;
         private ToolStripStatusLabel m_selectedLabel;
+        // How far the scale marks of the list are measured, shown only while
+        // they are being measured.
+        private ToolStripStatusLabel m_progressLabel;
 
         private string m_totalText;
         private string m_currentText;
@@ -53,6 +56,7 @@ namespace AntiDupl.NET.WinForms
         private void InitializeComponents()
         {
             SizingGrip = false;
+            ShowItemToolTips = true;
             Visible = m_options.mainFormOptions.statusStripView;
 
             m_totalLabel = new ToolStripStatusLabel();
@@ -73,9 +77,18 @@ namespace AntiDupl.NET.WinForms
             m_selectedLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             m_selectedLabel.AutoSize = false;
 
+            m_progressLabel = new ToolStripStatusLabel();
+            ThemeColors.SetBorder(m_progressLabel);
+            m_progressLabel.Margin = new System.Windows.Forms.Padding(0, 2, 0, 0);
+            m_progressLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+            m_progressLabel.AutoSize = false;
+            // Available, not Visible: that reads false while the bar is hidden.
+            m_progressLabel.Available = false;
+
             Items.Add(m_totalLabel);
             Items.Add(m_currentLabel);
             Items.Add(m_selectedLabel);
+            Items.Add(m_progressLabel);
 
             ResumeLayout(false);
             PerformLayout();
@@ -85,6 +98,7 @@ namespace AntiDupl.NET.WinForms
             m_mainSplitContainer.OnSelectedResultsChanged += new MainSplitContainer.SelectedResultsChangedHandler(SelectionChanged);
             m_mainSplitContainer.OnCurrentResultChanged += new MainSplitContainer.CurrentResultChangedHandler(CurrentResultChanged);
             Resize += new EventHandler(OnResize);
+            m_mainSplitContainer.resultsListView.ScaleMarks.Measured += UpdateProgress;
             m_options.mainFormOptions.OnStatusStripVisibleChange += new Options.VisibleChangeHandler(OnVisibleChanged);
         }
 
@@ -97,6 +111,8 @@ namespace AntiDupl.NET.WinForms
             m_selectedText = s.MainStatusStrip_SelectedLabel_Text;
 
             UpdateResults();
+            UpdateProgress();
+            OnResize(this, EventArgs.Empty);
         }
 
         private void UpdateResults()
@@ -127,9 +143,37 @@ namespace AntiDupl.NET.WinForms
 
         private void OnResize(object sender, EventArgs e)
         {
-            m_totalLabel.Width = Width / 3;
-            m_currentLabel.Width = Width / 3;
-            m_selectedLabel.Width = Width / 3;
+            // The progress gets a quarter, or room for its longest text up to
+            // half, so that the time left isn't cut off in a narrow window.
+            int progress = 0;
+            if (m_progressLabel.Available)
+            {
+                string longest = Resources.Strings.Current.MainStatusStrip_ScaleMarksLabel_Text + ScaleMarks.LongestProgressText();
+                int room = TextRenderer.MeasureText(longest, m_progressLabel.Font).Width + m_progressLabel.Padding.Horizontal + 8;
+                progress = Math.Min(Width / 2, Math.Max(Width / 4, room));
+            }
+            int column = (Width - progress) / 3;
+            m_totalLabel.Width = column;
+            m_currentLabel.Width = column;
+            m_selectedLabel.Width = column;
+            m_progressLabel.Width = progress;
+        }
+
+        private void UpdateProgress()
+        {
+            ScaleMarks marks = m_mainSplitContainer.resultsListView.ScaleMarks;
+            string progress = marks.ProgressText(false);
+            bool visible = progress != null;
+            if (visible)
+            {
+                m_progressLabel.Text = Resources.Strings.Current.MainStatusStrip_ScaleMarksLabel_Text + progress;
+                m_progressLabel.ToolTipText = marks.ProgressCounts();
+            }
+            if (visible != m_progressLabel.Available)
+            {
+                m_progressLabel.Available = visible;
+                OnResize(this, EventArgs.Empty);
+            }
         }
 
         private void OnVisibleChanged(bool visible)
