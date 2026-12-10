@@ -136,5 +136,50 @@ if ($long.Count) { $bad++ }
 $indented = $marks.ToolTip($SOURCE, $small, $all).Contains("`n  (the whole larger picture")
 '{0,-52} {1}' -f 'tooltip: a list item continued indented', $(if ($indented) { 'ok' } else { 'WRONG'; $bad++ })
 
+# The whole results list measured in the background, with its progress: a
+# real pair (a drawing and its half-size copy, written to the scratch
+# folder), a pair of one size (never measured) and a pair measured before.
+Add-Type -AssemblyName System.Drawing
+function Drawing($path, $w, $h) {
+    $bmp = New-Object System.Drawing.Bitmap $w, $h
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.Clear([System.Drawing.Color]::White)
+    $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::Black), ([float]($w / 200))
+    for ($i = 1; $i -lt 12; $i++) { $g.DrawLine($pen, $i * $w / 12, 0, $w - $i * $w / 24, $h) }
+    $g.Dispose(); $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+    $path
+}
+function Result($first, $second) {
+    $r = [System.Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject([AntiDupl.NET.Core.CoreResult])
+    $r.type = [AntiDupl.NET.Core.Original.CoreDll+ResultType]::DuplImagePair
+    $r.first = $first; $r.second = $second
+    $r
+}
+$bigPath = Drawing (Join-Path $Scratch 'queue-big.png') 2400 1800
+$halfPath = Drawing (Join-Path $Scratch 'queue-half.png') 1200 900
+$qBig = Image $bigPath 2400 1800; $qHalf = Image $halfPath 1200 900
+$qSame1 = Image 'same1' 800 600; $qSame2 = Image 'same2' 800 600
+$qDone1 = Image 'done1' 500 400; $qDone2 = Image 'done2' 1000 800
+$marks.Store($qDone1, $qDone2, (Check 0.95 0 0))
+[AntiDupl.NET.Core.CoreResult[]]$list = @((Result $qBig $qHalf), (Result $qSame1 $qSame2), (Result $qDone1 $qDone2))
+$marks.Queue($list)
+$text = $marks.ProgressCounts()
+$pending = $marks.Pending($qBig, $qHalf)
+'{0,-52} {1}' -f 'queue: progress while measuring', $(if ($text -and $text.StartsWith('1 of 2 ') -and $marks.ProgressText($false) -eq '50 %' -and $pending) { 'ok' } else { "WRONG: '$text', pending $pending"; $bad++ })
+# The list queued again (as after a deletion) while its pair is measured.
+$marks.Queue($list)
+$text = $marks.ProgressCounts()
+$pending = $marks.Pending($qBig, $qHalf)
+'{0,-52} {1}' -f 'queue: queued again while measuring', $(if ($text -and $text.StartsWith('1 of 2 ') -and $pending) { 'ok' } else { "WRONG: '$text', pending $pending"; $bad++ })
+$deadline = (Get-Date).AddSeconds(30)
+$d = 0; $t = 0; $left = $null
+while ($marks.Progress([ref]$d, [ref]$t, [ref]$left) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+$measured = New-Object 'AntiDupl.NET.Core.CoreLib+ScaleCheckResult'
+$got = $marks.TryGet($qBig, $qHalf, [ref]$measured)
+$ok = $got -and -not [double]::IsNaN($measured.LineDetail) -and $d -eq 2 -and $t -eq 2 -and -not $marks.Pending($qBig, $qHalf) -and $null -eq $marks.ProgressText($false)
+'{0,-52} {1}' -f 'queue: the list measured, progress gone', $(if ($ok) { "ok (line detail $([Math]::Round($measured.LineDetail, 2)))" } else { "WRONG: measured $got, $d of $t, text '$($marks.ProgressText($false))'"; $bad++ })
+$marks.Queue([AntiDupl.NET.Core.CoreResult[]]@())
+'{0,-52} {1}' -f 'queue: an empty list shows no progress', $(if ($null -eq $marks.ProgressText($true)) { 'ok' } else { 'WRONG'; $bad++ })
+
 $core.Dispose()
 exit [int]($bad -gt 0)

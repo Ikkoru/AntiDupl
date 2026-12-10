@@ -48,7 +48,10 @@ namespace AntiDupl.NET.WinForms
     static public class DecisionLog
     {
         // Written on every line; lines without it are version 1.
-        public const int SCHEMA = 5;
+        public const int SCHEMA = 6;
+
+        /// <summary>The results list's scale marks, for each pair's record (ResultsListView sets it).</summary>
+        static public ScaleMarks ScaleMarks;
 
         static private string m_lastViewed;
 
@@ -266,9 +269,64 @@ namespace AntiDupl.NET.WinForms
             w.WriteString("hint", result.hint.ToString());
             WriteImage(w, "first", result.first);
             if (result.type == CoreDll.ResultType.DuplImagePair)
+            {
                 WriteImage(w, "second", result.second);
+                WriteScale(w, result.first, result.second);
+            }
             else
                 w.WriteString("defect", result.defect.ToString());
+        }
+
+        // The scale check as the program showed it when the line was
+        // written: left out where the marks don't apply (turned off, or two
+        // images of about one size).
+        static private void WriteScale(Utf8JsonWriter w, CoreImageInfo first, CoreImageInfo second)
+        {
+            ScaleMarks marks = ScaleMarks;
+            if (marks == null || !marks.Enabled || !ScaleMarks.Measurable(first, second))
+                return;
+            w.WriteStartObject("scale");
+            CoreLib.ScaleCheckResult check;
+            bool measured = marks.TryGet(first, second, out check);
+            w.WriteBoolean("measured", measured);
+            if (!measured)
+                w.WriteBoolean("pending", marks.Pending(first, second));
+            else
+            {
+                w.WriteString("firstMark", MarkName(marks.Mark(first, second, false, out check)));
+                w.WriteString("secondMark", MarkName(marks.Mark(second, first, false, out check)));
+                WriteFinite(w, "lineDetail", check.LineDetail, 4);
+                WriteFinite(w, "resdetAcross", check.NamedX, 3);
+                WriteFinite(w, "resdetDown", check.NamedY, 3);
+                WriteFinite(w, "gridAcross", check.GridX, 2);
+                WriteFinite(w, "gridDown", check.GridY, 2);
+                w.WriteBoolean("echoAcross", check.EchoX);
+                w.WriteBoolean("echoDown", check.EchoY);
+                WriteFinite(w, "sourceWidth", check.SourceWidth, 2);
+                WriteFinite(w, "sourceHeight", check.SourceHeight, 2);
+            }
+            w.WriteEndObject();
+        }
+
+        static private string MarkName(char mark)
+        {
+            switch (mark)
+            {
+                case ScaleMarks.UP: return "up";
+                case ScaleMarks.DOWN: return "down";
+                case ScaleMarks.SOURCE: return "source";
+                case ScaleMarks.LIKELY: return "likely";
+                default: return "";
+            }
+        }
+
+        // JSON has no NaN or infinity: null for those.
+        static private void WriteFinite(Utf8JsonWriter w, string name, double value, int digits)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value))
+                w.WriteNull(name);
+            else
+                w.WriteNumber(name, Math.Round(value, digits));
         }
 
         static private void WriteImage(Utf8JsonWriter w, string name, CoreImageInfo image)

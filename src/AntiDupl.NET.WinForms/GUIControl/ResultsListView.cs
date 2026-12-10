@@ -145,6 +145,7 @@ namespace AntiDupl.NET.WinForms
             m_mainSplitContainer = mainSplitContainer;
             m_results = new CoreResult[0];
             ScaleMarks = new ScaleMarks(m_core, m_options.resultsOptions, this);
+            DecisionLog.ScaleMarks = ScaleMarks;
             ScaleMarks.Measured += OnScaleMarksMeasured;
             m_options.resultsOptions.OnScaleMarksChange += RefreshScaleMarks;
             m_resultRowSetter = new ResultRowSetter(m_options, this);
