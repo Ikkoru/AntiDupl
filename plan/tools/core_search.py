@@ -59,6 +59,9 @@ SEARCH_DIR  folders to search (subfolders included), with compare-inside-one-
             colour under transparent pixels counts, as before the option
 --ignore-transparent  turns on "Ignore areas with transparency in both
             images" (off in a fresh engine; needs the option above on)
+--no-jpeg-history  turns off Options > Defects' "Find JPEG re-encodes":
+            no image's pixels are read for an earlier JPEG save (builds
+            with readJpegHistory only; exits on a core without it)
 --aligned-level N  the aligned search's keypoint level, 1 and up, or 0 for
             Auto, the highest that fits in memory and the time limit (a fresh
             engine's); builds with levels print the level used, its memory

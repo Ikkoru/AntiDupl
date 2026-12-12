@@ -13,6 +13,7 @@ stored, after edge-preserving smoothing (OpenCV's bilateral filter, colour
 sigma 10 and 25, four rounds) free, and kept in the cells.
 
     py -3 palette_smooth.py <set> <work folder> --ssimulacra2 <ssimulacra2.exe>
+        [--cases a,b,...]   (default: every illustration case of the set)
 
 OpenCV through STUDY_PYLIB, as for settings_study.py.
 """

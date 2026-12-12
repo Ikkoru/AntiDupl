@@ -14,6 +14,11 @@ per axis, as the scale marks name the smaller's size.
 
     py -3 resdet_check.py <bin\\Release> <made set> <features.tsv>
         [--per-group 300] [--bar 0.6] [--workers 8] [--seed 1]
+        [--jpegqs <jpegqs64.exe> <scratch>] [--by-echo]
+
+--jpegqs passes each JPEG through jpegQS (-q 3 -n 3) before the core sees
+it; --by-echo splits the JPEG groups by whether the asked size falls on a
+block echo, where the core needs a higher confidence.
 """
 import argparse
 import csv
