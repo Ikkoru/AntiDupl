@@ -316,7 +316,7 @@ namespace AntiDupl.NET.WinForms
             s.ResultsListView_Quality_Column_Text = "Quality";
             s.ResultsListView_FirstQuality_Column_Text = "1: Quality";
             s.ResultsListView_SecondQuality_Column_Text = "2: Quality";
-            s.ImagePreviewPanel_Upscaled_ToolTip_Text = "Most likely blown up from a picture not much larger than the other:\nreduced to the other's size, its strongest lines come out softer.\nLine detail {0:F2} (under 0.865 counts)";
+            s.ImagePreviewPanel_Upscaled_ToolTip_Text = "Most likely blown up from a picture the other's size or slightly larger:\nreduced to the other's size, its strongest lines come out softer.\nSo it holds about the other's detail; its compression may still be better.\nLine detail {0:F2} (under 0.865 counts)";
             s.ImagePreviewPanel_Reduced_ToolTip_Text = "Reduced to this size, the other, larger picture's strongest lines\nare as sharp as this one's: a genuine larger copy, or an upscale\nsharpened afterwards or made by an AI upscaler.\nLine detail {0:F2} (0.865 and over counts)";
             s.ImagePreviewPanel_UpscaledResdet_ToolTip_Text = "It also shows a resize from the other's size, across and down:";
             s.ImagePreviewPanel_UpscaledResdetOnly_ToolTip_Text = "Most likely blown up from the other's size.\nIt shows a resize from it, across and down:";
