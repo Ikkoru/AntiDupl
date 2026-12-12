@@ -9,7 +9,11 @@
     },
     "openjpeg",
     "libwebp",
-    "libheif",
+    {
+      "name": "libheif",
+      "default-features": false,
+      "features": [ "libde265" ]
+    },
     "simd",
     {
       "name": "libavif",
