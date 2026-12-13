@@ -465,6 +465,7 @@ def combine(args, rows, values, family, baseline, g, with_processed):
         if ranked:
             (n_all, g_all), (n_no, g_no) = gap(pooled, everyone), gap(pooled, ~tiny)
             res = [n_all, n_no, g_all, g_no, f"{auc(pooled[copy], pooled[vers]):.5f}"]
+            notes.append(f"copies at or over the lowest version: {int((pooled[copy] >= pooled[vers].min()).sum())}")
             early = np.flatnonzero(vers & (pooled <= pooled[copy].max()))
             if 0 < len(early) <= 12:
                 notes.append("versions before the last copy: " + "; ".join(label(rows[i]) for i in early[np.argsort(pooled[early])]))
@@ -474,8 +475,9 @@ def combine(args, rows, values, family, baseline, g, with_processed):
         return " + ".join(f"{w / weights[0]:.2f} × log `{c}`" for c, w in zip(cols, weights))
 
     lines, all_notes = [], []
-    res, _ = held_out(lambda train: ((lambda m: logs[baseline][m]), None, ""))
+    res, notes = held_out(lambda train: ((lambda m: logs[baseline][m]), None, ""))
     lines.append(["baseline alone, bound from the other three"] + res)
+    all_notes += [f"baseline alone, {n}" for n in notes if not n.endswith(": ")]
     res, _ = held_out(lambda train: ((lambda m: logs[baseline][m]), np.log(args.threshold), ""))
     lines.append([f"baseline alone at {args.threshold:g}"] + res)
     for add in range(1, args.add + 1):
@@ -495,7 +497,7 @@ def combine(args, rows, values, family, baseline, g, with_processed):
         res, notes = held_out(make)
         lines.append(["logistic regression, baseline + " + " + ".join(f"`{c}`" for c in cols[1:])] + res)
         all_notes += [f"+ {' + '.join(cols[1:])}, {n}" for n in notes]
-    for depth in (2, 3):
+    for depth in (2, 3) if args.add else ():
         def make(train, depth=depth):
             cols = choose(train, 2)
             x = np.column_stack([values[c] for c in cols])
@@ -519,7 +521,8 @@ def main():
     ap.add_argument("folder")
     ap.add_argument("--baseline", help="explained_residual.py's output, for base_fwd")
     ap.add_argument("--threshold", type=float, default=12)
-    ap.add_argument("--add", type=int, default=2, help="statistics added to the baseline in the combination")
+    ap.add_argument("--add", type=int, default=2,
+                    help="statistics added to the baseline in the combination; 0 fits only those of --fixed, and no tree")
     ap.add_argument("--list", type=int, default=25, help="rows of the lists of pairs and of the best statistics")
     ap.add_argument("--near", type=float, default=2.0,
                     help="the near versions: those the baseline puts within this factor of its last plain copy")

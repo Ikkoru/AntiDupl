@@ -178,6 +178,32 @@ None is clearly better. Weighting luma over chroma gains a tenth on both sets, n
 * **How often it matters**: of the real runs' 400 pairs of two JPEGs, 43 differ in layout; in 6 of them the luminance qualities are within 2 (the tie that goes to the smaller file) and in 2 the subsampled file has the higher quality by more than 2. Of the 852 JPEG files, 610 are 4:2:0 and 242 4:4:4; 62 have a chrominance table more than 2 quality points away from the luminance one, which the rule doesn't read either.
 * **So**: count the layout as 6 points (4:2:2 as 3), and where the layouts differ never let the smaller file win a tie. A fixed penalty is blunt, because the cost depends on the picture; the pair itself could say more (which file has more chroma detail at full resolution, as `line_detail` does for luma), which is not tested here.
 
+## Alternatives to Butteraugli
+
+`metric_alternatives.py` measures other metrics on the study's 6,675 pairs, prepared as the core prepares them (768 px, exact area average, the larger picture the reference), each with peak statistics of its difference map beside its own score; `metric_alternatives_report.py` judges them. Its Butteraugli column equals `explained_residual.py`'s plain score on every pair, and `explained_score.py` gives the same counts from its tables. The workspace's `Research\results\alternatives\README.md` has the method and every table.
+
+| Metric, statistic | Versions before the last plain copy (without the 12–25 % copies) | Largest plain copy to lowest version |
+|---|---|---|
+| Butteraugli, the map's maximum | 0 (0) | 1.15 |
+| Butteraugli 3-norm | 1 (1) | 0.69 |
+| FLIP, largest 8×8 box mean of its map | 3 (1) | 0.58 |
+| Oklab difference after a Gaussian blur of σ 3, largest value | 4 (1) | 0.43 |
+| ColorVideoVDP, its JOD score | 44 (38) | 0.24 |
+| SSIMULACRA2 | 67 (34) | 0.48 |
+| FLIP, the map's maximum | 127 (1) | 0.57 |
+| ColorVideoVDP, largest 8×8 box mean of its map | 165 (0) | 0.47 |
+| DINOv2 ViT-S/14 patch tokens (best of 36: block 6, 1036 px, 3×3 mean, maximum) | 491 (399) | 0.09 |
+| FLIP, the map's mean | 1,699 (1,398) | 0.00 |
+
+On samples of the pairs (the ones every judgement turns on first, then a random draw; Butteraugli 0 on the same pairs): LPIPS-AlexNet 1,191 of 2,514 versions as a whole-image score and 319 as the worst 128 px tile; PieAPP 569 and DISTS 936 at their best; of the classic indices GMSD's worst tile is best with 40 of 1,043.
+
+* **Nothing sorts plain copies from versions as well as Butteraugli's maximum**, and none adds to it there: in a regression over the metrics with one illustration left out, each alternative added to Butteraugli lets the closest version fall among the copies.
+* **The peak beats the pooled score in every family**, as fault 3 supposed: a version differs in one place, a copy a little everywhere. Scoring by the worst tile brings LPIPS from 1,191 to 319, so the study's whole-image comparison did undersell the learned metrics, and the verdict stands all the same.
+* **Dense features of a vision model do not see a small edit**: the patch tokens of DINOv2 are the worst of the map-based measures. A changed expression moves a few tokens less than a JPEG moves all of them.
+* **Where an alternative helps is the processed copies** (brightened, saturated, sharpened, blurred), which Butteraugli puts among the versions: Butteraugli with ColorVideoVDP's box mean leaves 3 versions before the last plain or processed copy where Butteraugli alone leaves 80. Those 3 are the study's hardest version (a 61×64 px change) and a signature against the 12 % copies: the pairs that must not be missed. The explained residual does the same job and leaves 1 ([above](#explained-residual)), so no second metric is needed for it.
+* **Cost**, per pair on this PC: Butteraugli with SSIMULACRA2 2.5 s of a core through libjxl's programs, FLIP 0.7 s, ColorVideoVDP 0.45 s and DINOv2 0.15 s on the GPU.
+* **Not done**: the learned and classic tables are samples (4,978 and 2,361 pairs); DINOv2 only as ViT-S with three blocks; ColorVideoVDP with one display model; and all of it on the study's four illustrations.
+
 ## Tools
 
 In [`tools/`](tools/README.md): `explained_residual.py` (the method), `explained_pairs.py` (its pair lists: the study's, the real runs', a made set's), `explained_score.py` (the judging: study, runs and wide modes, for its own measures or any table's columns), `wide_set.py` (the chooser of the wide set), `local_colour_variants.py`, `chroma_layout.py`; and the tools of the experiments run apart, named in their sections.
