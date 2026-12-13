@@ -41,7 +41,8 @@ the source's coefficients back: that is the proof `restore` prints and
     sheets    crops for the eye, one PNG per method, 3x nearest neighbour:
               plan 08's example at each quality, and per reason (SHEET_REASONS) the
               windows that score highest, one per picture -> sheets\\,
-              sheets\\index.tsv
+              sheets\\index.tsv. A folder of an earlier run that this run
+              does not choose again stays, and is not in the index.
         py -3 jpeg_learned_restore.py sheets --out DIR --work DIR
             [--only REGEX] [--window 128] [--per-reason 3] [--jobs N]
 
