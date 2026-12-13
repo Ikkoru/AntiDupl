@@ -165,6 +165,16 @@ def reduce_to(arr, size, how):
         return area_resize(arr, (w, h))
     if how == "nearest":
         return np.asarray(im.resize((w, h), Image.NEAREST))
+    if how == "linear":
+        # Lanczos on light instead of on sRGB values, as programs that
+        # resize in linear light do: thin bright lines stay brighter,
+        # which no kernel on sRGB values and no colour matrix gives
+        v = arr.astype(np.float32) / 255
+        lin = np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+        out = np.stack([np.asarray(Image.fromarray(lin[..., c].astype(np.float32), "F").resize((w, h), Image.LANCZOS))
+                        for c in range(3)], axis=-1).clip(0, 1)
+        out = np.where(out <= 0.0031308, out * 12.92, 1.055 * out ** (1 / 2.4) - 0.055)
+        return np.clip(np.rint(out * 255), 0, 255).astype(np.uint8)
     # point-sampled bilinear: no low-pass before sampling, as many
     # programs and browsers reduce
     ys = (np.arange(h) + 0.5) * arr.shape[0] / h - 0.5
