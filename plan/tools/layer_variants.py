@@ -431,7 +431,9 @@ def build_case(source, case_dir, a):
 
     def gate(rendered, box):
         best = None
-        for index, reading in enumerate(readings):
+        # gate() runs only before `del readings` below, which frees the
+        # embedded picture's copies once the base is chosen.
+        for index, reading in enumerate(readings):  # noqa: F821
             d = diff(rendered, crop(reading, box))
             got = (float(d.mean()), float((d > GATE_OFF_LEVEL).mean()), index)
             if best is None or got < best:
