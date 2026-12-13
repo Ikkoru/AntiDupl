@@ -125,10 +125,13 @@ What the defaults do on pictures unlike the study's four (plain Butteraugli, the
 | photo (30) | 10.9 (9.2) | 6.3 | 8.1 (7.1) | 5.5 | 3 / 2 of 209 |
 | pixiv-old (25) | 78.1 (38.1) | 42.4 | 38.8 (13.7) | 21.5 | 26 / 5 of 163 |
 | small (20) | 65.6 (38.0) | 33.6 | 30.3 (12.5) | 12.4 | 6 / 1 of 134 |
+| pixel (30) | 88.9 (88.9) | 37.1 | 32.6 (23.9) | 18.4 | 69 / 25 of 197 |
+| manga (30) | 54.0 (50.0) | 18.9 | 26.1 (20.8) | 11.0 | 11 / 9 of 155 |
 
 * **The defaults fit large drawings and photographs and fail small pictures.** A picture under the working size is compared at its own pixels, where a resize is not averaged away: half of the old small illustrations have a plain copy scoring over 42. The copies that do it are the ones blown back up from 25 % or 50 % (up to 78 and 38), the nearest-neighbour reduction (38), and every lossless resize (16 for a 75 % or 90 % Lanczos copy at the worst).
 * **Per kind of copy**, the largest plain score over the 119 pictures: a JPEG of q85 or better and WebP q75 or better stay under 12; q45 and q30 reach 16 and 17, a q85 JPEG saved three times 19, a 1 px blur 34, a saturation change 31. Explained, every plain copy that is not a 12–25 % copy is under 13.8.
 * **Photographs need a lower threshold, not a higher one**: their largest plain copy without the tiny ones is 9.2, and their edits start at 5.4 (a small text on a busy picture). The study's 12 and 15 were set by drawings.
+* **Pixel art and manga, added as kinds of their own** (the last two rows; 30 originals each, [how they were chosen](#the-test-files-and-how-they-were-chosen)), are the hardest pictures for the plain score and gain the most. At threshold 12 the plain score misses 259 of their 2,172 plain copies and the explained one 44 (10 without the 12–25 % copies), with 20 edits let through either way. Pixel art's own copies, the nearest-neighbour enlargements, score up to 11.1 plain and 0.00 explained; an enlargement by Lanczos up to 14.8 and 5.6. What stays high explained is a picture reduced to a quarter and blown back up (32.6): at pixel-art sizes that is another picture. The made edits suit these kinds badly: a hue turned on a black-and-white page changes little (the lowest edit scores 2.1), so the manga row's edit counts say less than the others'. `wide-kinds-report.txt` has the tables.
 * `Research\results\explained\wide-report.txt` has the full tables: per kind of copy the median, 90th percentile and largest score, per kind of edit the lowest, for each measure.
 
 ## Real folders nobody has judged yet
