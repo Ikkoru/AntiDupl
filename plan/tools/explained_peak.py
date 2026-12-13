@@ -7,7 +7,10 @@ threshold from the copies there.
 
     py -3 explained_peak.py <mode> <table.tsv> [--score ckc-high]
         [--thresholds 12,15] [--excess 1,1.5,2,3,4] [--ratio 2,3,4,6]
-        [--pairs <pairs.tsv>] [--min-changed 0.0002]
+        [--pairs <pairs.tsv>] [--min-changed 0.0002] [--plain]
+
+--plain reads the peak from the plain comparison's map instead (what the
+core computes today), to see whether the reading needs the explanation.
 
 The peak is read from the comparison that explains the pair best (the
 lowest pmin among explained_residual.py's k, kc, ck and ckc comparisons
@@ -36,9 +39,9 @@ import explained_score as es  # noqa: E402
 PREFIXES = ("k1", "k2", "kc1", "kc2", "ck1", "ck2", "ckc1", "ckc2")
 
 
-def peak(r):
+def peak(r, prefixes=PREFIXES):
     best = None
-    for p in PREFIXES:
+    for p in prefixes:
         m, p99 = es.num(r, p + "_pmin"), es.num(r, p + "_p99")
         if m is not None and p99 is not None and (best is None or m < best[0]):
             best = (m, p99)
@@ -78,6 +81,7 @@ def main():
     ap.add_argument("--ratio", default="2,3,4,6")
     ap.add_argument("--pairs")
     ap.add_argument("--min-changed", type=float, default=0.0002)
+    ap.add_argument("--plain", action="store_true")
     a = ap.parse_args()
     changed = {}
     if a.pairs:
@@ -88,7 +92,8 @@ def main():
         for r in csv.DictReader(f, delimiter="\t"):
             if r.get("skip"):
                 continue
-            m, p, c = es.measures(r), peak(r), classify(a.mode, r, changed, a.min_changed)
+            m, p = es.measures(r), peak(r, ("base",) if a.plain else PREFIXES)
+            c = classify(a.mode, r, changed, a.min_changed)
             if m is None or p is None or c is None or m[a.score] is None:
                 continue
             data.append((c, m[a.score], p))
