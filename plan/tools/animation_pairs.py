@@ -16,6 +16,8 @@ by nearest neighbour when the sizes differ by a whole factor). Verdicts:
   other-timing  the same frames with other durations or loop count
   other-frames  the frame counts differ, or a frame differs by more than
                 FRAME_LEVELS anywhere: another animation
+  not-compared  the two sizes are not a whole multiple of each other, so
+                the frames can't be laid over each other pixel for pixel
   unreadable
 """
 import csv
@@ -64,7 +66,7 @@ def verdict(a, b):
                 x, y = y, x
             k = x.shape[0] // y.shape[0]
             if (y.shape[0] * k, y.shape[1] * k) != x.shape[:2]:
-                return "other-frames", "sizes"
+                return "not-compared", "sizes"
             x = x[k // 2::k, k // 2::k]
         d = int(np.abs(x.astype(np.int16) - y.astype(np.int16)).max())
         if d > worst:

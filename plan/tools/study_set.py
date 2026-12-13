@@ -48,6 +48,8 @@ ImageFile.MAXBLOCK = 1 << 22
 Image.MAX_IMAGE_PIXELS = None
 CJXL = os.environ.get("CJXL", "cjxl")
 FIELDS = ["file", "kind", "detail", "origin", "scale", "quality", "generations", "kept"]
+# The longest side up to which an original also gets enlarged copies.
+ENLARGE_MAX_SIDE = 512
 
 
 def rgb(im):
@@ -235,6 +237,17 @@ def derived(original):
         lambda im, p: png(resized(im, 0.5).resize(im.size, Image.LANCZOS), p))
     add("upscale-25-x4", "copy", "25 % Lanczos, then back to full size", (0.25, 100, 1, 1),
         lambda im, p: png(resized(im, 0.25).resize(im.size, Image.LANCZOS), p))
+    # Enlargements, for a small original only: pixel art is posted at a
+    # whole multiple of the size it was drawn at, by nearest neighbour, and
+    # sites enlarge small pictures smoothly. A large original gets none: its
+    # enlargements would be larger than anything the archive holds.
+    if max(o.size) <= ENLARGE_MAX_SIDE:
+        for k in (2, 3, 4):
+            add(f"enlarge-x{k}-nearest", "copy", f"enlarged {k} times, nearest neighbour, PNG", (1, 100, 1, 1),
+                lambda im, p, k=k: png(resized(im, k, Image.NEAREST), p))
+        add("enlarge-x2-nearest-jpeg-q90", "copy", "enlarged 2 times, nearest neighbour, JPEG q90 4:2:0", (1, 90, 1, 1),
+            lambda im, p: save_jpeg(resized(im, 2, Image.NEAREST), p + ".jpg", 90))
+        add("enlarge-x2-lanczos", "copy", "enlarged 2 times, Lanczos, PNG", (1, 100, 1, 1), lambda im, p: png(resized(im, 2), p))
     # Processed copies.
     add("sharpen", "copy", "unsharp mask 1 px 80 %", (1, 100, 1, 1), lambda im, p: png(rgb(im).filter(ImageFilter.UnsharpMask(1, 80, 0)), p))
     add("blur", "copy", "Gaussian blur 1 px", (1, 100, 1, 1), lambda im, p: png(rgb(im).filter(ImageFilter.GaussianBlur(1)), p))

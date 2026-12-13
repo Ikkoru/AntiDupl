@@ -8,7 +8,8 @@ thousands of pictures:
 
 1. a random pool per kind of original (the originals' manifest.tsv:
    drawn, photo, pixiv-old, small), at most MAX_PIXELS large and
-   MIN_SIDE on the shorter side;
+   --min-side (MIN_SIDE) on the shorter side: lower it for pixel art,
+   whose pictures are small at the size they were drawn;
 2. per picture, on a 256 px copy: mean and spread of luma, mean
    saturation, edge density (mean absolute Laplacian), the share of flat
    8x8 blocks, and the pixel count;
@@ -25,6 +26,7 @@ features and source, so a later choice can be compared with this one.
 
     py -3 wide_set.py <originals dir> <out config.json> <out selection.tsv>
         [--counts drawn=45,photo=30,pixiv-old=25,small=20] [--pool 500] [--seed 1]
+        [--min-side 200]
 """
 import argparse
 import csv
@@ -92,6 +94,7 @@ def main():
     ap.add_argument("--counts", default="drawn=45,photo=30,pixiv-old=25,small=20")
     ap.add_argument("--pool", type=int, default=500)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--min-side", type=int, default=MIN_SIDE)
     a = ap.parse_args()
     counts = {k: int(v) for k, v in (c.split("=") for c in a.counts.split(","))}
     with open(os.path.join(a.originals, "manifest.tsv"), encoding="utf-8", newline="") as f:
@@ -102,7 +105,7 @@ def main():
     picked = []
     for kind, count in counts.items():
         pool = [r for r in manifest if r["kind"] == kind
-                and int(r["width"]) * int(r["height"]) <= MAX_PIXELS and min(int(r["width"]), int(r["height"])) >= MIN_SIDE]
+                and int(r["width"]) * int(r["height"]) <= MAX_PIXELS and min(int(r["width"]), int(r["height"])) >= a.min_side]
         rng.shuffle(pool)
         rows, seen = [], {}
         for r in pool:
