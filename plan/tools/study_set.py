@@ -319,6 +319,13 @@ def main():
             copy(rel, f"step-{i:02d}.{rel.rsplit('.', 1)[1].lower()}", "step", f"step {i} of {len(steps)}")
         original = Image.open(os.path.join(folder, f"original.{ext}"))
         original.load()
+        # Every derived file comes from the picture as a viewer shows it,
+        # transparency over white: converting to RGB alone would drop the
+        # alpha channel and show the colours stored under transparent
+        # pixels, which no copy of the picture has.
+        if original.mode in ("RGBA", "LA", "PA") or (original.mode == "P" and "transparency" in original.info):
+            rgba = original.convert("RGBA")
+            original = Image.alpha_composite(Image.new("RGBA", rgba.size, (255, 255, 255, 255)), rgba).convert("RGB")
         for name, kind, detail, (scale, quality, generations, kept), make in derived(original):
             made = [f for f in os.listdir(folder) if f.rsplit(".", 1)[0] == name]
             if a.rebuild or not made:

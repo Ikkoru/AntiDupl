@@ -2,32 +2,179 @@
 
 A review of every piece of research behind the fork's algorithms and features ([02](02-comparison-modes.md), [07](07-settings-study.md), [08](08-lower-quality.md), the real runs of T14), asking of each: was the test set too narrow, was a method never considered, was a setting or variation left untried, or was the measurement itself at fault. Then the experiments those questions led to, with their results. The user's order of costs decides what counts as better ([`../CLAUDE.md`](../CLAUDE.md)): a variant taken for a copy is the worst outcome, a pair shown that is not a copy costs a look, machine time comes last.
 
-The raw tables are in the workspace's `Research\results\` (`explained\`, `alternatives\`, `crop-matchers\`), the new test sets in `Research\set-wide\`, `Research\set-layers\` and `Research\set-crops\`; the tools are listed at the end and in [tools/README.md](tools/README.md).
+The raw tables are in the workspace's `Research\results\` (`explained\`, `local-colour\`, `chroma-layout\`, `alternatives\`, `crop-matchers\`, `learned-restore\`, `learned-detectors\`), the new test sets in `Research\set-wide\`, `Research\set-layers\` and `Research\set-crops\`; the tools are listed at the end and in [tools/README.md](tools/README.md).
+
+## What to change, in order of what it buys
+
+| # | Change | Evidence | Section |
+|---|---|---|---|
+| 1 | Score a pair by the **explained residual**: before Butteraugli, put the better file through what made the other one (resize filter, a fitted blur or sharpening kernel, a bounded colour change), and take the higher of Butteraugli's two reference directions | wide set at threshold 12: 44 plain copies missed instead of 146 to 178, with as many edits let through (15 against 13 to 20); edits that can't be told from their own picture's copies: 9 of 811 instead of 23 to 59. Real runs: 243 copies found before the eighth kept pair instead of 230 to 235 | [Explained residual](#explained-residual) |
+| 2 | Until then, **the reference direction** for two images of one working size: the higher of the two scores, not the one the checksum picks | real runs at threshold 15: 7 kept pairs let through instead of 9 to 12; the study's closest version at 15.0 instead of 13.5 | [Reference direction](#reference-direction) |
+| 3 | **Widen the candidate gate** of both perceptual searches from 10 % to 20 % local colour | wide set: the gate rejects 73 copies the score would accept, 9 at 20 %; no pair of 7,021 pairs of different pictures is under 20 % | [Local colour](#local-colour-the-gate-and-its-variations) |
+| 4 | **The better-copy rule counts the chroma layout**: a 4:2:0 file as 6 quality points lower, a 4:2:2 file as 3, and a tie no longer goes to the smaller file when the layouts differ | at one quality the 4:2:0 file is the closer one for 0 to 15 of 123 pictures, and the rule picks it every time; wrong choices among pairs within 5 quality points fall from 41 % to 24 % | [Chroma layout](#chroma-layout-in-the-better-copy-rule) |
+| 5 | **Thresholds are not one number for every picture**: pictures under the working size need the explained residual or a higher threshold | plain Butteraugli, median of the pictures' largest plain copy: 9.6 for large drawings, 6.3 for photographs, 42 for old small web art, 34 for small pictures | [A wider set](#a-wider-set) |
+
+Not worth changing: the local colour measure itself (16 variations, none clearly better), and Butteraugli's maximum as the statistic of its map (a box mean and a high percentile both put versions among the copies).
 
 ## Faults in the measurements themselves
 
-Found while building the first experiment; each changes how far earlier numbers can be trusted.
+Found while building the experiments; each changes how far earlier numbers can be trusted.
 
-1. **Butteraugli's score depends on which image is its reference, by up to a factor of two, and the core picks the reference by checksum when both images have one working size.** Butteraugli masks a difference by the detail of its reference image. A text added on a flat area scores 46.5 with the picture without the text as the reference and 22.9 the other way round (the study's `sign` edit); a 25 % q45 JPEG against its original scores 7.0 one way and 9.5 the other. `TButteraugliStore::Compute` takes the image with more working pixels as the reference; two images of one working size (every pair of pictures over the working size with one aspect ratio, so most pairs) are ordered by CRC-32C, which has nothing to do with their content. So the same kind of pair gets the higher or the lower score by chance, and every threshold calibrated so far ([02, mode 4](02-comparison-modes.md#mode-4--perceptual-butteraugli-slow-most-accurate-t12-on-the-personal-branch)) rests on one draw per pair. *Reference direction*, below, measures what each rule would give.
-2. **Pillow's `Image.BOX` is not an area average at ratios that are not whole numbers**: it gives each input pixel whole to the output pixel its centre falls in, which aliases. The study's Python side reduces every picture to its working copy with it (`study_metrics.longest`), so [07](07-settings-study.md)'s figures for the metrics computed in Python on 256, 512 and 1024 px copies (Butteraugli and SSIMULACRA2 through libjxl's tools, the windowed SSIMs, GMSD, HaarPSI, VIF, LPIPS, DISTS) carry that aliasing wherever a copy's size is not a whole multiple of the working size: the 25 % q45 JPEG of one illustration against its original reads 14.5 at 768 px that way and 7.0 with a true area average, which is what the core computes (`AreaResize`). AntiDupl's own algorithms in the study go through `adsim.py`'s copy of the core's resampling and are not affected, nor are the thresholds, which `core_calibration.py` took from the core itself. `explained_residual.py` has an exact area average (`area_resize`); with it the tool's plain scores equal the core's to two decimals.
-3. **The learned metrics were compared at a disadvantage**: whole-image means on 256 px copies, against Butteraugli's maximum over a 512 or 1024 px map. *Alternatives to Butteraugli*, below, repeats them at the working size with worst-tile statistics.
-4. **The TOPIQ-NR margin (0.02) and the Butteraugli defaults were chosen on the set they are reported on** (four illustrations, one artist); [07](07-settings-study.md) says so for the margin. *A wider set*, below, tests the defaults on pictures of other kinds.
+1. **Butteraugli's score depends on which image is its reference, by up to a factor of two, and the core picks the reference by checksum when both images have one working size.** Butteraugli masks a difference by the detail of its reference image. A text added on a flat area scores 46.5 with the picture without the text as the reference and 22.9 the other way round (the study's `sign` edit); a 25 % q45 JPEG against its original scores 7.0 one way and 9.5 the other. `TButteraugliStore::Compute` takes the image with more working pixels as the reference; two images of one working size (every pair of pictures over the working size with one aspect ratio, so most pairs) are ordered by CRC-32C, which has nothing to do with their content. So the same kind of pair gets the higher or the lower score by chance, and every threshold calibrated so far ([02, mode 4](02-comparison-modes.md#mode-4--perceptual-butteraugli-slow-most-accurate-t12-on-the-personal-branch)) rests on one draw per pair. [Reference direction](#reference-direction) measures what each rule would give.
+2. **Pillow's `Image.BOX` is not an area average at ratios that are not whole numbers**: it gives each input pixel whole to the output pixel its centre falls in, which aliases. The study's Python side reduces every picture with it: the working copies of the metrics computed in Python (`study_metrics.longest`: Butteraugli and SSIMULACRA2 through libjxl's tools, the windowed SSIMs, GMSD, HaarPSI, VIF, LPIPS, DISTS) and the thumbnails of AntiDupl's own algorithms in the "area" rows (`study_metrics.py`'s planes, `adsim.reduced_area`). So [07](07-settings-study.md)'s figures carry that aliasing wherever a copy's size is not a whole multiple of the reduced size, the 12–25 % copies most of all. Two measured cases: the 25 % q45 JPEG of one illustration against its original reads 14.5 by Butteraugli at 768 px that way and 7.0 with a true area average, which is what the core computes (`AreaResize`); and local colour's largest plain copy, 4.1 % in the study, is 2.0 % in the program itself (1.5 % without the 12–25 % copies either way), with 41 versions before it where the study counts 169. The Butteraugli thresholds are not affected: `core_calibration.py` took them from the core. `explained_residual.py` and `local_colour_variants.py` have an exact area average (`area_resize`, `area_weights`); with it the first's plain scores equal the core's to two decimals, and the second's local colour equals the program's within 0.02 % over 3,930 pairs of two cases.
+3. **The learned metrics were compared at a disadvantage**: whole-image means on 256 px copies, against Butteraugli's maximum over a 512 or 1024 px map. [Alternatives to Butteraugli](#alternatives-to-butteraugli) repeats them at the working size with worst-tile statistics.
+4. **The TOPIQ-NR margin (0.02) and the Butteraugli defaults were chosen on the set they are reported on** (four illustrations, one artist); [07](07-settings-study.md) says so for the margin. [A wider set](#a-wider-set) tests the defaults on pictures of other kinds.
 5. **The real runs see only what the searches of the time showed.** A pair no algorithm put under its threshold was never decided, so the runs can say which shown pairs were copies, not which copies were never shown. T55's cases (copies the user found with SSIM and local colour that the perceptual searches missed) are the one window onto those.
+6. **The set builder dropped the transparency of an original instead of flattening it** (`study_set.py` converted to RGB, which shows the colours stored under transparent pixels). None of the study's four originals has transparent pixels; 8 of the wide set's 119 do, and their copies came out as different pictures (every copy scoring over 600). The builder flattens over white, as a viewer shows the picture, and those eight were rebuilt.
+7. **A made edit can change nothing.** A hue turned by 90° does nothing to a grey picture: 22 of the wide set's 833 edits change under 0.02 % of their picture's pixels, and counted as versions they would read as 22 versions no measure can find. `explained_pairs.py made` records for each edit the share of pixels it changes, and `explained_score.py wide` leaves those out.
 
 ## Gaps, by kind
 
 | Area | Gap | Why it matters | Followed up in |
 |---|---|---|---|
-| Test set | Four illustrations by one artist; no photographs, line art, greyscale, pixel art, near-black or flat pictures, small old web art | the defaults (12 and 15 at 768 px) sit between a largest copy and a closest version measured on four pictures | *A wider set* |
-| Test set | Real variants for three illustrations only (24 files); the made edits are a white box, a bar, a mosaic, a smudge, a clone, a recolour | the dangerous variants are the small ones an artist publishes: an expression, a text, a censor, a signature | *Variants from the artists' own layers* |
-| Test set | Copies made by Pillow alone: one resampler (Lanczos) for the web copies, libjpeg's tables, no sharpening after a reduction, no colour-profile loss, no site pipelines | real copies combine differences; the Deviant rebuilds and T49's copies scoring 17–25 were the first sign | *Explained residual*, *A wider set* |
-| Method | One score for everything that differs: the resize filter, the codec's rounding, a brightness shift and an edit all add into Butteraugli's maximum | a strongly compressed copy outscores a subtly edited version, so no threshold separates them | *Explained residual* |
-| Method | Butteraugli's reference picked without regard to content | fault 1 above | *Reference direction* |
-| Method | Only the map's maximum and 3-norm were used | an edit is local and a codec's noise is everywhere: the map's shape says which, the maximum does not | *Explained residual* (map statistics) |
-| Method | Dense features of a vision model (patch tokens) never tried; only whole-image embeddings, which ignore edits by design | a changed expression is a few pixels and a large change of meaning | *Alternatives to Butteraugli* |
-| Method | FLIP and ColorVideoVDP never tried; LPIPS, DISTS and PieAPP only as whole-image means | fault 3 above | *Alternatives to Butteraugli* |
-| Method | The aligned search's keypoints and index were compared with OpenCV's ORB and AKAZE only; no learned matcher, no retrieval stage | 42 to 89 of 180 test crops found, by level; nearly every pair of one artist's drawings passes the index | *Crop matchers* |
-| Method | No learned detector for what the hand-made ones cannot see: a WebP or AVIF history, an AI upscale | [07](07-settings-study.md) and [08](08-lower-quality.md) end both at "no method"; the made upscale set and the originals would train one | *Not yet done* |
-| Method | Learned JPEG decoders dismissed as inventing detail, though projected into the file's quantisation intervals they would be as constrained as jpegQS ([08](08-lower-quality.md)'s own note) | jpegQS brings back no faint detail; whether anything constrained can is open | *Not yet done* |
-| Variation | Local colour: one colour space (B, G, R), one block size, the maximum; no masking by local activity | it is the candidate gate of both perceptual searches (10 %), and T55's missed copies sat above it | *Not yet done* |
-| Variation | The chroma layout (4:2:0 against 4:4:4) is no part of `better_copy`'s rule | at one quality a 4:4:4 file keeps coloured line edges a 4:2:0 file blurs | *Not yet done* |
+| Test set | Four illustrations by one artist; no photographs, line art, greyscale, pixel art, near-black or flat pictures, small old web art | the defaults (12 and 15 at 768 px) sit between a largest copy and a closest version measured on four pictures | [A wider set](#a-wider-set) |
+| Test set | Real variants for three illustrations only (24 files); the made edits are a white box, a bar, a mosaic, a smudge, a clone, a recolour | the dangerous variants are the small ones an artist publishes: an expression, a text, a censor, a signature | [Variants from the artists' own layers](#variants-from-the-artists-own-layers) |
+| Test set | Copies made by Pillow alone: one resampler (Lanczos) for the web copies, libjpeg's tables, no sharpening after a reduction, no colour-profile loss, no site pipelines | real copies combine differences; the Deviant rebuilds and T49's copies scoring 17–25 were the first sign | [Explained residual](#explained-residual), [A wider set](#a-wider-set) |
+| Test set | No JPEG pair differs in chroma layout at a like quality: 4:4:4 only at q95 and q100, 4:2:0 only below | the better-copy rule was never asked which of the two is better | [Chroma layout](#chroma-layout-in-the-better-copy-rule) |
+| Method | One score for everything that differs: the resize filter, the codec's rounding, a brightness shift and an edit all add into Butteraugli's maximum | a strongly compressed copy outscores a subtly edited version, so no threshold separates them | [Explained residual](#explained-residual) |
+| Method | Butteraugli's reference picked without regard to content | fault 1 above | [Reference direction](#reference-direction) |
+| Method | Only the map's maximum and 3-norm were used | an edit is local and a codec's noise is everywhere: the map's shape says which, the maximum does not | [Explained residual](#explained-residual) (map statistics) |
+| Method | Dense features of a vision model (patch tokens) never tried; only whole-image embeddings, which ignore edits by design | a changed expression is a few pixels and a large change of meaning | [Alternatives to Butteraugli](#alternatives-to-butteraugli) |
+| Method | FLIP and ColorVideoVDP never tried; LPIPS, DISTS and PieAPP only as whole-image means | fault 3 above | [Alternatives to Butteraugli](#alternatives-to-butteraugli) |
+| Method | The aligned search's keypoints and index were compared with OpenCV's ORB and AKAZE only; no learned matcher, no retrieval stage | 42 to 89 of 180 test crops found, by level; nearly every pair of one artist's drawings passes the index | [Crop matchers](#crop-matchers) |
+| Method | No learned detector for what the hand-made ones cannot see: a WebP or AVIF history, an AI upscale | [07](07-settings-study.md) and [08](08-lower-quality.md) end both at "no method" | [Learned detectors](#learned-detectors-for-a-lossy-history-and-for-upscales) |
+| Method | Learned JPEG decoders dismissed as inventing detail, though projected into the file's quantisation intervals they would be as constrained as jpegQS ([08](08-lower-quality.md)'s own note) | jpegQS brings back no faint detail; whether anything constrained can is open | [Learned restorers](#learned-jpeg-restorers-held-to-the-files-quantisation) |
+| Variation | Local colour: one colour space (B, G, R), one block size, the maximum; no masking by local activity; the gate's 10 % taken from four illustrations | it is the candidate gate of both perceptual searches, and T55's missed copies sat above it | [Local colour](#local-colour-the-gate-and-its-variations) |
+| Variation | The chroma layout (4:2:0 against 4:4:4) is no part of `better_copy`'s rule | at one quality a 4:4:4 file keeps coloured line edges a 4:2:0 file blurs | [Chroma layout](#chroma-layout-in-the-better-copy-rule) |
+
+## The test files, and how they were chosen
+
+Recorded so that the choosing can be repeated and improved. Each set's own folder says the same in more detail.
+
+* **The wide set** (`Research\set-wide\`, built by `study_set.py` from the config `wide_set.py` writes; `Research\set-wide-selection.tsv` lists each pick with its features and source). 119 originals from the workspace's `Research\originals\` (pictures at their true resolution, each kind a column of its manifest): 44 *drawn* (exports of the user's layered files), 30 *photo* (photographs), 25 *pixiv-old* (old, small Pixiv posts) and 20 *small* (finished small art and pixel art). The four kinds are the ones the archive holds at a known true resolution; the counts follow how different the pictures within a kind are. Nobody looked through the pool: within each kind, `wide_set.py` measures six properties on a 256 px copy (mean and spread of luma, mean saturation, edge density, the share of flat 8×8 blocks, the pixel count) and picks by farthest-point sampling on them, starting from the kind's medoid, so the extremes (near-black, grey line art, flat colour, dense texture, tiny) get in and near-repeats of one property do not; drawn pictures at most two per artist, since the layered sources come from few artists. Each original gets the study's 40 kinds of copy and 7 kinds of edit and no real variants. **What this choice lacks:** real variants; manga pages and screentone as a kind of their own; pixel art at its native size beyond what *small* happens to hold; photographs from a camera other than a phone; and the features do not see what a picture *shows* (two different pictures of one flat style can both be picked). A better chooser would add a kind per missing class and a semantic feature (an embedding) to the six.
+* **The real runs' pairs** (`Research\results\explained\runs-pairs.tsv`, by `explained_pairs.py runs`): every pair of the four saved runs that the user acted on (deleted, linked, moved) or kept, that a Butteraugli column put up to 50 and that is not pixel-identical; pairs in folders of copies the user keeps on purpose are left out, as their "mistakes" are not versions. 662 pairs; 554 have one aspect ratio and were measured (296 acted on, 258 kept).
+* **The study's pairs** (`study-pairs.tsv`, by `explained_pairs.py study`): the copies and the version classes within each of the four cases, 6,921 pairs, 6,675 of one aspect ratio.
+* **Chroma layout**: every original of both sets (123), each cut to its central 1536 px square when larger, since the layout's cost is at pixel scale and a reduced picture would hide it.
+* The sets of the experiments run apart (layer variants, crops, learned restorers and detectors) are described in their sections.
+
+## Reference direction
+
+For the pairs measured by `explained_residual.py`, plain Butteraugli both ways at the core's working size (768 px, 400 nits): *larger* is the larger image as the reference (the core's rule where the working sizes differ; for two images of one size it is the first of the pair list, which stands for the checksum's draw), *smaller* the other way, *higher* and *lower* the higher and lower of the two, *pointwise* the largest value of the map that takes the lower of the two maps at each pixel.
+
+| | larger | smaller | higher | lower | pointwise |
+|---|---|---|---|---|---|
+| Study: largest plain copy / lowest version | 11.71 / 13.48 | 9.70 / 15.00 | 11.71 / 15.00 | 9.70 / 13.48 | 9.70 / 13.48 |
+| Study: versions up to the largest copy with the sharpened, blurred, brightened and saturated ones counted | 80 | 107 | 53 | 126 | 126 |
+| Real runs: copies found before the eighth kept pair, and that pair's score | 230 (12.6) | 232 (12.7) | 235 (17.1) | 235 (12.6) | 231 (12.3) |
+| Real runs, threshold 15: kept / acted on | 9 / 233 | 10 / 234 | 7 / 231 | 12 / 236 | 12 / 236 |
+| Wide set, threshold 12: plain copies over it / edits up to it | 146 / 15 | 159 / 20 | 178 / 13 | 127 / 22 | 108 / 22 |
+| Wide set: edits at or under their own picture's largest plain copy (of 811) | 23 | 59 | 36 | 32 | 32 |
+
+The first seven kept pairs of the real runs score under 8 by every rule (five pairs of one picture in two sizes, two pairs of GIFs), so the eighth is the first a threshold can keep out.
+
+* **The lower direction and the pointwise minimum pull versions down with the copies.** A version's two maps peak in different places, so their pointwise minimum can be half of either (a kept pair at 57 and 57 reads 27); a copy's two maps peak in one place. On the real runs the pointwise rule lets 12 kept pairs under 15 where the higher direction lets 7.
+* **The higher direction keeps versions furthest out** (the study's closest version at 15.0, the eighth kept pair at 17.1) and costs copies: on the wide set 178 plain copies over 12 where the lower direction leaves 127.
+* **No direction is best on every row**, because the direction is not the cause: what differs between a copy's two scores is how much of the resize and the codec the reference's detail masks. Explaining those differences away first ([next section](#explained-residual)) makes the higher direction affordable: the copies fall under the threshold whichever way they are scored, and the versions keep the margin the higher direction gives them.
+* For the core as it is, taking **the higher of the two for images of one working size** is the safe change: the same pair then always gets the same score, versions get the benefit of the doubt, and the cost is the copies between the two scores (3 of 229 acted-on pairs at threshold 12 on the real runs). It doubles the Butteraugli time of those pairs.
+
+## Explained residual
+
+The method the audit adds. A copy differs from its source by what made it: a resize with some filter, a blur or sharpening, a colour or brightness change, a codec's rounding. A version differs by content. Butteraugli adds all of it into one maximum. So before scoring, `explained_residual.py` puts one image through the other's making and scores what is left:
+
+1. **Start filter**: the larger image reduced to the smaller's size by Lanczos, an area average, nearest neighbour or point-sampled bilinear, whichever leaves least.
+2. **Colour** (optional): a 3×4 matrix fitted on 16× reduced copies, used only within bounds (diagonal 0.80–1.25, off-diagonal up to 0.15, offset up to 20 levels), so it takes up a brightness or saturation change and nothing an edit could hide in.
+3. **Kernel**: a 7×7 kernel per Y, Cb and Cr plane, fitted by least squares on 60,000 sampled pixels and fitted again without the worst 5 % of them, so an edit does not pull it; its weights sum to 1, so it carries no change of level. It takes up a blur, a sharpening, chroma subsampling's blur and a shift of up to 3 px.
+4. **Codec** (optional): when the target is a JPEG compared at its own size, the source is saved with the target's tables and chroma layout and decoded again.
+
+Each is tried in both directions (either file may be the source), and the pair's score is the lowest: a copy is explained in the direction it was made, a version in neither. Everything is fitted at the working size. `explained_score.py` judges the output; *plain* below is the higher direction without any step, *explained* the steps 1 and 3 with 2 and 4 where they lower the score, the higher of the two reference directions each time, never above plain.
+
+| | plain, larger as reference | plain, higher | explained, pointwise | **explained, higher** |
+|---|---|---|---|---|
+| Study: largest plain copy / lowest version / ratio | 11.71 / 13.48 / 1.15 | 11.71 / 15.00 / 1.28 | 8.49 / 13.48 / 1.59 | **8.71 / 15.00 / 1.72** |
+| Study: versions up to the largest copy with the processed ones counted | 80 | 53 | 3 | **1** |
+| Real runs: copies found before the eighth kept pair (its score) | 230 (12.6) | 235 (17.1) | 238 (11.2) | **243 (15.7)** |
+| Real runs, threshold 12: kept / acted on | 7 / 229 | 7 / 226 | 8 / 244 | **7 / 238** |
+| Real runs, threshold 15: kept / acted on | 9 / 233 | 7 / 231 | 12 / 247 | **7 / 242** |
+| Wide set, threshold 12: plain copies over it (without the 12–25 % ones) / edits up to it | 146 (93) / 15 | 178 (119) / 13 | 31 (0) / 24 | **44 (7) / 15** |
+| Wide set, threshold 15: the same | 92 (51) / 24 | 104 (60) / 22 | 24 (0) / 32 | **33 (0) / 23** |
+| Wide set: edits at or under their own picture's largest plain copy (of 811) | 23 | 36 | 10 | **9** |
+
+The wide set has 4,155 plain copy pairs (3,332 without the 12–25 % ones) and 811 edits that change something; the real runs 296 acted-on and 258 kept pairs; the study 2,520 plain copy pairs and 3,395 version pairs.
+
+* **It finds more copies at no more versions.** On the real runs, where nothing about the copies is known to the tool, 242 acted-on pairs are under 15 with the same 7 kept pairs that plain scoring lets through for 231; on the wide set three quarters of the plain copies over 12 come under it, and every one that is not a 12–25 % copy is under 15.
+* **The higher direction matters here too.** With the pointwise minimum the explained score finds a few more copies and lets more versions through (real runs at 15: 12 kept instead of 7; wide set at 12: 24 edits instead of 15). Two photographs taken two seconds apart are the case to remember: 87 and 75 plain, 16.5 by the explained pointwise score, because the kernel takes up the camera's shift of a pixel or two.
+* **What each step is worth.** The start filter and the kernel do nearly all of it. The colour step takes the study's brightened and saturated copies out of the versions' range (54 versions up to the largest processed copy without it, 1 with it) and finds 5 more of the real runs' copies before the eighth kept pair. The codec step changes nothing measurable at the working size, where a JPEG's rounding is averaged away, and can be left out.
+* **What stays unexplained**, on the wide set at threshold 12: 37 of the 44 are the copy reduced to 25 % and blown back up, whose blur is wider than the kernel on a picture under the working size; the other seven are four q30 JPEGs, a q50 WebP and the PNG of it, and a q85 JPEG saved three times. Of the processed copies, a brightness change of 5 % stays over 12 for 12 pictures (clipping at white is no matrix), a 3 px shift for 75 (on a picture under the working size it stays 3 px, the kernel's reach).
+* **The map's maximum is the right statistic.** The largest 8 px box mean and the 99.9th percentile of the map both put versions among the copies on the study (1 and 41 versions before the last plain copy; the maximum none): an edit can be smaller than a box, and a percentile ignores it.
+* **Edits no score finds**: 13 to 15 of the 811 are under 12 by every measure (the lowest 4.9): a hue turned in a region of a nearly grey picture, and a small text on a busy photograph, where the working size leaves it a few pixels. Those are the limit of comparing at 768 px, not of the explanation.
+* **Caveat: the wide set's resized copies were made with Pillow's filters, which are the tool's start filters**, so its lossless resizes are reproduced exactly (0.00) and its resized JPEGs nearly. The real runs carry no such help, which is why their smaller gain is the one to trust; `--starts box` measures the set without the matching filter (below).
+* **Cost.** The tool runs Butteraugli 18 times per pair (nine comparisons, two directions each) and is a research tool calling libjxl's program. In the core only pairs between the threshold and a cap need explaining (a pair under the threshold is accepted as it is, since the explanation only lowers a score), and the codec step is not needed.
+
+## A wider set
+
+What the defaults do on pictures unlike the study's four (plain Butteraugli, the higher direction, and the explained residual):
+
+| Kind (pictures) | Plain: largest plain copy (without the 12–25 % ones) | Plain: median of the pictures' largest | Explained: largest (without) | Explained: median | Edits at or under their own picture's largest plain copy, plain / explained |
+|---|---|---|---|---|---|
+| drawn (44) | 41.9 (33.7) | 9.6 | 19.7 (11.5) | 7.3 | 1 / 1 of 305 |
+| photo (30) | 10.9 (9.2) | 6.3 | 8.1 (7.1) | 5.5 | 3 / 2 of 209 |
+| pixiv-old (25) | 78.1 (38.1) | 42.4 | 38.8 (13.7) | 21.5 | 26 / 5 of 163 |
+| small (20) | 65.6 (38.0) | 33.6 | 30.3 (12.5) | 12.4 | 6 / 1 of 134 |
+
+* **The defaults fit large drawings and photographs and fail small pictures.** A picture under the working size is compared at its own pixels, where a resize is not averaged away: half of the old small illustrations have a plain copy scoring over 42. The copies that do it are the ones blown back up from 25 % or 50 % (up to 78 and 38), the nearest-neighbour reduction (38), and every lossless resize (16 for a 75 % or 90 % Lanczos copy at the worst).
+* **Per kind of copy**, the largest plain score over the 119 pictures: a JPEG of q85 or better and WebP q75 or better stay under 12; q45 and q30 reach 16 and 17, a q85 JPEG saved three times 19, a 1 px blur 34, a saturation change 31. Explained, every plain copy that is not a 12–25 % copy is under 13.8.
+* **Photographs need a lower threshold, not a higher one**: their largest plain copy without the tiny ones is 9.2, and their edits start at 5.4 (a small text on a busy picture). The study's 12 and 15 were set by drawings.
+* `Research\results\explained\wide-report.txt` has the full tables: per kind of copy the median, 90th percentile and largest score, per kind of edit the lowest, for each measure.
+
+## Local colour: the gate and its variations
+
+`local_colour_variants.py` computes the core's measure (checked against the program, fault 2) and 15 variations of it on the study's and the wide set's pairs.
+
+**The gate.** Both perceptual searches score only pairs within 10 % local colour (`BUTTERAUGLI_CANDIDATE_THRESHOLD`), a figure from the study, where every pair Butteraugli accepted was within 5.2 %. On the wide set 73 of the 4,471 copies scoring up to 15 are over 10 % and never reach Butteraugli, all of them reductions to 12 or 25 %; of the 4,647 the explained score puts up to 15 it is 78, with three nearest-neighbour copies and a shifted one among them. At 15 % it would be 20, at 20 % 9, at 30 % 2. The price is candidates: of the 7,021 pairs of *different* originals of the wide set none is within 20 % and two are within 25 %. Those pictures were chosen to differ, so a folder of one artist's work has more near pairs, and those are the pairs worth scoring. **Raise the gate to 20 %**, and count the candidates on a real folder before and after.
+
+**The default threshold of the mode itself (4 %).** On the wide set 329 of 4,155 plain copies are over it (94 without the 12–25 % ones) and 51 edits under it; 111 of 811 edits are at or under their own picture's largest plain copy, against 9 for the explained Butteraugli score. Local colour is a fast first pass; no threshold makes it a safe one.
+
+**Variations.** Edits at or under their own picture's largest plain copy on the wide set (of 811), and versions before the last plain copy on the study (with / without the 12–25 % copies):
+
+| Variation | Wide | Study |
+|---|---|---|
+| the core's: 64 px, 4×4 blocks, B G R, the worst block | 111 | 41 / 1 |
+| Y Cb Cr with the chroma differences halved | 100 | 1 / 1 |
+| masked by the block's activity (divisor 1 + σ/30) | 105 | 41 / 41 |
+| 32 px thumbnail, the same regions | 107 | 76 / 76 |
+| 2×2 blocks | 112 | 1 / 1 |
+| after a bounded colour fit | 112 | 42 / 1 |
+| Oklab | 117 | 40 / 1 |
+| the second-worst block | 128 | 41 / 1 |
+| 128 px thumbnail, 32×32 grid | 131 | 40 / 1 |
+| linear light | 133 | 121 / 121 |
+| 8×8 blocks; 128 px with the same regions | 136; 136 | 41 / 40; 81 / 1 |
+| the mean of the four worst blocks | 139 | 74 / 39 |
+| masked, divisor 1 + σ/10 | 127 | 121 / 121 |
+| block means only (a 16×16 thumbnail) | 160 | 238 / 238 |
+| the 4-norm over the blocks | 180 | 118 / 41 |
+
+None is clearly better. Weighting luma over chroma gains a tenth on both sets, not enough to change a measure whose thresholds the user knows. The limit is the 64 px thumbnail: a minor variant is 0.6 % there, under most copies. The mode's place is a first pass and the gate, and the gate wants to be wide.
+
+## Chroma layout in the better-copy rule
+
+`better_copy` reads a JPEG's quality from its luminance table and ignores the layout, so a 4:2:0 file passes for the equal of a 4:4:4 one at the same quality, and being the smaller file it wins the tie. `chroma_layout.py` encodes each of the 123 originals at ten qualities (50 to 98) and three layouts and measures each against its original (Butteraugli's 3-norm and maximum, SSIMULACRA2).
+
+* **At one quality the 4:2:0 file is the closer of the two for 0 to 15 of the 123 pictures** (none at q80 and q85, 15 at q60, where both are poor): the tie-break picks the worse file nearly every time the layouts differ.
+* **What the layout costs in quality**, as the 4:4:4 quality that scores the same (Butteraugli's 3-norm; median, and the tenth of pictures it costs most):
+
+  | 4:2:0 at | drawn | photo | pixiv-old | small |
+  |---|---|---|---|---|
+  | q75 | 71 (≤ 50) | 74 (72) | 68 (≤ 50) | 62 (≤ 50) |
+  | q85 | 81 (69) | 84 (83) | 79 (51) | 73 (54) |
+  | q90 | 87 (73) | 89 (88) | 83 (52) | 76 (59) |
+  | q95 | 93 (75) | 95 (94) | 89 (53) | 78 (60) |
+
+  A photograph loses a point; a drawing 2 to 4 at the median and 15 to 20 for one in ten; a small picture with hard colour edges loses so much that no quality of 4:2:0 equals a 4:4:4 file above about q80. 4:2:2 costs about half as much. SSIMULACRA2 puts the median within 2 points of these for drawings and photographs and sees less of the small pictures' loss (q90 as 85, where Butteraugli says 76).
+* **The rule on the 31,490 pairs of files of one picture that differ in layout** and where both metrics agree which is closer: 9.1 % wrong; among the 6,091 with qualities within 5, 41 %. Taking 3 points off a 4:2:2 file's quality and 6 off a 4:2:0 file's: 6.3 % and 24 %. A larger penalty helps the near pairs a little more (22 % at 6 and 12) and costs photographs, whose 4:2:0 files lose almost nothing (their wrong choices go from 3.9 % to 8.6 % at 3 and 6, to 13.6 % at 6 and 12).
+* **How often it matters**: of the real runs' 400 pairs of two JPEGs, 43 differ in layout; in 6 of them the luminance qualities are within 2 (the tie that goes to the smaller file) and in 2 the subsampled file has the higher quality by more than 2. Of the 852 JPEG files, 610 are 4:2:0 and 242 4:4:4; 62 have a chrominance table more than 2 quality points away from the luminance one, which the rule doesn't read either.
+* **So**: count the layout as 6 points (4:2:2 as 3), and where the layouts differ never let the smaller file win a tie. A fixed penalty is blunt, because the cost depends on the picture; the pair itself could say more (which file has more chroma detail at full resolution, as `line_detail` does for luma), which is not tested here.
+
+## Tools
+
+In [`tools/`](tools/README.md): `explained_residual.py` (the method), `explained_pairs.py` (its pair lists: the study's, the real runs', a made set's), `explained_score.py` (the judging: study, runs and wide modes, for its own measures or any table's columns), `wide_set.py` (the chooser of the wide set), `local_colour_variants.py`, `chroma_layout.py`; and the tools of the experiments run apart, named in their sections.

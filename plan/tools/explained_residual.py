@@ -49,7 +49,11 @@ differ in aspect ratio by over ASPECT_TOLERANCE get skip=aspect: this
 tool does not align. Resumes: ids already in the output are left out.
 
     py -3 explained_residual.py pairs.tsv out.tsv --libjxl <bin folder>
-        [--workers 10] [--side 768] [--limit N]
+        [--workers 10] [--side 768] [--limit N] [--starts lanczos,box,nearest,point]
+
+--starts names the filters step 1 may try: with a set whose copies were
+made by one of them, leaving that one out shows what the kernel of step 3
+explains alone, as it must for a copy made by any other program.
 """
 import argparse
 import csv
@@ -335,8 +339,19 @@ def compare(x, y, tmp):
 
 
 def measure(row):
-    with tempfile.TemporaryDirectory() as tmp:
-        return _measure(row, tmp)
+    """One pair's row. A failure (another program holding a temporary
+    file, a picture the tools can't take) is tried again, then written as
+    a skipped row: one pair must not end a run of thousands."""
+    error = ""
+    for _ in range(3):
+        try:
+            with tempfile.TemporaryDirectory(dir=os.environ.get("TEMP"), ignore_cleanup_errors=True) as tmp:
+                return _measure(row, tmp)
+        except Exception as e:
+            error = f"{type(e).__name__}: {e}"[:120]
+    out = dict(row)
+    out["skip"] = "error: " + error
+    return out
 
 
 def _measure(row, tmp):
@@ -413,9 +428,9 @@ FIELDS = (["skip", "swapped", "scale", "start", "colour_distance", "colour_used"
           + [f"{p}_{s}" for p in ("base", "k1", "kc1", "ck1", "ckc1", "k2", "kc2", "ck2", "ckc2") for s in STAT])
 
 
-def init(libjxl, side):
-    global LIBJXL, SIDE
-    LIBJXL, SIDE = libjxl, side
+def init(libjxl, side, starts):
+    global LIBJXL, SIDE, STARTS
+    LIBJXL, SIDE, STARTS = libjxl, side, starts
 
 
 def main():
@@ -426,6 +441,7 @@ def main():
     ap.add_argument("--workers", type=int, default=10)
     ap.add_argument("--side", type=int, default=768)
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--starts", default=",".join(STARTS))
     args = ap.parse_args()
     with open(args.pairs, encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f, delimiter="\t"))
@@ -441,7 +457,7 @@ def main():
         w = csv.DictWriter(f, passed + FIELDS, delimiter="\t", extrasaction="ignore")
         if fresh:
             w.writeheader()
-        with Pool(args.workers, init, (args.libjxl, args.side)) as pool:
+        with Pool(args.workers, init, (args.libjxl, args.side, tuple(args.starts.split(",")))) as pool:
             for n, res in enumerate(pool.imap_unordered(measure, todo, chunksize=4), 1):
                 for k, v in list(res.items()):
                     if isinstance(v, float):

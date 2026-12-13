@@ -10,7 +10,14 @@ runs    real runs saved by decision_pairs.py --keep: the pairs the user
         pairs folder, or else from the path pairs.tsv names (read only).
         --skip leaves out pairs with a text in a path: folders of copies
         the user keeps on purpose, whose "mistakes" are not versions.
+made    a set built by study_set.py, from its manifests alone: each
+        case's original against every copy and every edit made from it.
+        For an edit, `changed` is the share of pixels that differ from
+        the original by more than CHANGED_LEVELS in a channel and
+        `changed_most` the largest difference: an edit that changes
+        nothing in a picture (a hue turned on grey) is no version of it.
 
+    py -3 explained_pairs.py made <set> out.tsv
     py -3 explained_pairs.py study <set> <results>\\pairs.csv out.tsv
     py -3 explained_pairs.py runs out.tsv [--skip TEXT]... [--limit 50] <run folder>...
 """
@@ -22,6 +29,7 @@ import os
 VERSIONS = {"variant-minor", "variant-medium", "variant-major", "sketch", "wip-far", "wip-close",
             "edit-minor", "edit-medium", "edit-major"}
 ACTED = {"deleted", "linked", "moved"}
+CHANGED_LEVELS = 16
 
 
 def write(path, rows):
@@ -41,6 +49,45 @@ def study(a):
                 out.append({"id": n, "a": os.path.join(root, r["case_a"], r["a"]), "b": os.path.join(root, r["case_b"], r["b"]),
                             "case": r["case_a"], "fa": r["a"], "fb": r["b"], "class": r["class"], "changed": r["changed"],
                             "bfly512": r["butteraugli-512"]})
+    write(a.out, out)
+
+
+def flat(path):
+    """RGB pixels, transparency over white."""
+    import numpy as np
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = None
+    im = Image.open(path)
+    if im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info):
+        rgba = im.convert("RGBA")
+        im = Image.alpha_composite(Image.new("RGBA", rgba.size, (255, 255, 255, 255)), rgba)
+    return np.asarray(im.convert("RGB"), np.int16)
+
+
+def made(a):
+    root = os.path.abspath(a.set)
+    out = []
+    for case in sorted(os.listdir(root)):
+        manifest = os.path.join(root, case, "manifest.tsv")
+        if not os.path.exists(manifest):
+            continue
+        with open(manifest, encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f, delimiter="\t"))
+        original = next(r["file"] for r in rows if r["kind"] == "original")
+        pixels = None
+        for r in rows:
+            if r["kind"] not in ("copy", "edit"):
+                continue
+            row = {"id": f"{case}:{r['file']}", "a": os.path.join(root, case, original), "b": os.path.join(root, case, r["file"]),
+                   "case": case, "fa": original, "fb": r["file"], "class": r["kind"], "detail": r["detail"],
+                   "changed": "", "changed_most": ""}
+            if r["kind"] == "edit":
+                if pixels is None:
+                    pixels = flat(row["a"])
+                gap = abs(flat(row["b"]) - pixels).max(2)
+                row["changed"] = f"{(gap > CHANGED_LEVELS).mean():.6f}"
+                row["changed_most"] = str(int(gap.max()))
+            out.append(row)
     write(a.out, out)
 
 
@@ -92,8 +139,11 @@ def main():
     p.add_argument("--skip", action="append", default=[])
     p.add_argument("--limit", type=float, default=50.0)
     p.add_argument("runs", nargs="+")
+    p = sub.add_parser("made")
+    p.add_argument("set")
+    p.add_argument("out")
     a = ap.parse_args()
-    (study if a.mode == "study" else runs)(a)
+    {"study": study, "runs": runs, "made": made}[a.mode](a)
 
 
 if __name__ == "__main__":
