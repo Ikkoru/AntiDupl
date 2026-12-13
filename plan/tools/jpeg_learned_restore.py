@@ -20,11 +20,14 @@ the source's coefficients back: that is the proof `restore` prints and
         <torch python> -I -B jpeg_learned_restore.py restore in.jpg out.jpg
             --jpegcoef <jpegcoef.exe> --models DIR --pylib DIR
             [--net fbcnn|fbcnn-gray|swinir-30|swinir-40] [--free free.png]
-            [--passes N] [--qf 1-100] [--device cuda|cpu]
+            [--passes N] [--qf 1-100] [--device cuda|cpu] [--tile 320] [--overlap 64]
     select    choose the test files and their crops -> files.tsv
         py -3 jpeg_learned_restore.py select --root <Research> --out DIR
     compare   every method on every file of files.tsv, the checks, the
-              measures -> metrics.tsv, projection-check.tsv, planted-line.tsv
+              measures -> metrics.tsv, projection-check.tsv,
+              planted-line.tsv, faint-zeroed.tsv. Every stage but check
+              skips what is already there, so a stopped run goes on
+              where it was; check does its files again.
         py -3 jpeg_learned_restore.py compare --root <Research> --out DIR
             --work DIR --jpegcoef EXE --jpegqs EXE --jpeg2png EXE
             --libjxl DIR --torch-python EXE --models DIR --pylib DIR
@@ -35,8 +38,12 @@ the source's coefficients back: that is the proof `restore` prints and
         <piq python> jpeg_learned_restore.py iqa --out DIR --work DIR [--only REGEX]
     report    print the tables' summary; writes summary.tsv and wins.tsv
         py -3 jpeg_learned_restore.py report --out DIR
-    sheets    crops for the eye, one PNG per method, 3x nearest neighbour
+    sheets    crops for the eye, one PNG per method, 3x nearest neighbour:
+              plan 08's example at each quality, and per reason (SHEET_REASONS) the
+              windows that score highest, one per picture -> sheets\\,
+              sheets\\index.tsv
         py -3 jpeg_learned_restore.py sheets --out DIR --work DIR
+            [--only REGEX] [--window 128] [--per-reason 3] [--jobs N]
 
 --models holds fbcnn\\fbcnn_color.pth, fbcnn\\fbcnn_gray.pth and
 swinir\\006_colorCAR_DFWB_s126w7_SwinIR-M_jpeg{30,40}.pth; --pylib holds
@@ -49,7 +56,8 @@ The methods, each a PNG in the work folder beside the crop's original:
 
     plain            libjpeg-turbo's decoding (Pillow)
     jpegqs-q3n3      jpegQS -q 3 -n 3, its default
-    jpegqs-q6n3      jpegQS at its highest quality level
+    jpegqs-q6n3      jpegQS at its highest quality level, where it also
+                     writes the chroma at full resolution
     jpeg2png         jpeg2png's defaults
     fbcnn-free       FBCNN's colour model on the decoded picture, the
                      quality it reads from the picture as its setting
@@ -91,16 +99,21 @@ faint band by what the file kept of it: the pixels in luma blocks whose
 63 AC coefficients are all zero in the file (`zeroed`: only the block's
 mean is left) and those in the other blocks (`partial`); and `lost`, the
 case of plan 08's line: the stronger half of the faint band (0.75 L* and
-up, which leaves out the one-level contours of smooth gradients) in
-zeroed blocks whose eight neighbours are zeroed too, so that the file
-holds nothing of the detail and nothing near it.
+up, which leaves out the one-level contours of smooth gradients) where
+the plain decoding keeps under 0.15 of it over a 9 px window. The lost
+part is chosen by the plain decoding's own error, so it reads low for
+every method that shares that error and flatters one that errs
+elsewhere: compare jpegQS, jpeg2png and fbcnn-proj with each other there
+(all three show the file's own planes through a decoder), and fbcnn-free
+with fbcnn-proj-enc (full-resolution chroma).
 
 select's rule: the study set's illustrations, each with the central crop
 plan 08 measured (at most 1024 px) and the 768 px window holding the most
 isolated faint detail; and from the wide set, per kind, pictures evenly
 spaced along the selection table's `edges` column, those with a lossless
 original first. A large picture is cut on the 16 px grid, the JPEG's
-coefficients cut with it, never reduced.
+coefficients cut with it, never reduced. An original with transparency
+is laid over white, which is how study_set.py made the set's JPEGs of it.
 """
 import argparse
 import concurrent.futures
@@ -136,6 +149,8 @@ LEARNED = ("fbcnn-free", "fbcnn-proj", "fbcnn-proj-enc", "fbcnn-proj-x3", "fbcnn
            "fbcnngray-free", "fbcnngray-proj", "swinir-free", "swinir-proj", "fbcnn-q10-free", "fbcnn-q10-proj")
 METHODS = CLASSIC + LEARNED
 SWINIR_FOR = {30: 30, 45: 40, 50: 40}
+# A tile the GPU has no memory for: tries after the first, seconds between.
+GPU_RETRIES, GPU_RETRY_WAIT = 8, 20
 BANDS = ("faint", "medium", "strong")
 METRIC_COLS = ["psnr", "ba_max", "ba_3norm", "ssimulacra2"] + [
     f"{b}_{m}" for b in BANDS for m in ("kept", "added", "legible", "px")]
@@ -282,21 +297,40 @@ def luma_chroma(per_component):
     return share(per_component[:1]), share(per_component[1:])
 
 
-def check_file(src, out):
+def in_source_layout(src, out, eight_bit):
+    """A restored JPEG's unquantised coefficients per component, in the
+    source's layout. jpegQS at its highest level writes the chroma at
+    full resolution where the source stores it halved: such a plane is
+    averaged down as an encoder would, and transformed again. eight_bit
+    puts every plane through a decoder's rounding and clipping first."""
+    result = []
+    for v, c, (sy, sx), (oy, ox) in zip(dequantised(out), src["components"], factors(src), factors(out)):
+        if (sy, sx) == (oy, ox) and not eight_bit:
+            result.append(v)
+            continue
+        plane = block_idct(v)
+        if eight_bit:
+            plane = np.clip(np.rint(plane), 0, 255)
+        if (sy, sx) != (oy, ox):
+            fy, fx = sy // oy, sx // ox
+            hb, wb = c["coefs"].shape[:2]
+            plane = plane[:-(-src["height"] // oy), :-(-src["width"] // ox)]
+            plane = stored(np.pad(plane, ((0, hb * 8 * fy - plane.shape[0]), (0, wb * 8 * fx - plane.shape[1])), mode="edge"), fy, fx)
+        result.append(np.rint(block_dct(plane)))
+    return result
+
+
+def check_file(src, out, eight_bit=False):
     """The share of a restored JPEG's coefficients that quantise to the
     source's with the source's tables."""
     return luma_chroma([(int((quantise(v, steps(src, c)) == c["coefs"]).sum()), v.size)
-                        for v, c in zip(dequantised(out), src["components"])])
+                        for v, c in zip(in_source_layout(src, out, eight_bit), src["components"])])
 
 
 def check_planes8(src, out):
     """check_file after a decoder's sample precision: the planes rounded
     to 8 bits and clipped to 0-255 before they are transformed again."""
-    parts = []
-    for v, c in zip(dequantised(out), src["components"]):
-        back = block_dct(np.clip(np.rint(block_idct(v)), 0, 255))
-        parts.append((int((quantise(np.rint(back), steps(src, c)) == c["coefs"]).sum()), v.size))
-    return luma_chroma(parts)
+    return check_file(src, out, eight_bit=True)
 
 
 def pil_tables(j):
@@ -338,6 +372,19 @@ def load_rgb(path):
     return np.asarray(Image.open(path).convert("RGB"))
 
 
+def open_original(path):
+    """A set's original as study_set.py turned it into the set's JPEGs:
+    transparency over white. Dropping the alpha channel instead shows
+    the colours stored under the transparent pixels, and the JPEG is
+    then measured against a picture it was not made from (the check's
+    `original` row catches that: it falls below 100 %)."""
+    im = Image.open(path)
+    if im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info):
+        rgba = im.convert("RGBA")
+        return Image.alpha_composite(Image.new("RGBA", rgba.size, (255, 255, 255, 255)), rgba).convert("RGB")
+    return im.convert("RGB")
+
+
 def to8(a):
     return np.clip(np.rint(a), 0, 255).astype(np.uint8)
 
@@ -369,9 +416,10 @@ class Tiles:
     """Runs a network over a picture in overlapping tiles whose corners
     sit on the 16 px grid, so every tile sees the JPEG's blocks where a
     whole picture would; the overlaps are cross-faded. A tile the GPU
-    reports no memory for runs on the CPU. Small tiles keep the memory a
-    shared GPU must find small: under Windows a full GPU rarely reports
-    it, it pages into system memory and slows down instead."""
+    reports no memory for is tried again after a wait, and runs on the
+    CPU when the GPU stays full. Small tiles keep the memory a shared GPU
+    must find small: under Windows a full GPU rarely reports it, it pages
+    into system memory and slows down instead."""
 
     def __init__(self, model, device, tile, overlap):
         import torch
@@ -379,7 +427,9 @@ class Tiles:
         if device != "cpu":
             try:
                 self.model = model.to(device)
-            except torch.OutOfMemoryError:
+            except RuntimeError as e:
+                if not self.no_memory(e):
+                    raise
                 self.device = "cpu"
         self.tile, self.overlap, self.cpu = tile, overlap, None
         self.on_gpu = self.on_cpu = 0
@@ -392,16 +442,33 @@ class Tiles:
     def boxes(self, h, w):
         return [(y, x) for y in self.starts(h) for x in self.starts(w)]
 
+    def no_memory(self, e):
+        """Whether e says the GPU is full. PyTorch's allocator raises
+        OutOfMemoryError; a refusal by the driver itself, which is what a
+        GPU shared with other programs gives, arrives as the general
+        accelerator error with the driver's text."""
+        torch = self.torch
+        return isinstance(e, torch.OutOfMemoryError) or (
+            isinstance(e, getattr(torch, "AcceleratorError", ())) and "out of memory" in str(e))
+
     def call(self, fn, part):
         torch = self.torch
         if self.device != "cpu":
-            try:
-                with torch.no_grad():
-                    out = fn(self.model, part.to(self.device)).float().cpu()
-                self.on_gpu += 1
-                return out
-            except torch.OutOfMemoryError:
-                torch.cuda.empty_cache()
+            # A full GPU is usually another program's peak: the tile waits
+            # for it to pass before it takes the CPU, which is several
+            # hundred times slower.
+            for attempt in range(GPU_RETRIES + 1):
+                try:
+                    with torch.no_grad():
+                        out = fn(self.model, part.to(self.device)).float().cpu()
+                    self.on_gpu += 1
+                    return out
+                except RuntimeError as e:
+                    if not self.no_memory(e):
+                        raise
+                    torch.cuda.empty_cache()
+                    if attempt < GPU_RETRIES:
+                        time.sleep(GPU_RETRY_WAIT)
         self.on_cpu += 1
         if self.cpu is None:
             import copy
@@ -573,6 +640,7 @@ def net_factory(a):
             cache[name] = (Fbcnn(a, 3) if name == "fbcnn" else Fbcnn(a, 1) if name == "fbcnn-gray"
                            else Swinir(a, int(name.split("-")[1])))
         return cache[name]
+    get.loaded = cache
     return get
 
 
@@ -604,8 +672,9 @@ def cmd_nets(a):
     for n, i in enumerate(ids, 1):
         t0 = time.time()
         nets_one(os.path.join(a.work, i), a, nets)
-        print(f"nets {n}/{len(ids)} {i} {time.time() - t0:.0f} s; FBCNN tiles so far on the GPU "
-              f"{nets('fbcnn').tiles.on_gpu}, on the CPU {nets('fbcnn').tiles.on_cpu}", flush=True)
+        print(f"nets {n}/{len(ids)} {i} {time.time() - t0:.0f} s; tiles so far on the GPU "
+              f"{sum(m.tiles.on_gpu for m in nets.loaded.values())}, "
+              f"on the CPU {sum(m.tiles.on_cpu for m in nets.loaded.values())}", flush=True)
 
 
 def cmd_restore(a):
@@ -692,7 +761,7 @@ def cmd_select(a):
         cases += [(kind, d, os.path.join("set-wide", d), orig, e) for e, d, orig in sorted(chosen)]
     rows = []
     for kind, case, folder, orig, e in cases:
-        rgb = load_rgb(os.path.join(a.root, folder, orig))
+        rgb = np.asarray(open_original(os.path.join(a.root, folder, orig)))
         mask = faint_mask(rgb)
         hh, ww = mask.shape
         crops = []
@@ -729,7 +798,7 @@ def prepare(r, a):
         return
     os.makedirs(folder, exist_ok=True)
     x, y, w, h = (int(r[c]) for c in "xywh")
-    orig = Image.open(os.path.join(a.root, r["original"])).convert("RGB")
+    orig = open_original(os.path.join(a.root, r["original"]))
     whole = (x, y, w, h) == (0, 0, orig.width, orig.height)
     crop = orig if whole else orig.crop((x, y, x + w, y + h))
     crop.save(os.path.join(folder, "orig.png"))
@@ -869,15 +938,15 @@ def zeroed_one(args):
     i, methods, work, exe = args
     sys.path.insert(0, HERE)
     import detail_kept as dk
-    from scipy.ndimage import binary_erosion
+    from scipy.ndimage import uniform_filter
     folder = os.path.join(work, i)
     o = load_rgb(os.path.join(folder, "orig.png"))
     luma = jpegcoef.read_jpeg(os.path.join(folder, "src.jpg"), exe)["components"][0]["coefs"]
     flat = np.abs(luma).reshape(luma.shape[0], luma.shape[1], 64)[..., 1:].sum(axis=-1) == 0
     flat_px = np.repeat(np.repeat(flat, 8, axis=0), 8, axis=1)[:o.shape[0], :o.shape[1]]
     faint = faint_mask(o)
-    alone = np.repeat(np.repeat(binary_erosion(flat, np.ones((3, 3), bool), border_value=1), 8, axis=0), 8, axis=1)
-    alone = alone[:o.shape[0], :o.shape[1]]
+    plain_kept = np.clip(dk.split_map(o, load_rgb(os.path.join(folder, "plain.png")))[0], 0, 1)
+    gone = uniform_filter(plain_kept, 9) < 0.15
     rows = []
     for m in methods:
         try:
@@ -889,7 +958,7 @@ def zeroed_one(args):
         sig = (kept * amp) ** 2
         legible = kept * sig / (sig + added * added + 1e-9)
         row = {"id": i, "method": m, "zero_blocks": float(flat.mean())}
-        for part, sel in (("zeroed", faint & flat_px), ("partial", faint & ~flat_px), ("lost", faint & alone & (amp >= 0.75))):
+        for part, sel in (("zeroed", faint & flat_px), ("partial", faint & ~flat_px), ("lost", faint & gone & (amp >= 0.75))):
             n = int(sel.sum())
             row[f"{part}_px"] = n
             for name, v in (("kept", kept), ("legible", legible), ("added", added)):
@@ -1023,6 +1092,11 @@ def cmd_report(a):
         worst = [min(fnum(r[f"file_{p}"]) for r in rs) for p in ("luma", "chroma")]
         print(f"  {m:17} {len(rs):5}  " + "  ".join(cells) + f"  {100 * worst[0]:.4f} / {100 * worst[1]:.4f}")
 
+    control = [r["id"] for r in checks if r["method"] == "original" and r["id"] in files
+               and min(fnum(r["reencode_luma"]), fnum(r["reencode_chroma"])) < 1]
+    print(f"  files whose original does not give the source's coefficients back exactly (the reference is not the picture "
+          f"the JPEG was made from): {len(control)}" + (": " + ", ".join(control) if control else ""))
+
     print("\nWhat the clamp moves (median over files): the share of the network's coefficients outside the file's intervals, luma")
     for m in ("fbcnn-proj", "fbcnngray-proj", "swinir-proj", "fbcnn-q10-proj"):
         for q in sorted({int(files[r["id"]]["quality"]) for r in checks if r["method"] == m and r["id"] in files}):
@@ -1057,7 +1131,7 @@ def cmd_report(a):
     # Paired: per file, is the first method better than the second?
     pairs = [(x, y) for x in ("fbcnn-proj", "fbcnn-free", "fbcnn-proj-enc", "fbcnngray-proj", "fbcnn-proj-x3", "fbcnn-proj-x3qf", "swinir-proj")
              for y in ("plain", "jpegqs-q3n3", "jpegqs-q6n3", "jpeg2png")]
-    pairs += [("fbcnn-proj", "fbcnn-free"), ("swinir-proj", "swinir-free"), ("fbcnngray-proj", "fbcnngray-free"),
+    pairs += [("fbcnn-proj", "fbcnn-free"), ("fbcnn-proj-enc", "fbcnn-free"), ("swinir-proj", "swinir-free"), ("fbcnngray-proj", "fbcnngray-free"),
               ("fbcnn-q10-proj", "fbcnn-q10-free"), ("fbcnn-q10-proj", "plain"), ("fbcnn-q10-proj", "fbcnn-proj"),
               ("fbcnn-proj-enc", "fbcnn-proj"), ("fbcnn-proj-x3", "fbcnn-proj"), ("fbcnn-proj-x3qf", "fbcnn-proj"),
               ("fbcnngray-proj", "fbcnn-proj"), ("swinir-proj", "fbcnn-proj"), ("jpegqs-q3n3", "plain"), ("jpeg2png", "plain")]
@@ -1077,18 +1151,19 @@ def cmd_report(a):
             wins.append(row)
     wcols = [c for c in cols if not c.endswith("_px")]
     write_tsv(os.path.join(a.out, "wins.tsv"), ["first", "second", "group", "files"] + [x for c in wcols for x in (c, c + "_median_diff")], wins)
-    print("\nPaired over the files (all kinds): files where the first is better / files compared, and the median difference first - second")
+    print("\nPaired over the files: files where the first is better / files compared, and the median difference first - second."
+          "\nAll kinds for every pair; each kind for the projected FBCNN against the classic methods and the free network")
     for w in wins:
-        if w["group"] == "all":
-            print(f"  {w['first']:16} vs {w['second']:12} n={w['files']:3}  " + "  ".join(
+        if w["group"] == "all" or (w["first"] == "fbcnn-proj" and w["second"] in ("plain", "jpegqs-q3n3", "jpeg2png", "fbcnn-free")):
+            print(f"  {w['first']:16} vs {w['second']:12} {w['group']:12} n={w['files']:3}  " + "  ".join(
                 f"{c.replace('_legible', '_leg').replace('ssimulacra2', 'ssim2')} {w[c]} ({fnum(w[c + '_median_diff']):+.3f})"
-                for c in ("psnr", "ssimulacra2", "ba_3norm", "faint_kept", "faint_legible", "faint_added", "medium_legible")))
+                for c in ("psnr", "ssimulacra2", "ba_3norm", "ba_max", "faint_kept", "faint_legible", "faint_added", "medium_legible", "strong_legible")))
 
     zeroed = {(r["id"], r["method"]): r for r in read_tsv(os.path.join(a.out, "faint-zeroed.tsv")) if r["id"] in files}
     if zeroed:
         print("\nFaint detail by what the file kept of it: in luma blocks with every AC coefficient zero / in the other blocks."
               "\nMedians over the files with at least 200 such pixels in each part: kept, legible, added; and the same for"
-              "\nthe lost part (0.75 L* and up, in zeroed blocks whose eight neighbours are zeroed too)")
+              "\nthe lost part (0.75 L* and up, where the plain decoding keeps under 0.15 of it over 9 px)")
         for q in sorted({int(files[i]["quality"]) for i, _ in zeroed}):
             use = [i for i in ids if int(files[i]["quality"]) == q]
             print(f"  q{q} (blocks with no AC left: median {100 * med(fnum(zeroed[(i, 'plain')]['zero_blocks']) for i in use if (i, 'plain') in zeroed):.0f} % of the luma blocks)")
@@ -1100,15 +1175,25 @@ def cmd_report(a):
                         f"{med(fnum(r[f'{part}_{c}']) for r in (rs if of is None else of)):.3f}" for c in ("kept", "legible", "added"))
                     lost = [r for r in rs if int(r["lost_px"]) >= 200]
                     print(f"    {m:17}{len(rs):>4}   zeroed {cell('zeroed')}   partial {cell('partial')}   lost {cell('lost', lost)} (n={len(lost)})")
-        print("  Paired, the lost part (files with at least 200 such pixels): files where the first has the higher figure / files compared")
-        for x, y in (("fbcnn-proj", "plain"), ("fbcnn-proj", "jpegqs-q3n3"), ("fbcnn-proj", "jpeg2png"), ("fbcnn-free", "fbcnn-proj"),
-                     ("fbcnngray-proj", "fbcnn-proj"), ("swinir-proj", "fbcnn-proj"), ("jpegqs-q3n3", "plain")):
-            both = [i for i in ids if (i, x) in zeroed and (i, y) in zeroed and int(zeroed[(i, x)]["lost_px"]) >= 200]
-            if both:
-                print(f"    {x:15} vs {y:12} n={len(both):3}  " + "  ".join(
-                    f"{c} {sum(fnum(zeroed[(i, x)][f'lost_{c}']) > fnum(zeroed[(i, y)][f'lost_{c}']) for i in both)}/{len(both)} "
-                    f"({med(fnum(zeroed[(i, x)][f'lost_{c}']) - fnum(zeroed[(i, y)][f'lost_{c}']) for i in both):+.3f})"
-                    for c in ("kept", "legible")))
+        for part in ("zeroed", "lost"):
+            print(f"  Paired, the {part} part (files with at least 200 such pixels): files where the first has the higher figure / "
+                  "files compared, all kinds and each kind")
+            for x, y in (("fbcnn-proj", "plain"), ("fbcnn-proj", "jpegqs-q3n3"), ("fbcnn-proj", "jpegqs-q6n3"),
+                         ("fbcnn-proj", "jpeg2png"), ("fbcnn-free", "fbcnn-proj"),
+                         ("fbcnn-proj-enc", "fbcnn-proj"), ("fbcnn-free", "fbcnn-proj-enc"), ("fbcnn-proj-enc", "jpegqs-q3n3"),
+                         ("fbcnngray-proj", "fbcnn-proj"), ("fbcnngray-proj", "plain"), ("fbcnngray-proj", "jpegqs-q3n3"),
+                         ("swinir-proj", "fbcnn-proj"), ("swinir-free", "swinir-proj"),
+                         ("swinir-proj", "plain"), ("swinir-proj", "jpegqs-q3n3"),
+                         ("jpegqs-q3n3", "plain")):
+                for gname, test in groups:
+                    both = [i for i in ids if (i, x) in zeroed and (i, y) in zeroed and test(files[i])
+                            and int(zeroed[(i, x)][f"{part}_px"]) >= 200]
+                    if not both:
+                        continue
+                    print(f"    {x:15} vs {y:12} {gname:12} n={len(both):3}  " + "  ".join(
+                            f"{c} {sum(fnum(zeroed[(i, x)][f'{part}_{c}']) > fnum(zeroed[(i, y)][f'{part}_{c}']) for i in both)}/{len(both)} "
+                            f"({med(fnum(zeroed[(i, x)][f'{part}_{c}']) - fnum(zeroed[(i, y)][f'{part}_{c}']) for i in both):+.3f})"
+                            for c in ("kept", "legible")))
 
     lines = read_tsv(os.path.join(a.out, "planted-line.tsv"))
     if lines:
@@ -1122,7 +1207,9 @@ def cmd_report(a):
 
 SHEET_METHODS = (("1 original", "orig"), ("2 plain decode", "plain"), ("3 jpegqs -q3 -n3", "jpegqs-q3n3"),
                  ("4 jpeg2png", "jpeg2png"), ("5 fbcnn free", "fbcnn-free"), ("6 fbcnn projected", "fbcnn-proj"),
-                 ("7 swinir free", "swinir-free"), ("8 swinir projected", "swinir-proj"))
+                 ("7 fbcnn projected, chroma at full resolution", "fbcnn-proj-enc"),
+                 ("8 fbcnn grey model on the luma, projected", "fbcnngray-proj"),
+                 ("9a swinir free", "swinir-free"), ("9b swinir projected", "swinir-proj"))
 
 
 def write_sheet(out, work, i, box, why):
@@ -1136,41 +1223,57 @@ def write_sheet(out, work, i, box, why):
     return {"folder": os.path.basename(folder), "id": i, "x": box[0], "y": box[1], "w": box[2] - box[0], "h": box[3] - box[1], "why": why}
 
 
-def cmd_sheets(a):
+SHEET_REASONS = ("projected keeps more faint detail than jpegQS", "projected keeps less faint detail than jpegQS",
+                 "the free network adds the most structure the projection removes",
+                 "the free network keeps the most faint detail the projection loses")
+
+
+def sheet_windows(args):
+    """One file's best window for each of SHEET_REASONS: the faint
+    band's kept map of the projected network against jpegQS's, either
+    way round; the structure the free network adds beyond the projected
+    one; the faint detail it keeps beyond the projected one.
+    -> [(reason, score, id, case, box)]"""
+    work, i, case, side = args
     sys.path.insert(0, HERE)
     import detail_kept as dk
     from scipy.ndimage import uniform_filter
+    folder = os.path.join(work, i)
+    paths = {m: os.path.join(folder, m + ".png") for m in ("orig", "jpegqs-q3n3", "fbcnn-proj", "fbcnn-free")}
+    if not all(os.path.exists(p) for p in paths.values()):
+        return []
+    o = load_rgb(paths["orig"])
+    if min(o.shape[:2]) < side:
+        return []
+    maps = {m: dk.split_map(o, load_rgb(paths[m])) for m in ("jpegqs-q3n3", "fbcnn-proj", "fbcnn-free")}
+    faint = faint_mask(o)
+    kept = {m: np.clip(v[0], 0, 1) for m, v in maps.items()}
+    gain = uniform_filter((kept["fbcnn-proj"] - kept["jpegqs-q3n3"]) * faint, side, mode="constant")
+    scores = (gain, -gain,
+              uniform_filter((maps["fbcnn-free"][1] - maps["fbcnn-proj"][1]) * faint, side, mode="constant"),
+              uniform_filter((kept["fbcnn-free"] - kept["fbcnn-proj"]) * faint, side, mode="constant"))
+    half, found = side // 2, []
+    for reason, score in zip(SHEET_REASONS, scores):
+        inner = score[half:score.shape[0] - half, half:score.shape[1] - half]
+        y, x = np.unravel_index(int(np.argmax(inner)), inner.shape)
+        found.append((reason, float(inner[y, x]), i, case, (int(x), int(y), int(x) + side, int(y) + side)))
+    return found
+
+
+def cmd_sheets(a):
     files = read_tsv(os.path.join(a.out, "files.tsv"))
     index, side = [], a.window
-    planted = f"{PLANTED[0]}.{PLANTED[1]}.q{PLANTED[2]}"
-    if os.path.isdir(os.path.join(a.work, planted)):
-        index.append(write_sheet(a.out, a.work, planted, PLANTED_WINDOW, "plan 08's example: the faint 1 px line at 19-39, 12-44 of this window"))
-    # Per file, the window where the two differ most on the faint band's
-    # kept map, and the one where the free network adds the most
-    # structure that the projection takes away.
-    found = {"projected keeps more faint detail than jpegQS": [], "projected keeps less faint detail than jpegQS": [],
-             "the free network adds the most structure the projection removes": []}
-    for r in files:
-        folder = os.path.join(a.work, r["id"])
-        paths = {m: os.path.join(folder, m + ".png") for m in ("orig", "jpegqs-q3n3", "fbcnn-proj", "fbcnn-free")}
-        if not all(os.path.exists(p) for p in paths.values()) or not re.search(a.only, r["id"]):
-            continue
-        o = load_rgb(paths["orig"])
-        if min(o.shape[:2]) < side:
-            continue
-        maps = {m: dk.split_map(o, load_rgb(paths[m])) for m in ("jpegqs-q3n3", "fbcnn-proj", "fbcnn-free")}
-        _, _, vis, amp = maps["fbcnn-proj"]
-        faint = faint_mask(o)
-        kept = {m: np.clip(v[0], 0, 1) for m, v in maps.items()}
-        gain = uniform_filter((kept["fbcnn-proj"] - kept["jpegqs-q3n3"]) * faint, side, mode="constant")
-        invented = uniform_filter((maps["fbcnn-free"][1] - maps["fbcnn-proj"][1]) * faint, side, mode="constant")
-        half = side // 2
-        for key, score in (("projected keeps more faint detail than jpegQS", gain),
-                           ("projected keeps less faint detail than jpegQS", -gain),
-                           ("the free network adds the most structure the projection removes", invented)):
-            inner = score[half:score.shape[0] - half, half:score.shape[1] - half]
-            y, x = np.unravel_index(int(np.argmax(inner)), inner.shape)
-            found[key].append((float(inner[y, x]), r["id"], r["case"], (int(x), int(y), int(x) + side, int(y) + side)))
+    for q in sorted(QUALITIES + PLANTED[2:]):
+        planted = f"{PLANTED[0]}.{PLANTED[1]}.q{q}"
+        if os.path.isdir(os.path.join(a.work, planted)):
+            index.append(write_sheet(a.out, a.work, planted, PLANTED_WINDOW,
+                                     "plan 08's example: the faint 1 px line at 19-39, 12-44 of this window"))
+    found = {reason: [] for reason in SHEET_REASONS}
+    todo = [(a.work, r["id"], r["case"], side) for r in files if re.search(a.only, r["id"])]
+    with concurrent.futures.ProcessPoolExecutor(a.jobs) as pool:
+        for part in pool.map(sheet_windows, todo):
+            for reason, score, i, case, box in part:
+                found[reason].append((score, i, case, box))
     for why, items in found.items():
         used = set()
         for score, i, case, box in sorted(items, reverse=True):
@@ -1212,13 +1315,14 @@ def main():
     common(p, "out", "work", "jpegcoef", "models", "pylib")
     p = sub.add_parser("iqa")
     common(p, "out", "work")
-    p.add_argument("--methods", default="plain,jpegqs-q3n3,jpeg2png,fbcnn-free,fbcnn-proj")
+    p.add_argument("--methods", default="plain,jpegqs-q3n3,jpeg2png,fbcnn-free,fbcnn-proj,fbcnn-proj-enc")
     p = sub.add_parser("report")
     common(p, "out")
     p = sub.add_parser("sheets")
     common(p, "out", "work")
     p.add_argument("--window", type=int, default=128)
     p.add_argument("--per-reason", type=int, default=3)
+    p.add_argument("--jobs", type=int, default=4)
     for name in ("restore", "compare", "nets"):
         sub.choices[name].add_argument("--device", default="cuda")
         sub.choices[name].add_argument("--tile", type=int, default=320)

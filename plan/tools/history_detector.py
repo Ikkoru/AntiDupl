@@ -50,11 +50,15 @@ from this file):
         pixels.npy: each picture's 448 px window, decoded.
   PY history_detector.py features --task T --feat hand|dino|vgg
   PY history_detector.py train-cnn --task T --front plain|highpass
-        [--split S] [--folds 0,1,2] [--epochs N]
+        [--split S] [--folds 0,1,2] [--epochs N] [--lr RATE]
+        The history task needs --lr 3e-4: at the default, right for the
+        upscale task, its loss stays at chance.
   PY history_detector.py probe --task T --method dino-lr|... [--split S]
   PY history_detector.py evaluate --task T
         R\\results\\learned-detectors\\<task>-metrics.tsv from every score
         file.
+  PY history_detector.py summary --task T
+        <task>-summary.md: that table's main figures as Markdown.
   PY history_detector.py score --task T --method M [--pairs TSV] FILE...
         a whole picture's score (the three folds' models averaged), on
         files or on the two files of each line of a pair list.
@@ -65,8 +69,8 @@ shows what does not carry over: `cv` (nothing), and per task the names in
 SPLITS. Every split trains on two folds of artists and tests on the
 third; one artist's pictures are all in one fold. The steps that use the
 GPU wait for free memory on it (--gpu-wait MINUTES, before the step's
-name) and use the CPU after that. `score` takes the CNNs and the probes
-that are networks (not hand-gbm).
+name) and use the CPU after that. `score` takes the CNNs, the probes
+and hand-gbm.
 """
 import argparse
 import csv
@@ -658,21 +662,42 @@ def _cache_chunk(job):
         if task == "history" and im.size != (CROP, CROP):
             raise ValueError(f"{r['file']}: {im.size}")
         out[i] = np.asarray(im.crop((x, y, x + WINDOW, y + WINDOW)))
-    return int(rows[0]["item"]), out
+    # Written here, not sent back: a block of windows is too large for
+    # the pool's pipe when memory is short.
+    start = int(rows[0]["item"])
+    mm = np.load(pixels_path(task) + ".part", mmap_mode="r+")
+    mm[start:start + len(rows)] = out
+    mm.flush()
+    return len(rows)
 
 
 def cmd_cache(a):
     rows = load_index(a.task)
-    mm = np.lib.format.open_memmap(pixels_path(a.task), mode="w+", dtype=np.uint8, shape=(len(rows), WINDOW, WINDOW, 3))
-    jobs = [(a.task, rows[i:i + 64]) for i in range(0, len(rows), 64)]
-    t0 = time.time()
+    mm = new_array(pixels_path(a.task), np.uint8, (len(rows), WINDOW, WINDOW, 3))
+    jobs = [(a.task, rows[i:i + 32]) for i in range(0, len(rows), 32)]
+    t0, done = time.time(), 0
     with Pool(a.workers) as pool:
-        for k, (start, block) in enumerate(pool.imap_unordered(_cache_chunk, jobs)):
-            mm[start:start + len(block)] = block
-            if k % 100 == 99:
-                print(f"{(k + 1) * 64}/{len(rows)} {time.time() - t0:.0f}s", flush=True)
-    mm.flush()
+        for k, n in enumerate(pool.imap_unordered(_cache_chunk, jobs)):
+            done += n
+            if k % 200 == 199:
+                print(f"{done}/{len(rows)} {time.time() - t0:.0f}s", flush=True)
+    if done != len(rows):
+        raise RuntimeError(f"{done} of {len(rows)} windows written")
+    keep_array(mm, pixels_path(a.task))
     print(f"{len(rows)} windows in {pixels_path(a.task)}")
+
+
+def new_array(path, dtype, shape):
+    """A memory-mapped .npy being written beside `path`; keep_array puts
+    it there, so a run that dies leaves no half-filled file a later step
+    would read as whole."""
+    return np.lib.format.open_memmap(path + ".part", mode="w+", dtype=dtype, shape=shape)
+
+
+def keep_array(array, path):
+    array.flush()
+    array._mmap.close()
+    os.replace(path + ".part", path)
 
 
 def open_pixels(task):
@@ -773,19 +798,19 @@ def cmd_features(a):
     n, per = len(mm), (WINDOW // BIG) ** 2
     if a.feat == "hand":
         dim = len(hand_features(np.zeros((BIG, BIG, 3), dtype=np.uint8)))
-        out = np.lib.format.open_memmap(feature_path(a.task, "hand"), mode="w+", dtype=np.float32, shape=(n, per, dim))
+        out = new_array(feature_path(a.task, "hand"), np.float32, (n, per, dim))
         jobs = [(a.task, i, min(n, i + 32)) for i in range(0, n, 32)]
         with Pool(a.workers) as pool:
             for k, (start, block) in enumerate(pool.imap_unordered(_hand_chunk, jobs)):
                 out[start:start + len(block)] = block
                 if k % 200 == 199:
                     print(f"{(k + 1) * 32}/{n}", flush=True)
-        out.flush()
+        keep_array(out, feature_path(a.task, "hand"))
         return
     import torch
     dev = pick_device()
     embed, dim = frozen_backbone(a.feat, dev)
-    out = np.lib.format.open_memmap(feature_path(a.task, a.feat), mode="w+", dtype=np.float16, shape=(n, per, dim))
+    out = new_array(feature_path(a.task, a.feat), np.float16, (n, per, dim))
     t0 = time.time()
     for i in range(0, n, 32):
         patches = grid(np.asarray(mm[i:i + 32]), BIG)
@@ -795,7 +820,7 @@ def cmd_features(a):
         out[i:i + len(patches)] = f.float().cpu().numpy().reshape(len(patches), per, dim).astype(np.float16)
         if i % 3200 == 0:
             print(f"{i}/{n} {time.time() - t0:.0f}s", flush=True)
-    out.flush()
+    keep_array(out, feature_path(a.task, a.feat))
 
 
 GPU_WAIT_MIN = 240
@@ -1097,8 +1122,8 @@ def cmd_train_cnn(a):
         torch.manual_seed(fold)
         net = build_cnn(a.front).to(dev)
         steps = math.ceil(round(a.epochs * len(items)) / 24)
-        opt = torch.optim.AdamW(net.parameters(), lr=2e-3, weight_decay=1e-4)
-        sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=2e-3, total_steps=steps, pct_start=0.1)
+        opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=1e-4)
+        sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=a.lr, total_steps=steps, pct_start=0.1)
         scaler = torch.amp.GradScaler(enabled=dev.type == "cuda")
         # Both classes weigh the same whatever the set's mix.
         weight = torch.tensor(float((y[items] == 0).sum() / max(1, (y[items] == 1).sum())), device=dev)
@@ -1281,7 +1306,7 @@ def groups_of(task, c):
             neg[f"asis, kind {k}"] = (y == 0) & (c["cls"] == "asis") & (c["kind"] == k)
         neg["every negative"] = y == 0
         for dist in ("1", "2", "3"):
-            neg[f"jpeg xl distance {dist} (never trained on)"] = (c["cls"] == "jxl") & (c["q"] == dist)
+            pos[f"jpeg xl distance {dist}, saved lossless (a codec never trained on)"] = (c["cls"] == "jxl") & (c["q"] == dist)
     else:
         p = y == 1
         untouched = y == 0
@@ -1329,7 +1354,7 @@ def metric_rows(task, c, s, method, split, label):
             continue
         t1, t01 = threshold_at(base, 0.01), threshold_at(base, 0.001)
 
-        def add(kind, name, mask, ref):
+        def add(kind, name, mask, ref, t1=t1, t01=t01):
             x = v[mask & have]
             if len(x) == 0:
                 return
@@ -1337,7 +1362,7 @@ def metric_rows(task, c, s, method, split, label):
                    "group": name, "n": len(x), "negatives": len(ref),
                    "flag_at_1pct": round(float((x > t1).mean()), 4), "flag_at_0.1pct": round(float((x > t01).mean()), 4),
                    "threshold_1pct": round(t1, 3), "threshold_0.1pct": round(t01, 3), "auc": ""}
-            if kind == "positive" and len(ref):
+            if kind != "negative" and len(ref):
                 row["auc"] = round(float(roc_auc_score(np.r_[np.ones(len(x)), np.zeros(len(ref))], np.r_[x, ref])), 4)
             rows.append(row)
 
@@ -1345,6 +1370,15 @@ def metric_rows(task, c, s, method, split, label):
             add("positive", name, mask, base)
         for name, mask in neg.items():
             add("negative", name, mask, base)
+        if task == "history":
+            # The untouched pictures are a small part of what a collection
+            # holds: the same groups again with the thresholds that 1 % and
+            # 0.1 % of every negative exceed, pictures with a JPEG history
+            # and processed ones included.
+            every = v[(c["label"] == 0) & have]
+            e1, e01 = threshold_at(every, 0.01), threshold_at(every, 0.001)
+            for name, mask in pos.items():
+                add("positive, every negative", name, mask, every, e1, e01)
         # Within one kind of content: its positives against its own
         # untouched pictures, with thresholds of its own.
         for k in sorted(set(c["kind"])) + ["drawn kinds"]:
@@ -1402,6 +1436,102 @@ def cmd_evaluate(a):
     print(f"{len(rows)} rows in {out}")
 
 
+HELD_OUT_GROUPS = {  # split -> the groups its training never saw, then one it did see for comparison
+    "history": {
+        "no-photo": ["photo, against its own untouched", "kind photo", "drawn kinds"],
+        "only-photo": ["drawn kinds, against its own untouched", "drawn kinds", "kind photo"],
+        "no-high": ["webp high (q90-95), saved lossless", "avif high (q80-90), saved lossless",
+                    "webp mid (q70-85), saved lossless", "avif mid (q60-75), saved lossless"],
+        "base-families": ["family im-sharp", "family im-drawing", "family pil-444-s6", "family im-420",
+                          "family pil-m4", "family pil-420-s6"],
+        "only-webp": ["avif", "webp"],
+        "only-avif": ["webp", "avif"],
+    },
+    "upscale": {
+        "no-photo": ["photo, against its own untouched", "kind photo", "drawn kinds"],
+        "only-photo": ["drawn kinds, against its own untouched", "drawn kinds", "kind photo"],
+        "no-waifu2x": ["up waifu2x-cunet", "up waifu2x-cunet-n1", "kernel"],
+        "no-realesrgan-anime": ["up realesrgan-anime", "kernel"],
+        "no-animevideov3": ["up realesr-animevideov3", "kernel"],
+        "no-realcugan": ["up realcugan-se", "kernel"],
+        "no-ai": ["ai", "up waifu2x-cunet", "up waifu2x-cunet-n1", "up realesrgan-anime", "up realesr-animevideov3",
+                  "up realcugan-se", "kernel"],
+        "only-ai": ["kernel", "ai"],
+    },
+}
+
+
+def cmd_summary(a):
+    """<task>-summary.md from <task>-metrics.tsv: per detector the overall
+    figures under each pooling rule, every group under mean pooling, and
+    for each split that left something out the held-out groups beside
+    `cv` on the same pictures."""
+    rows = read_tsv(os.path.join(results_dir(), f"{a.task}-metrics.tsv"))
+    key = {}
+    for r in rows:
+        key[(r["method"], r["split"], r["tested"], r["pooling"], r["side"], r["group"])] = r
+    methods = sorted({r["method"] for r in rows if r["split"] == "cv" and r["tested"] == "all folds"})
+    out = [f"# {a.task}: the detectors' figures", "",
+           "Written by `history_detector.py summary` from `" + a.task + "-metrics.tsv`. A cell `a / b` is the share of the group's pictures scoring over the thresholds that 1 % and 0.1 % of the untouched pictures exceed: the detection rate for positives, the false alarms for negatives. Every picture is scored by a model that saw none of its artist's pictures.", ""]
+
+    def pct(v):
+        return f"{100 * float(v):.1f}"
+
+    def cell(r):
+        return "–" if r is None else f"{pct(r['flag_at_1pct'])} / {pct(r['flag_at_0.1pct'])}"
+
+    out += ["## Overall, by pooling rule", "",
+            "| Detector | Pooling | Positives | Untouched | AUC | Found at 1 % | Found at 0.1 % |", "|---|---|---|---|---|---|---|"]
+    for m in methods:
+        for how in POOLS:
+            r = key.get((m, "cv", "all folds", how, "positive", "all"))
+            if r:
+                out.append(f"| {m} | {how} | {r['n']} | {r['negatives']} | {r['auc']} | {pct(r['flag_at_1pct'])} % | {pct(r['flag_at_0.1pct'])} % |")
+    out += ["", "The CNNs score sixteen 112 px patches a picture, the others four 224 px patches, for which `top4` is `max`."]
+    if any(k[4] == "positive, every negative" for k in key):
+        out += ["", "## Overall, thresholds from every negative", "",
+                "The same with the thresholds that 1 % and 0.1 % of all the negatives exceed (pictures with a JPEG history only and processed ones included), and the AUC against all of them.", "",
+                "| Detector | Pooling | Positives | Negatives | AUC | Found at 1 % | Found at 0.1 % |", "|---|---|---|---|---|---|---|"]
+        for m in methods:
+            for how in POOLS:
+                r = key.get((m, "cv", "all folds", how, "positive, every negative", "all"))
+                if r:
+                    out.append(f"| {m} | {how} | {r['n']} | {r['negatives']} | {r['auc']} | {pct(r['flag_at_1pct'])} % | {pct(r['flag_at_0.1pct'])} % |")
+    for side, title in (("positive", "Detection by group (mean pooling)"), ("negative", "False alarms by group (mean pooling)"),
+                        ("positive, every negative", "Detection by group, thresholds from every negative (mean pooling)")):
+        names = []
+        for r in rows:
+            if (r["split"], r["tested"], r["pooling"], r["side"]) == ("cv", "all folds", "mean", side) and r["group"] not in names:
+                names.append(r["group"])
+        if not names:
+            continue
+        out += ["", f"## {title}", ""]
+        if side == "positive, every negative":
+            out += ["Here the two thresholds are the scores that 1 % and 0.1 % of all the negatives exceed: the untouched pictures, those with a JPEG history only, and the blurred, sharpened and median-filtered ones.", ""]
+        out += ["| Group | Pictures | " + " | ".join(methods) + " |", "|---|---|" + "---|" * len(methods)]
+        for g in names:
+            first = next(key[(m, "cv", "all folds", "mean", side, g)] for m in methods if (m, "cv", "all folds", "mean", side, g) in key)
+            out.append(f"| {g} | {first['n']} | " + " | ".join(cell(key.get((m, "cv", "all folds", "mean", side, g))) for m in methods) + " |")
+    out += ["", "## What does not carry over", "",
+            "Per split that left something out of training: the groups it never saw (first) and one it did, on the folds the split ran on; `cv` is the same detector trained with nothing left out, scored on the same pictures. Mean pooling; `found` at 1 % / 0.1 % false alarms, thresholds from the same model's untouched pictures.", ""]
+    for split, groups in HELD_OUT_GROUPS[a.task].items():
+        ms = sorted({r["method"] for r in rows if r["split"] == split})
+        if not ms:
+            continue
+        out += [f"### {split}: {SPLITS[a.task][split]}", "", "| Detector | Group | Pictures | cv: found | cv: AUC | left out: found | left out: AUC |",
+                "|---|---|---|---|---|---|---|"]
+        for m in ms:
+            for g in groups:
+                ref, held = key.get((m, "cv", split, "mean", "positive", g)), key.get((m, split, split, "mean", "positive", g))
+                if held:
+                    out.append(f"| {m} | {g} | {held['n']} | {cell(ref)} | {ref['auc'] if ref else '–'} | {cell(held)} | {held['auc']} |")
+        out.append("")
+    path = os.path.join(results_dir(), f"{a.task}-summary.md")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(out) + "\n")
+    print(path)
+
+
 # ---------------------------------------------------------------- score
 
 class Ensemble:
@@ -1410,10 +1540,16 @@ class Ensemble:
 
     def __init__(self, task, method, dev=None):
         import torch
-        self.method, self.dev = method, dev or pick_device(1.0)
+        self.method = method
+        self.dev = dev or (torch.device("cpu") if method.startswith("hand-") else pick_device(1.0))
         self.side = PATCH if method.startswith("cnn-") else BIG
         self.models = []
-        if method.startswith("cnn-"):
+        if method == "hand-gbm":
+            import pickle
+            for fold in range(FOLDS):
+                with open(probe_weights_path(task, method, "cv", fold)[:-3] + ".pkl", "rb") as fh:
+                    self.models.append(pickle.load(fh))
+        elif method.startswith("cnn-"):
             for fold in range(FOLDS):
                 net = build_cnn(method[4:])
                 net.load_state_dict(torch.load(cnn_weights_path(task, method[4:], "cv", fold), map_location="cpu",
@@ -1435,6 +1571,14 @@ class Ensemble:
     def patches(self, p):
         """uint8 patches [n, side, side, 3] -> logits [n]."""
         import torch
+        if self.method == "hand-gbm":
+            # One thread: a handful of patches gains nothing from more, and
+            # on a busy machine the thread pools' waiting takes a minute a
+            # picture.
+            from threadpoolctl import threadpool_limits
+            with threadpool_limits(1):
+                f = np.stack([hand_features(q) for q in p])
+                return np.mean([m.decision_function(f) for m in self.models], axis=0)
         out = []
         with torch.no_grad():
             for i in range(0, len(p), 256):
@@ -1451,12 +1595,12 @@ class Ensemble:
                 out.append(s.cpu().numpy())
         return np.concatenate(out)
 
-    def picture(self, path, limit=256):
+    def picture(self, path, area=256):
         """A whole picture's patch logits (`path`: a file, or its RGB
         array): the grid of patches over it from its top left corner,
-        flat patches left out (they hold no trace of anything), at most
-        `limit` of them, evenly thinned. None for a picture under one
-        patch."""
+        flat patches left out (they hold no trace of anything), and of
+        the rest at most what covers `area` 112 px patches, evenly
+        thinned. None for a picture under one patch."""
         a = np.asarray(load_rgb(path)) if isinstance(path, str) else path
         s = self.side
         ny, nx = a.shape[0] // s, a.shape[1] // s
@@ -1467,6 +1611,7 @@ class Ensemble:
         keep = np.flatnonzero(busy >= 0.1)
         if len(keep) == 0:
             keep = np.array([int(np.argmax(busy))])
+        limit = area * PATCH * PATCH // (s * s)
         if len(keep) > limit:
             keep = keep[np.linspace(0, len(keep) - 1, limit).astype(int)]
         return self.patches(p[keep])
@@ -1516,6 +1661,7 @@ def main():
     p.add_argument("--split", default="cv")
     p.add_argument("--folds", default="0,1,2")
     p.add_argument("--epochs", type=float, default=3, help="passes over the training pictures (a fraction is fine)")
+    p.add_argument("--lr", type=float, default=2e-3, help="the peak learning rate")
     p.add_argument("--trial", type=int, help="train and test on this many pictures only, and keep nothing")
     p = sub.add_parser("probe")
     p.add_argument("--task", required=True, choices=sorted(SPLITS))
@@ -1523,6 +1669,8 @@ def main():
     p.add_argument("--split", default="cv")
     p.add_argument("--folds", default="0,1,2")
     p = sub.add_parser("evaluate")
+    p.add_argument("--task", required=True, choices=sorted(SPLITS))
+    p = sub.add_parser("summary")
     p.add_argument("--task", required=True, choices=sorted(SPLITS))
     p = sub.add_parser("score")
     p.add_argument("--task", required=True, choices=sorted(SPLITS))
@@ -1535,7 +1683,7 @@ def main():
         ap.error(f"--split: one of {', '.join(SPLITS[a.task])}")
     {"screen": cmd_screen, "make-history": cmd_make_history, "pick-upscale": cmd_pick_upscale, "cache": cmd_cache,
      "features": cmd_features, "train-cnn": cmd_train_cnn, "probe": cmd_probe, "evaluate": cmd_evaluate,
-     "score": cmd_score}[a.cmd](a)
+     "summary": cmd_summary, "score": cmd_score}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -2,24 +2,28 @@
 their sets: the real runs' pairs against what the user decided, and real
 WebP files against PNGs from the same folders.
 
-  PY history_detector_real.py pairs <run dir>... [--history M,..] [--upscale M,..]
-        Scores both pictures of every pair folder of each run
+  PY history_detector_real.py pairs <run dir>... [--history M,..] [--upscale M,..] [--out NAME] [--all]
+        Scores both pictures of the pair folders of each run
         (Research\\real-runs\\<run>, with analysis.tsv or pairs.tsv, scores.tsv
-        and pairs\\<n>\\) with the named methods' three-fold ensembles:
-        real-pairs.tsv in Research\\results\\learned-detectors\\. Animated
-        GIFs and HEIC files are left out.
-  PY history_detector_real.py webp <listing.tsv> [--count N] [--history M,..]
+        and pairs\\<n>\\) where the user deleted just one of the two (--all:
+        of every pair folder) with the named methods' three-fold ensembles:
+        real-pairs.tsv in Research\\results\\learned-detectors\\, or
+        real-pairs-NAME.tsv (one table per task, say). Animated GIFs and
+        HEIC files are left out.
+  PY history_detector_real.py webp <listing.tsv> [--count N] [--history M,..] [--out NAME]
         From a walk of the archive (columns root, ext, size, path, as
         Research\\originals\\listing.tsv): up to N lossy still WebP files
         and as many PNG files from the same artists' folders, each scored
-        for a lossy history: real-webp.tsv. The files are only read.
+        for a lossy history: real-webp.tsv, or real-webp-NAME.tsv. The
+        choice of files is the same every run. The files are only read.
   PY history_detector_real.py summary
-        real-summary.txt from both tables: where the user deleted one of
-        two copies, whether the larger's upscale score separates the
-        larger copies the user deleted from those kept, and whether the
-        history score is higher on the deleted copy; how many real
-        pictures score over the thresholds the made sets give for 1 % and
-        0.1 % false alarms (<task>-metrics.tsv, `cv`, mean pooling).
+        real-summary.txt from every real-pairs*.tsv and real-webp*.tsv:
+        where the user deleted one of two copies, whether the larger's
+        upscale score separates the larger copies the user deleted from
+        those kept, and whether the history score is higher on the
+        deleted copy; how many real pictures score over the thresholds
+        the made sets give for 1 % and 0.1 % false alarms
+        (<task>-metrics.tsv, `cv`, mean pooling).
 
 PY is the Python history_detector.py trains with (run it with -I -B).
 """
@@ -91,6 +95,7 @@ def cmd_pairs(a):
     ens = ensembles(a)
     keys = ["fmt", "w", "h", "bytes", "table_q"] + [f"{t}:{m}:{k}" for t, m, _ in ens for k in ("mean", "top4", "n")]
     cols = ["run", "n", "decision", "gone", "copy_score"] + [f"{side}_{k}" for side in ("first", "second") for k in keys]
+    out = os.path.join(hd.results_dir(), f"real-pairs-{a.out}.tsv" if a.out else "real-pairs.tsv")
     rows = []
     for run in a.runs:
         name = os.path.basename(os.path.normpath(run))
@@ -117,6 +122,8 @@ def cmd_pairs(a):
             else:  # no action table: the side the Recycle Bin gave back is the deleted one
                 bin_a, bin_b = r["from_a"].startswith("recycle bin"), r["from_b"].startswith("recycle bin")
                 gone = "" if r["decision"] != "deleted" else "both" if bin_a and bin_b else "first" if bin_a else "second" if bin_b else ""
+            if gone not in ("first", "second") and not a.all:
+                continue
             sa, sb = score_file(os.path.join(folder, first[0]), ens), score_file(os.path.join(folder, second[0]), ens)
             if sa is None or sb is None:
                 continue
@@ -129,9 +136,9 @@ def cmd_pairs(a):
             done += 1
             if done % 100 == 0:
                 print(name, done, flush=True)
-                hd.write_tsv(os.path.join(hd.results_dir(), "real-pairs.tsv"), rows, cols)
+                hd.write_tsv(out, rows, cols)
         print(name, done, "pairs scored", flush=True)
-    hd.write_tsv(os.path.join(hd.results_dir(), "real-pairs.tsv"), rows, cols)
+    hd.write_tsv(out, rows, cols)
 
 
 def webp_kind(path):
@@ -170,10 +177,15 @@ def cmd_webp(a):
     ens = ensembles(a)
     listing = hd.read_tsv(a.listing)
     rng = random.Random("real-webp")
+    # The study's originals are what the detectors were trained on: a
+    # file among them is no test.
+    used = {r["source"] for r in hd.read_tsv(os.path.join(hd.RESEARCH, "originals", "manifest.tsv"))}
+    listing = [r for r in listing if r["path"] not in used]
     webp = [r for r in listing if r["ext"].lower() == ".webp"]
     rng.shuffle(webp)
     keys = ["fmt", "w", "h", "bytes", "table_q"] + [f"{t}:{m}:{k}" for t, m, _ in ens for k in ("mean", "top4", "n")]
     cols = ["what", "group", "webp_kind", "path"] + keys
+    out = os.path.join(hd.results_dir(), f"real-webp-{a.out}.tsv" if a.out else "real-webp.tsv")
     rows, per = [], {}
     for r in webp:
         if sum(1 for x in rows if x["webp_kind"] == "lossy") >= a.count:
@@ -192,7 +204,7 @@ def cmd_webp(a):
         rows.append({"what": "webp file", "group": g, "webp_kind": kind, "path": r["path"], **s})
         if len(rows) % 50 == 0:
             print(len(rows), flush=True)
-            hd.write_tsv(os.path.join(hd.results_dir(), "real-webp.tsv"), rows, cols)
+            hd.write_tsv(out, rows, cols)
     # As many PNG files from each of those artists' folders: what the
     # same people post when it is not WebP.
     png = {}
@@ -212,15 +224,18 @@ def cmd_webp(a):
             taken += 1
             rows.append({"what": "png file", "group": g, "webp_kind": "", "path": r["path"], **s})
         print(g, n, taken, flush=True)
-        hd.write_tsv(os.path.join(hd.results_dir(), "real-webp.tsv"), rows, cols)
-    hd.write_tsv(os.path.join(hd.results_dir(), "real-webp.tsv"), rows, cols)
+        hd.write_tsv(out, rows, cols)
+    hd.write_tsv(out, rows, cols)
 
 
 def thresholds(task, method):
     """(1 % threshold, 0.1 % threshold) of the method's mean-pooled `cv`
-    scores on the made set's untouched pictures."""
+    scores on the made set's negatives: for the upscale task the pictures
+    not upscaled, for the history task every negative, since most real
+    files have a JPEG history."""
+    side = "positive, every negative" if task == "history" else "positive"
     for r in hd.read_tsv(os.path.join(hd.results_dir(), f"{task}-metrics.tsv")):
-        if (r["method"], r["split"], r["tested"], r["pooling"], r["group"]) == (method, "cv", "all folds", "mean", "all"):
+        if (r["method"], r["split"], r["tested"], r["pooling"], r["side"], r["group"]) == (method, "cv", "all folds", "mean", side, "all"):
             return float(r["threshold_1pct"]), float(r["threshold_0.1pct"])
     raise KeyError((task, method))
 
@@ -239,9 +254,10 @@ def cmd_summary(a):
     def say(*parts):
         out.append(" ".join(str(p) for p in parts))
 
-    path = os.path.join(hd.results_dir(), "real-pairs.tsv")
-    if os.path.isfile(path):
+    tables = sorted(f for f in os.listdir(hd.results_dir()) if f.startswith("real-pairs") and f.endswith(".tsv"))
+    for path in (os.path.join(hd.results_dir(), f) for f in tables):
         rows = hd.read_tsv(path)
+        say(f"#### {os.path.basename(path)}")
         methods = sorted({tuple(k.split("_", 1)[1].split(":")[:2]) for k in rows[0] if k.endswith(":mean")})
         seen, pairs = set(), []
         for r in rows:
@@ -279,6 +295,7 @@ def cmd_summary(a):
                     (lg_del if r["gone"] == large else lg_kept).append(item)
                 say(f"  copies of different size (1.15 times the pixels or more): the user deleted the larger in {len(lg_del)}, the smaller in {len(lg_kept)}")
                 say(f"  the larger's score, deleted against kept: AUC {auc([x[2] for x in lg_del], [x[2] for x in lg_kept]):.3f}")
+                say(f"  the larger's score minus the smaller's, deleted against kept: AUC {auc([x[2] - x[3] for x in lg_del], [x[2] - x[3] for x in lg_kept]):.3f}")
                 say(f"  larger over the 1 % threshold: {sum(x[2] > t1 for x in lg_del)} of {len(lg_del)} deleted, {sum(x[2] > t1 for x in lg_kept)} of {len(lg_kept)} kept")
                 say(f"  larger over the 0.1 % threshold: {sum(x[2] > t01 for x in lg_del)} of {len(lg_del)} deleted, {sum(x[2] > t01 for x in lg_kept)} of {len(lg_kept)} kept")
                 say(f"  larger scoring over the smaller: {sum(x[2] > x[3] for x in lg_del)} of {len(lg_del)} deleted, {sum(x[2] > x[3] for x in lg_kept)} of {len(lg_kept)} kept")
@@ -305,11 +322,12 @@ def cmd_summary(a):
                     say(f"    {key[0]}, {key[1]}: {t[0]}; {t[1]}; {t[2]}; {t[3]}; {t[4]}; {t[5]}")
                 tot = np.sum(list(tally.values()), axis=0) if tally else [0] * 6
                 say(f"    all: {'; '.join(str(int(x)) for x in tot)}")
-    path = os.path.join(hd.results_dir(), "real-webp.tsv")
-    if os.path.isfile(path):
+    tables = sorted(f for f in os.listdir(hd.results_dir()) if f.startswith("real-webp") and f.endswith(".tsv"))
+    for path in (os.path.join(hd.results_dir(), f) for f in tables):
         rows = hd.read_tsv(path)
         methods = sorted({tuple(k.split(":")[:2]) for k in rows[0] if k.endswith(":mean")})
-        say(f"\nreal files of the archive: {len(rows)}")
+        say(f"\n#### {os.path.basename(path)}")
+        say(f"real files of the archive: {len(rows)}")
         for task, m in methods:
             t1, t01 = thresholds(task, m)
             say(f"== {task} {m} (mean pooling; made-set thresholds {t1} at 1 %, {t01} at 0.1 %)")
@@ -336,17 +354,22 @@ def cmd_summary(a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--gpu-wait", type=int, default=30, help="minutes to wait for free GPU memory before using the CPU")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("pairs")
     p.add_argument("runs", nargs="+")
     p.add_argument("--history", default="cnn-highpass")
     p.add_argument("--upscale", default="cnn-highpass")
+    p.add_argument("--out", help="write real-pairs-<this>.tsv")
+    p.add_argument("--all", action="store_true", help="also the pairs where the user did not delete just one of the two")
     p = sub.add_parser("webp")
     p.add_argument("listing")
     p.add_argument("--count", type=int, default=400)
     p.add_argument("--history", default="cnn-highpass")
+    p.add_argument("--out", help="write real-webp-<this>.tsv")
     sub.add_parser("summary")
     a = ap.parse_args()
+    hd.GPU_WAIT_MIN = a.gpu_wait
     {"pairs": cmd_pairs, "webp": cmd_webp, "summary": cmd_summary}[a.cmd](a)
 
 

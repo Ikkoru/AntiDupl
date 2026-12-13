@@ -39,17 +39,19 @@ Method
        of the layer and its effects; for a large pixel layer the box of
        its non-transparent pixels; grown by PAD pixels) is rendered on that
        box only, once as saved and once switched. The as-saved render must
-       equal the base there exactly, or the candidate is dropped; a change
-       that touches the box's edge inside the canvas is rendered again on
-       the whole canvas. A candidate with a box over BIG_BOX of the canvas
-       (a full-size layer, an adjustment, a group of them) is first
-       screened: the switched picture is rendered piece by piece in random
-       order and given up once more than MAX_SHARE has changed; what is
-       left is then rendered on the box of its change like the others.
-       Small boxes go first, then the screened ones from the top of the
-       layer stack down, each lot within a time budget tied to the file's
-       composite time. `--verify` checks every kept variant against a
-       composite of the whole canvas.
+       equal the base there exactly, or the candidate is dropped; a
+       difference of any size at the box's edge inside the canvas sends it
+       to a render of the whole canvas. A candidate with a box over
+       BIG_BOX of the canvas (a full-size layer, an adjustment, a group of
+       them) is first screened: the switched picture is rendered piece by
+       piece in random order and given up once more than MAX_SHARE has
+       changed; what is left is then rendered like the others, on the box
+       of everything that differs from the base. Small boxes go first,
+       then the screened ones from the top of the layer stack down, each
+       lot within a time budget tied to the file's composite time. A
+       variant is the base with the switched render pasted in; `--verify`
+       composites every kept variant on the whole canvas in one piece and
+       reports the largest difference from it, which must be 0.
     5. Changed pixels are those where a channel differs by more than
        CHANGE_LEVEL levels. A candidate passes when their share of the
        picture is between MIN_SHARE and MAX_SHARE, the change is clear
@@ -81,28 +83,38 @@ Output, in OUT (tagged as a cache: all of it is rebuilt from the archive)
     manifest.tsv (one row per variant), candidates.tsv (every candidate
     with its outcome and readings; a screened one given up early has the
     share found up to then)
-    index.tsv     one row per case
+    index.tsv     one row per pair: `base` and `variant` are its two
+                  pictures and `mask` its changed pixels (paths from OUT),
+                  then the variant's manifest row. Written when a build
+                  ends.
+    cases.tsv     one row per case; with rejected.tsv, what a build
+                  resumes from
     rejected.tsv  one row per file tried and not kept, with the reason and
                   the gate's readings
-    scores.tsv    `score`: every base~variant pair with the core's values
+    scores.tsv    `score`: index.tsv with the core's value under each
+                  search
 
 Usage
     py -3 layer_variants.py build MANIFEST OUT [--pylib DIR] [--workers 4]
         [--per-artist 12] [--per-post 2] [--tries 25] [--per-file 6]
         [--max-mb 300] [--max-mp 16] [--max-cost 600] [--mp-budget 24]
         [--cache-mb 1200] [--timeout 1800] [--hours H] [--limit N]
-        [--artist NAME] [--verify]
+        [--artist NAME] [--redo CASE ...] [--verify]
     py -3 layer_variants.py score OUT DLL_DIR USER_DIR [--core-search PY]
     py -3 layer_variants.py summary OUT [--ascii]
 
-    build   resumes: a source in index.tsv or rejected.tsv is not tried
-            again (one left out for its size, or missing, is), so a higher
-            --per-artist, --per-post or --tries extends the set. An artist
-            is given up after --tries files that gave no case, plus three
-            for every case the artist did give. One process
-            per file; --mp-budget caps the megapixels rendered at once (a
-            file counts as at least MIN_JOB_MP; a composite in one piece
-            peaks near 300 MB per megapixel).
+    build   resumes: a source in cases.tsv or rejected.tsv is not tried
+            again (one left out by this run's limits, or missing, is: the
+            reasons in STATIC), so a higher --per-artist, --per-post or
+            --tries extends the set. An artist is given up after --tries
+            files that gave no case, plus three for every case the artist
+            did give. One process per file; --mp-budget caps the megapixels
+            rendered at once (a file counts as at least MIN_JOB_MP; a
+            composite in one piece peaks near 300 MB per megapixel).
+            --redo deletes the cases named (a case is named after its
+            source's id in the manifest), with their scores, and renders
+            those sources again and nothing else: after a change to the
+            rendering or the choice, or to try a rejected file again.
     score   runs core_search.py on each case folder (masks filtered out)
             for Butteraugli, local colour and SSIM at sizes 128 and 32,
             keeps each run's pairs in OUT\\scores\\, and joins the
@@ -166,8 +178,8 @@ SIZES = (("under 0.1 %", 0.001, "minor"), ("0.1-1 %", 0.01, "minor"), ("1-5 %", 
 SIZE_NAMES = [name for name, _, _ in SIZES]
 SLOTS = ("under 0.1 %", "0.1-1 %", "under 0.1 %", "0.1-1 %", "1-5 %", "5-10 %")
 
-INDEX_FIELDS = ["case", "artist", "post", "source", "width", "height", "layers", "visible_layers", "tiled",
-                "gate_mad", "gate_off_share", "candidates", "passing", "variants", "seconds"]
+CASE_FIELDS = ["case", "artist", "post", "source", "width", "height", "layers", "visible_layers", "tiled",
+               "gate_mad", "gate_off_share", "candidates", "passing", "variants", "seconds"]
 REJECT_FIELDS = ["id", "artist", "source", "reason", "detail", "seconds"]
 # Reasons that depend on the run's limits or on the archive, not on the file
 STATIC = ("missing", "file size", "canvas size", "too slow")
@@ -177,6 +189,10 @@ MANIFEST_FIELDS = ["file", "mask", "source", "layer", "layer_kind", "psd_kind", 
 CANDIDATE_FIELDS = ["layer", "layer_kind", "psd_kind", "switched", "outcome", "box_share", "changed_share",
                     "bbox", "mean_diff", "max_diff", "changed_px", "strong_px", "local_mad", "local_off",
                     "seconds"]
+# index.tsv: the pair's files as paths from the set's folder, the picture's
+# size, then the variant's manifest row without its two file names.
+PAIR_FIELDS = ["case", "artist", "base", "variant", "mask", "width", "height"] \
+    + [name for name in MANIFEST_FIELDS if name not in ("file", "mask")]
 
 # Each search of `score`: its column, core_search.py's options, and the
 # thresholds the summary counts at (the algorithm's defaults and the
@@ -262,7 +278,7 @@ class Reject(Exception):
 
 
 def build_case(source, case_dir, a):
-    """Renders one file. Returns the result for index.tsv, or raises Reject."""
+    """Renders one file. Returns the result for cases.tsv, or raises Reject."""
     if a.pylib not in sys.path:
         sys.path.append(a.pylib)
     import logging
@@ -570,12 +586,14 @@ def build_case(source, case_dir, a):
         c["changed_share"] = count / pixels
         if count == 0:
             return "no change"
+        # A difference of any size at the box's edge inside the canvas: the
+        # layer may reach further than its box, and the variant is the base
+        # outside it.
+        if not whole and ((d[0].any() and box[1] > 0) or (d[:, 0].any() and box[0] > 0)
+                          or (d[-1].any() and box[3] < height) or (d[:, -1].any() and box[2] < width)):
+            return "reaches the box edge"
         rows = np.flatnonzero(mask.any(axis=1))
         cols = np.flatnonzero(mask.any(axis=0))
-        if not whole and ((rows[0] == 0 and box[1] > 0) or (cols[0] == 0 and box[0] > 0)
-                          or (rows[-1] == mask.shape[0] - 1 and box[3] < height)
-                          or (cols[-1] == mask.shape[1] - 1 and box[2] < width)):
-            return "reaches the box edge"
         inner = (int(cols[0]), int(rows[0]), int(cols[-1]) + 1, int(rows[-1]) + 1)
         bbox = (box[0] + inner[0], box[1] + inner[1], box[0] + inner[2], box[1] + inner[3])
         values = d[mask]
@@ -609,7 +627,9 @@ def build_case(source, case_dir, a):
     def screen(c):
         """Renders the switched picture piece by piece in random order until
         more than MAX_SHARE has changed. Returns the outcome, or None with
-        c["box"] set to the box of the change."""
+        c["box"] set to the box of everything that differs from the base:
+        also what differs by less than a changed pixel does, or the variant
+        would lack the faint rim of a soft change."""
         order = pieces(canvas)
         random.Random(c["layer"]).shuffle(order)
         layer = c["layer_obj"]
@@ -618,13 +638,13 @@ def build_case(source, case_dir, a):
         layer.visible = not old
         try:
             for piece in order:
-                mask = diff(direct(piece), crop(base, piece)) > CHANGE_LEVEL
-                found = int(mask.sum())
-                if not found:
+                d = diff(direct(piece), crop(base, piece))
+                differs = d > 0
+                if not differs.any():
                     continue
-                count += found
-                rows = np.flatnonzero(mask.any(axis=1))
-                cols = np.flatnonzero(mask.any(axis=0))
+                count += int((d > CHANGE_LEVEL).sum())
+                rows = np.flatnonzero(differs.any(axis=1))
+                cols = np.flatnonzero(differs.any(axis=0))
                 box = union(box, (piece[0] + int(cols[0]), piece[1] + int(rows[0]),
                                   piece[0] + int(cols[-1]) + 1, piece[1] + int(rows[-1]) + 1))
                 if count > MAX_SHARE * pixels:
@@ -816,12 +836,26 @@ def cmd_build(a):
     if os.path.isdir(work):
         shutil.rmtree(work)
     os.makedirs(work)
-    index_path = os.path.join(out, "index.tsv")
+    index_path = os.path.join(out, "cases.tsv")
     reject_path = os.path.join(out, "rejected.tsv")
     index = read_tsv(index_path)
+    # --redo: the cases named leave the set, with their scores and their
+    # rows in rejected.tsv, and the manifest rows of those ids are this
+    # run's only work.
+    redo = {f"{int(case):05d}" for case in a.redo or []}
+    if redo:
+        for case in sorted(redo):
+            shutil.rmtree(os.path.join(out, case), ignore_errors=True)
+            for name, _, _ in SEARCHES:
+                scored = os.path.join(out, "scores", f"{case}.{name}.tsv")
+                if os.path.exists(scored):
+                    os.remove(scored)
+        index = [r for r in index if r["case"] not in redo]
+        write_tsv(index_path, CASE_FIELDS, index)
     # A file left out for its size, or missing, is looked at again: the
     # limits are this run's.
-    rejected = [r for r in read_tsv(reject_path) if r["reason"] not in STATIC]
+    rejected = [r for r in read_tsv(reject_path)
+                if r["reason"] not in STATIC and f"{int(r['id']):05d}" not in redo]
     if os.path.exists(reject_path):
         write_tsv(reject_path, REJECT_FIELDS, rejected)
     done = {r["source"] for r in index} | {r["source"] for r in rejected}
@@ -832,14 +866,20 @@ def cmd_build(a):
     for r in rejected:
         failed_artist[r["artist"]] = failed_artist.get(r["artist"], 0) + 1
 
-    queues = {}
+    queues, forced = {}, []
     with open(a.manifest, encoding="utf-8", newline="") as f:
         for r in csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE):
             if r["status"] == "ok" and r["source"].lower().endswith((".psd", ".psb")) and r["source"] not in done:
                 artist = artist_of(r["source"])
+                if redo:
+                    if f"{int(r['id']):05d}" in redo:
+                        forced.append(r)
+                    continue
                 if a.artist and artist != a.artist:
                     continue
                 queues.setdefault(artist, []).append(r)
+    # Large pictures first, so the last ones fill the memory left over.
+    forced.sort(key=lambda r: int(r["width"]) * int(r["height"]))
     for queue in queues.values():
         queue.sort(key=lambda r: hashlib.sha1(r["source"].encode("utf-8")).hexdigest(), reverse=True)
 
@@ -862,6 +902,14 @@ def cmd_build(a):
         for job in running:
             flying[job["artist"]] = flying.get(job["artist"], 0) + 1
         mp_running = sum(job["mp"] for job in running)
+        if forced:
+            row = forced[-1]
+            mp = max(int(row["width"]) * int(row["height"]) / 1e6, MIN_JOB_MP)
+            if running and mp_running + mp > a.mp_budget:
+                return None
+            forced.pop()
+            artist = artist_of(row["source"])
+            return {"row": row, "artist": artist, "post": (artist, post_of(row["source"])), "mp": mp}
         for artist in sorted(queues, key=lambda x: (kept_artist.get(x, 0) + flying.get(x, 0), x)):
             queue = queues[artist]
             if kept_artist.get(artist, 0) + flying.get(artist, 0) >= a.per_artist:
@@ -931,9 +979,18 @@ def cmd_build(a):
             final = os.path.join(out, job["case"])
             if os.path.isdir(final):
                 shutil.rmtree(final)
-            os.replace(job["dir"], final)
-            append_tsv(index_path, INDEX_FIELDS, dict(result, case=job["case"], artist=job["artist"],
-                                                      post=job["post"][1], source=row["source"]))
+            # Another program (a virus scanner, an indexer) can hold a new
+            # picture open for a moment, and Windows then refuses the move.
+            for attempt in range(60):
+                try:
+                    os.replace(job["dir"], final)
+                    break
+                except PermissionError:
+                    if attempt == 59:
+                        raise
+                    time.sleep(1)
+            append_tsv(index_path, CASE_FIELDS, dict(result, case=job["case"], artist=job["artist"],
+                                                     post=job["post"][1], source=row["source"]))
             kept_artist[job["artist"]] = kept_artist.get(job["artist"], 0) + 1
             kept_post[job["post"]] = kept_post.get(job["post"], 0) + 1
             kept_now += 1
@@ -968,16 +1025,23 @@ def cmd_build(a):
         time.sleep(0.5)
     shutil.rmtree(work, ignore_errors=True)
     index = sorted(read_tsv(index_path), key=lambda r: r["case"])
-    write_tsv(index_path, INDEX_FIELDS, index)
-    print(f"{len(index)} cases, {sum(int(r['variants']) for r in index)} variants")
+    write_tsv(index_path, CASE_FIELDS, index)
+    pairs = all_variants(out)
+    write_tsv(os.path.join(out, "index.tsv"), PAIR_FIELDS, pairs)
+    print(f"{len(index)} cases, {len(pairs)} variants")
 
 
 def all_variants(out):
-    """Every variant's manifest row, with its case and artist."""
+    """Every pair: the variant's manifest row with its case, artist, the
+    picture's size and the three files' paths from the set's folder (`file`
+    keeps the variant's name inside the case)."""
     rows = []
-    for case in sorted(read_tsv(os.path.join(out, "index.tsv")), key=lambda r: r["case"]):
+    for case in sorted(read_tsv(os.path.join(out, "cases.tsv")), key=lambda r: r["case"]):
         for row in read_tsv(os.path.join(out, case["case"], "manifest.tsv")):
-            rows.append(dict(row, case=case["case"], artist=case["artist"]))
+            rows.append(dict(row, case=case["case"], artist=case["artist"], width=case["width"],
+                             height=case["height"], base=os.path.join(case["case"], "base.png"),
+                             variant=os.path.join(case["case"], row["file"]),
+                             mask=os.path.join(case["case"], row["mask"])))
     return rows
 
 
@@ -985,7 +1049,7 @@ def cmd_score(a):
     out = os.path.abspath(a.out)
     scores = os.path.join(out, "scores")
     os.makedirs(scores, exist_ok=True)
-    cases = sorted(r["case"] for r in read_tsv(os.path.join(out, "index.tsv")))
+    cases = sorted(r["case"] for r in read_tsv(os.path.join(out, "cases.tsv")))
     for case in cases:
         for name, options, _ in SEARCHES:
             tsv = os.path.join(scores, f"{case}.{name}.tsv")
@@ -1003,6 +1067,8 @@ def cmd_score(a):
         print(case, flush=True)
     rows = []
     for row in all_variants(out):
+        if row["case"] not in cases:
+            continue  # a case a build added while this ran: the next run's
         for name, _, _ in SEARCHES:
             row[name] = ""
             with open(os.path.join(scores, f"{row['case']}.{name}.tsv"), encoding="utf-8") as f:
@@ -1013,8 +1079,7 @@ def cmd_score(a):
                     if names == {"base.png", row["file"].lower()}:
                         row[name] = cells[0]
         rows.append(row)
-    fields = ["case", "artist"] + MANIFEST_FIELDS + [name for name, _, _ in SEARCHES]
-    write_tsv(os.path.join(out, "scores.tsv"), fields, rows)
+    write_tsv(os.path.join(out, "scores.tsv"), PAIR_FIELDS + [name for name, _, _ in SEARCHES], rows)
     print(f"{len(rows)} pairs in scores.tsv")
 
 
@@ -1028,7 +1093,7 @@ def table(title, head, rows):
 
 def cmd_summary(a):
     out = os.path.abspath(a.out)
-    index = read_tsv(os.path.join(out, "index.tsv"))
+    index = read_tsv(os.path.join(out, "cases.tsv"))
     rejected = read_tsv(os.path.join(out, "rejected.tsv"))
     variants = all_variants(out)
 
@@ -1062,6 +1127,18 @@ def cmd_summary(a):
         table(f"Per {key}", [key, "variants"] + SIZE_NAMES,
               [[value, len(rows)] + sizes(rows) for value, rows in sorted(groups.items())])
     table("Files not kept", ["reason", "files"], sorted(count(rejected, "reason").items(), key=lambda x: -x[1]))
+    outcomes, kinds = {}, {}
+    for case in index:
+        for row in read_tsv(os.path.join(out, case["case"], "candidates.tsv")):
+            outcome = "chosen" if row["outcome"].startswith("chosen") else row["outcome"].split(":")[0]
+            kind = row["layer_kind"] + (", hidden" if row["switched"] == "on" else "")
+            outcomes.setdefault(outcome, {})
+            outcomes[outcome][kind] = outcomes[outcome].get(kind, 0) + 1
+            kinds[kind] = kinds.get(kind, 0) + 1
+    kinds = sorted(kinds, key=lambda kind: -kinds[kind])
+    table("Candidates of the kept files, by outcome and layer kind", ["outcome", "all"] + kinds,
+          [[outcome, sum(got.values())] + [got.get(kind, 0) for kind in kinds]
+           for outcome, got in sorted(outcomes.items(), key=lambda x: -sum(x[1].values()))])
 
     scored = read_tsv(os.path.join(out, "scores.tsv"))
     if not scored:
@@ -1089,8 +1166,8 @@ def cmd_summary(a):
                   [key, "pairs"] + [f"<= {t}" for t in thresholds] + ["min", "10 %", "median", "90 %", "max"], rows)
     lowest = sorted(scored, key=lambda row: value(row, "butteraugli"))[:a.lowest]
     table(f"The {a.lowest} lowest under Butteraugli",
-          ["case", "file", "butteraugli", "local_colour", "ssim128", "share %", "kind", "switched", "layer"],
-          [[r["case"], r["file"], r["butteraugli"], r["local_colour"], r["ssim128"], r["changed_share"],
+          ["variant", "butteraugli", "local_colour", "ssim128", "share %", "kind", "switched", "layer"],
+          [[r["variant"], r["butteraugli"], r["local_colour"], r["ssim128"], r["changed_share"],
             r["layer_kind"], r["switched"], show(r["layer"])] for r in lowest])
 
 
@@ -1116,6 +1193,7 @@ def main():
     b.add_argument("--hours", type=float)
     b.add_argument("--limit", type=int)
     b.add_argument("--artist")
+    b.add_argument("--redo", nargs="+", metavar="CASE")
     b.add_argument("--verify", action="store_true")
     b.set_defaults(run=cmd_build)
 
