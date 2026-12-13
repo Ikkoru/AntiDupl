@@ -205,7 +205,7 @@ def main():
     ap.add_argument("--missed-at")
     ap.add_argument("--groups")
     ap.add_argument("--negatives", action="store_true")
-    ap.add_argument("--butteraugli", default=r"C:\Portable Programs\libjxl\bin\butteraugli_main.exe")
+    ap.add_argument("--butteraugli", default="butteraugli_main", help="libjxl's butteraugli_main, when it is not on PATH")
     ap.add_argument("--workers", type=int, default=2)
     a = ap.parse_args()
     research = os.path.abspath(a.research)

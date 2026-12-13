@@ -49,7 +49,8 @@ mapped corner of b from the true box's, as a share of a's long side), hull
 (the inliers' convex hull as a share of b's area), the seconds to load,
 extract and match, and the device.
 
-Run with a Python that has torch (PhotoMapAI's, with -I -B); OpenCV and
+Run with a Python that has torch (with -I -B, so that only the folders
+below add packages to it); OpenCV and
 kornia are read from <research>\\pylib, weights from <research>\\models
 (names and sources in <research>\\results\\crop-matchers\\README.md).
 """

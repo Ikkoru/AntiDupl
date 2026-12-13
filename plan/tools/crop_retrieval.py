@@ -39,7 +39,7 @@ A gallery picture that SSCD puts within RELATED of a query's source, whole
 against whole, is another version of it: it is left out of that query's
 ranking, neither a hit nor a distractor.
 
-Run with a Python that has torch and timm (PhotoMapAI's, with -I -B).
+Run with a Python that has torch and timm (with -I -B).
 """
 import argparse
 import csv
@@ -128,16 +128,15 @@ def stage_sscd(data, device, batch):
     out = os.path.join(data.cache, "sscd.npz")
     if os.path.exists(out):
         return
-    half = device == "cuda"
+    # Float32 on every device: in float16 this model gives every picture the
+    # same descriptor (two different pictures come out at a cosine of 1).
     model = torch.jit.load(os.path.join(data.research, "models", "sscd", "sscd_disc_mixup.torchscript.pt"), map_location=device).eval()
-    if half:
-        model = model.half()
     wins = windows()
 
     def embed(arrays):
         parts = []
         for chunk in batches(arrays, batch):
-            parts.append(torch.nn.functional.normalize(model(to_tensor(chunk, device, half)).float(), dim=1).cpu().numpy())
+            parts.append(torch.nn.functional.normalize(model(to_tensor(chunk, device, False)).float(), dim=1).cpu().numpy())
         return np.concatenate(parts)
 
     def squash(im):
@@ -417,8 +416,10 @@ def stage_rank(data, device, words):
         for i, q in enumerate(data.queries):
             rel = related[q["source"]]
             for name, scores in methods.items():
+                # A source the fit never saw (not among the SV_TOP) ranks last, not next after them.
+                rank = rank_of(scores[i], q["source"], rel) if scores[i][q["source"]] >= 0 or name != "bow+fit" else n_g - int(rel.sum())
                 f.write(f"{q['id']}\t{q['group']}\t{q['note'] or q['group']}\t{q['share']}\t{q['variant']}\t{q['mirror']}\t{name}\t"
-                        f"{rank_of(scores[i], q['source'], rel)}\t{n_g - int(rel.sum())}\t{int(rel.sum())}\n")
+                        f"{rank}\t{n_g - int(rel.sum())}\t{int(rel.sum())}\n")
     with open(os.path.join(data.cache, "sift.tsv"), encoding="utf-8") as f:
         sift_seconds = float(f.read().split("\t")[1])
     with open(os.path.join(out_dir, "retrieval-cost.tsv"), "w", encoding="utf-8", newline="\n") as f:

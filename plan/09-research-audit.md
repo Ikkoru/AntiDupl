@@ -41,7 +41,7 @@ Found while building the experiments; each changes how far earlier numbers can b
 | Method | Only the map's maximum and 3-norm were used | an edit is local and a codec's noise is everywhere: the map's shape says which, the maximum does not | [Explained residual](#explained-residual) (map statistics) |
 | Method | Dense features of a vision model (patch tokens) never tried; only whole-image embeddings, which ignore edits by design | a changed expression is a few pixels and a large change of meaning | [Alternatives to Butteraugli](#alternatives-to-butteraugli) |
 | Method | FLIP and ColorVideoVDP never tried; LPIPS, DISTS and PieAPP only as whole-image means | fault 3 above | [Alternatives to Butteraugli](#alternatives-to-butteraugli) |
-| Method | The aligned search's keypoints and index were compared with OpenCV's ORB and AKAZE only; no learned matcher, no retrieval stage | 42 to 89 of 180 test crops found, by level; nearly every pair of one artist's drawings passes the index | [Crop matchers](#crop-matchers) |
+| Method | The aligned search's keypoints and index were compared with OpenCV's ORB and AKAZE only; no learned matcher, no retrieval stage | 42 to 89 of the 120 test crops of 10 % or less found, by level; nearly every pair of one artist's drawings passes the index | [Crop matchers](#crop-matchers) |
 | Method | No learned detector for what the hand-made ones cannot see: a WebP or AVIF history, an AI upscale | [07](07-settings-study.md) and [08](08-lower-quality.md) end both at "no method" | [Learned detectors](#learned-detectors-for-a-lossy-history-and-for-upscales) |
 | Method | Learned JPEG decoders dismissed as inventing detail, though projected into the file's quantisation intervals they would be as constrained as jpegQS ([08](08-lower-quality.md)'s own note) | jpegQS brings back no faint detail; whether anything constrained can is open | [Learned restorers](#learned-jpeg-restorers-held-to-the-files-quantisation) |
 | Variation | Local colour: one colour space (B, G, R), one block size, the maximum; no masking by local activity; the gate's 10 % taken from four illustrations | it is the candidate gate of both perceptual searches, and T55's missed copies sat above it | [Local colour](#local-colour-the-gate-and-its-variations) |
@@ -203,6 +203,37 @@ On samples of the pairs (the ones every judgement turns on first, then a random 
 * **Where an alternative helps is the processed copies** (brightened, saturated, sharpened, blurred), which Butteraugli puts among the versions: Butteraugli with ColorVideoVDP's box mean leaves 3 versions before the last plain or processed copy where Butteraugli alone leaves 80. Those 3 are the study's hardest version (a 61×64 px change) and a signature against the 12 % copies: the pairs that must not be missed. The explained residual does the same job and leaves 1 ([above](#explained-residual)), so no second metric is needed for it.
 * **Cost**, per pair on this PC: Butteraugli with SSIMULACRA2 2.5 s of a core through libjxl's programs, FLIP 0.7 s, ColorVideoVDP 0.45 s and DINOv2 0.15 s on the GPU.
 * **Not done**: the learned and classic tables are samples (4,978 and 2,361 pairs); DINOv2 only as ViT-S with three blocks; ColorVideoVDP with one display model; and all of it on the study's four illustrations.
+
+## Crop matchers
+
+Whether the aligned search (mode 5) misses crops because of its keypoints (FAST corners with upright BRIEF, matched through a bit index), and whether something stronger finds them without aligning pictures that are not crops. The workspace's `Research\results\crop-matchers\README.md` has the method, every table (`tables.md`), licences and costs; `Research\set-crops\README.md` the sets. The counts below were taken again from the raw tables.
+
+**Sets** (`crop_set.py`): the level table's 180 test crops, rebuilt; 630 made crops of 30 pictures of three kinds, 50 to 1 % of the area, cut out, halved or fitted to a size, 90 of them mirrored; 192 large crops of the study's originals against the original and five copies; 414 pairs that must not align (268 with nothing in common, 146 that share a part: a logo, a line of text, a page template); the 44 pairs of a real run; the user's 15 cases. A matcher *finds* a crop when it aligns it (10 or more inliers whose hull covers a tenth of the crop) with the mapped corners within 1 % of the true box; the search when it reports the pair at 12 or less.
+
+| Method | Test crops (180) | Made crops, not mirrored (540) | of them 5 % / 2 % / 1 % of the picture (90 each) |
+|---|---|---|---|
+| aligned search, level 1 | 102 | 330 | 56 / 13 / 0 |
+| aligned search, level 2 | 113 | 373 | 71 / 29 / 9 |
+| aligned search, level 3 | 140 | 422 | 77 / 54 / 24 |
+| aligned search, level 4 | 149 | 455 | 87 / 64 / 37 |
+| SIFT, mutual nearest neighbours, 1,536 px, 2,000 keypoints | 126 | 480 | 89 / 72 / 52 |
+| SIFT, 2,048 px, 8,000 keypoints | 135 | 504 | 89 / 80 / 65 |
+| the same with the contrast threshold at a quarter | 147 | 513 | 89 / 81 / 73 |
+| SIFT with LightGlue | 106 | 451 | 83 / 57 / 43 |
+| ALIKED with LightGlue, 1,536 px, several scales | 139 | 464 | 87 / 64 / 43 |
+| DISK with LightGlue, the same | 131 | 467 | 87 / 63 / 47 |
+| SuperPoint with LightGlue, the same | 124 | 429 | 82 / 53 / 26 |
+| XFeat's own dense matcher | 117 | 372 | 76 / 22 / 9 |
+| EfficientLoFTR, 832 px | 73 | 275 | 26 / 1 / 0 |
+
+* **The keypoints are the weak part, not the fit or the score.** SIFT at 2,048 px finds more made crops than the search's highest level, and nearly all of the gain is under 5 % of the picture (65 to 73 of the 90 crops of 1 %, against 0 to 37). Every crop it aligns that level 4 misses passes the search's own Butteraugli score at 12 or less after the refinement.
+* **No learned matcher beats SIFT**, and each has costs SIFT has not: a model runtime and in practice a GPU, 0.5 to 2 MB of descriptors a picture against 230 to 400 KB (the search's own: 36 to 288 KB), and inliers between two different drawings by one artist (up to 63, where SIFT with the ratio test never reaches 12).
+* **False alignments**: of the 414 pairs that must not align the search reports none; SIFT aligns none, with the lowered threshold two (a shared page template); the learned ones 3 to 12. The score turns those down: the lowest among the ones scored is 151.
+* **Mirrored and turned crops**: the search finds none of the 90 mirrored crops at any level, also with its transformed search on. SIFT finds 88, either by mirroring the crop or by reordering the stored descriptors, which needs a second matching pass and no second extraction; turned by a quarter it finds 504 of 540, as upright.
+* **The user's 15 cases are a scoring matter, not an alignment one.** Every feature method aligns all 15 with hundreds of inliers; the search reports 1 at 12 or less. Overlaying shows why: one of the five "crops" is a plain crop (4.9), the others are regraded (37 to 68 after alignment; 17 to 46 with a colour fit), the watermarked ones score 87 to 146, the composites over 140. The same holds for the real run: the matchers align 43 of the 44 pairs and the 9 the search finds are the 9 that pass the score; the other 34 are translated pages.
+* **Candidates** (`crop_retrieval.py`; the true source's rank among 3,034 pictures for 810 crops): SSCD descriptors of 59 windows a picture put it first for 97 % of the unmirrored crops and within ten for 99 % (87 % and 91 % for crops of 1 %); of the whole picture alone, 53 % and 65 %; DINOv2 windows 56 % and 71 %; a bag of RootSIFT words 60 % and 69 %. Measured as a ranking only, and not on thousands of pictures by one artist.
+* **What it recommends**, in the README in full: (1) scale-space keypoints with a direction and a gradient-histogram description at 2,048 px in place of FAST and upright BRIEF, keeping the refinement and the score; expected 92 % of crops like the made ones instead of 60 % (level 1) to 84 % (level 4), at a slower extraction, 132 bytes a keypoint instead of 36, and a new candidate stage, since the bit index does not carry over. (2) Mirrored crops by reordered descriptors. (3) SSCD windows as the candidate stage if the pairing is the larger cost. (4) Pairs that align and fail the score shown as their own kind of result: that is what would surface the user's regraded, watermarked and variant cases.
+* **Not done**: no search was run end to end with another matcher (the matchers were given the pairs, the search ran on folders of 2 to 28 files, where its index lets most through); the times were taken on a loaded machine and the search's own extraction time was not isolated; the mirrored matching was not tried on the pairs that must not align; DeDoDe and the learned mirror run stopped part-way.
 
 ## Tools
 

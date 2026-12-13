@@ -425,8 +425,10 @@ def main():
         na = [int(r["na"]) for r in m.rows if r["na"]]
         nb = [int(r["nb"]) for r in m.rows if r["nb"]]
         per = DESCRIPTOR_BYTES.get(m.name.split("+")[0].split("@")[0])
-        # SIFT with the mutual matcher runs no model: the device asked for is not used.
-        device = "cpu" if m.name.split("@")[0] in ("sift+mnn", "siftlow+mnn") else m.rows[0]["device"] if m.rows else ""
+        # SIFT's features are OpenCV's, on the CPU whatever the device: only the matcher runs there.
+        device = m.rows[0]["device"] if m.rows else ""
+        if m.name.startswith("sift") and device != "cpu":
+            device = f"cpu, matcher on {device}"
         rows.append([m.name, device, median(positive(m.rows, "t_extract_a"), 1000), median(positive(m.rows, "t_extract_b"), 1000),
                      median(positive(m.rows, "t_match"), 1000), median(na), median(nb),
                      f"{round(statistics.median(na) * (per + PLACE_BYTES)):,}" if per and na else "the picture itself"])
@@ -434,10 +436,12 @@ def main():
     timing = defaultdict(dict)
     for path in sorted(glob.glob(os.path.join(here, "timing-*", "pairs-*.tsv"))):
         data = read_tsv(path)
-        timing[os.path.basename(path)[6:-4]][os.path.basename(os.path.dirname(path))[7:]] = (
-            median(positive(data, "t_extract_a"), 1000), median(positive(data, "t_match"), 1000), len(data))
+        if data:
+            timing[os.path.basename(path)[6:-4]][os.path.basename(os.path.dirname(path))[7:]] = (
+                median(positive(data, "t_extract_a"), 1000), median(positive(data, "t_match"), 1000), len(data))
     if timing:
-        out.append("One sample of pairs timed alone, per device: extract a, ms / match and fit, ms.\n")
+        out.append("One sample of pairs timed alone, per device: extract a, ms / match and fit, ms. SIFT's features are taken on the CPU in both "
+                   "columns; the device is its matcher's.\n")
         devices = sorted({d for v in timing.values() for d in v})
         out.append(table(["Method"] + devices + ["pairs"],
                          [[name] + [" / ".join(v[d][:2]) if d in v else "-" for d in devices] + [max(x[2] for x in v.values())] for name, v in timing.items()]))
