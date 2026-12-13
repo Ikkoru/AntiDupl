@@ -39,7 +39,11 @@ import sys
 import tempfile
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFile, ImageFilter, ImageFont
+
+# Pillow's JPEG encoder fails ("broken data stream") when an optimised
+# or high-quality save of a tiny picture outgrows its default buffer.
+ImageFile.MAXBLOCK = 1 << 22
 
 Image.MAX_IMAGE_PIXELS = None
 CJXL = os.environ.get("CJXL", "cjxl")
