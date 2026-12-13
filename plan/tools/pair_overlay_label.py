@@ -8,7 +8,11 @@ resolution, for testing a measure on real pairs nobody has judged yet
                  second upload)
   version-exact  two lossless files of one size that are the same within
                  EXACT_LEVELS everywhere but in part of the picture (at most
-                 VERSION_SHARE_MAX of it): no re-save does that, an edit does
+                 VERSION_SHARE_MAX of it), and differ there by STRONG_LEVELS
+                 or more somewhere: no re-save does that, an edit does
+  faint-exact    the same, but nowhere by STRONG_LEVELS: a palette entry
+                 shifted, a few pixels a shade off. Proven different files,
+                 not proven a version an eye would see: reported apart
   copy-likely    one size, or one aspect ratio with the larger reduced by an
                  exact area average: differences everywhere small (no
                  STRONG_LEVELS cluster, 99th percentile up to COPY_P99_MAX)
@@ -107,7 +111,7 @@ def label(row):
     if out["animated"] and na != nb:
         out.update(label="unknown", why="frame counts differ")
     elif lossless and changed <= VERSION_SHARE_MAX:
-        out.update(label="version-exact", why=f"{changed:.4%} of the pixels differ")
+        out.update(label="version-exact" if strong.any() else "faint-exact", why=f"{changed:.4%} of the pixels differ")
     elif group >= CLUSTER_MIN and p90 <= QUIET_LEVELS:
         out.update(label="version-likely", why=f"cluster of {group} strong pixels")
     elif group < 4 and p99 <= COPY_P99_MAX:
