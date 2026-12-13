@@ -27,6 +27,11 @@ masked (shown, plus "Ignore areas with transparency in both images").
   white-lines-blank    a white drawing on transparency and a plain white JPEG:
                        no pair (filled with white it would be blank; masked,
                        the drawing is one colour)
+  pale-shapes-square   a white drawing on transparency and a plain square of
+                       a pale colour a little off white: no pair (the square
+                       is one colour under the drawing too, so it shows
+                       nothing of it; filled with the square's colour the
+                       drawing would be faint enough to pass)
   bmp-unused-alpha     a 32-bit BMP whose fourth byte is 0 everywhere, and the
                        same picture as a 24-bit PNG: a pair (the BMP is opaque)
 
@@ -67,6 +72,7 @@ EXPECTED = {
     "shared-strip": (False, True, False),
     "white-lines": (False, True, False),
     "white-lines-blank": (False, True, False),
+    "pale-shapes-square": (False, False, False),
     "bmp-unused-alpha": (True, True, True),
 }
 # Searched without turns and mirrors: turned 180 degrees the two halves
@@ -168,6 +174,9 @@ def make(out):
     case("white-lines", [("a.png", white_lines(2), {}), ("b.png", white_lines(3), {})])
     case("white-lines-blank", [("a.png", white_lines(2), {}),
                                ("b.jpg", Image.new("RGB", (W, H), (255, 255, 255)), {"quality": 92})])
+    # Black under the transparency, so that ignored it is no pair either.
+    case("pale-shapes-square", [("a.png", with_hidden(white_lines(2), (0, 0, 0)), {}),
+                                ("b.png", Image.new("RGB", (W, H), (247, 224, 226)), {})])
     # 32-bit BI_RGB BMP, bottom-up, fourth byte 0: the picture over white.
     flat = np.asarray(over(a, (255, 255, 255)))
     d = os.path.join(out, "bmp-unused-alpha")

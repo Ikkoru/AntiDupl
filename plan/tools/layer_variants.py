@@ -100,6 +100,7 @@ Usage
         [--max-mb 300] [--max-mp 16] [--max-cost 600] [--mp-budget 24]
         [--cache-mb 1200] [--timeout 1800] [--hours H] [--limit N]
         [--artist NAME] [--redo CASE ...] [--verify]
+    py -3 layer_variants.py check OUT
     py -3 layer_variants.py score OUT DLL_DIR USER_DIR [--core-search PY]
     py -3 layer_variants.py summary OUT [--ascii]
 
@@ -115,6 +116,10 @@ Usage
             source's id in the manifest), with their scores, and renders
             those sources again and nothing else: after a change to the
             rendering or the choice, or to try a rejected file again.
+    check   reads every pair of index.tsv back from its three files: the
+            mask is 1-bit and is exactly the pixels differing by more than
+            CHANGE_LEVEL, and its count, share, box and largest difference
+            are index.tsv's. Exits 1 on a problem.
     score   runs core_search.py on each case folder (masks filtered out)
             for Butteraugli, local colour and SSIM at sizes 128 and 32,
             keeps each run's pairs in OUT\\scores\\, and joins the
@@ -122,8 +127,9 @@ Usage
             folder for the engine. A pair the core does not report is
             above the search threshold and gets an empty value.
     summary prints the counts per artist, size, kind and direction, the
-            rejection reasons, and from scores.tsv the pairs at or under
-            each algorithm's thresholds.
+            rejection reasons, every candidate's outcome by layer kind,
+            and from scores.tsv the pairs at or under each algorithm's
+            thresholds.
 
 psd-tools comes from --pylib (default: the workspace's
 Research\\pylib\\psd, `pip install --target ... --only-binary=:all:
@@ -853,9 +859,10 @@ def cmd_build(a):
         index = [r for r in index if r["case"] not in redo]
         write_tsv(index_path, CASE_FIELDS, index)
     # A file left out for its size, or missing, is looked at again: the
-    # limits are this run's.
+    # limits are this run's. A --redo run looks at no other file, and
+    # keeps those rows.
     rejected = [r for r in read_tsv(reject_path)
-                if r["reason"] not in STATIC and f"{int(r['id']):05d}" not in redo]
+                if f"{int(r['id']):05d}" not in redo and (redo or r["reason"] not in STATIC)]
     if os.path.exists(reject_path):
         write_tsv(reject_path, REJECT_FIELDS, rejected)
     done = {r["source"] for r in index} | {r["source"] for r in rejected}
@@ -1083,6 +1090,50 @@ def cmd_score(a):
     print(f"{len(rows)} pairs in scores.tsv")
 
 
+def cmd_check(a):
+    """Checks every pair of index.tsv from its files alone."""
+    import numpy as np
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = None
+    out = os.path.abspath(a.out)
+    rows = read_tsv(os.path.join(out, "index.tsv"))
+    bad = faint = 0
+    base_path = base = None
+    for row in rows:
+        problems = []
+        if row["base"] != base_path:
+            base_path = row["base"]
+            base = np.asarray(Image.open(os.path.join(out, base_path)).convert("RGB")).astype(np.int16)
+        variant = np.asarray(Image.open(os.path.join(out, row["variant"])).convert("RGB")).astype(np.int16)
+        picture = Image.open(os.path.join(out, row["mask"]))
+        if picture.mode != "1":
+            problems.append("mask mode " + picture.mode)
+        mask = np.asarray(picture.convert("1"))
+        if base.shape != variant.shape or base.shape[:2] != mask.shape:
+            problems.append("sizes differ")
+        elif not mask.any():
+            problems.append("empty mask")
+        else:
+            d = np.abs(base - variant).max(axis=2)
+            ys, xs = np.flatnonzero(mask.any(axis=1)), np.flatnonzero(mask.any(axis=0))
+            for name, wrong in (
+                    ("size", (base.shape[1], base.shape[0]) != (int(row["width"]), int(row["height"]))),
+                    ("mask is not the pixels over CHANGE_LEVEL", not np.array_equal(d > CHANGE_LEVEL, mask)),
+                    ("changed_px", int(mask.sum()) != int(row["changed_px"])),
+                    ("changed_share", abs(100.0 * mask.sum() / mask.size - float(row["changed_share"])) > 1e-4),
+                    ("bbox", f"{xs[0]},{ys[0]},{xs[-1] + 1},{ys[-1] + 1}" != row["bbox"]),
+                    ("max_diff", int(d[mask].max()) != int(row["max_diff"]))):
+                if wrong:
+                    problems.append(name)
+            faint += bool(((d > 0) & ~mask).any())
+        if problems:
+            bad += 1
+            print(row["variant"], "; ".join(problems), flush=True)
+    print(f"{len(rows)} pairs checked, {bad} with problems; {faint} variants also differ from the base "
+          f"by up to {CHANGE_LEVEL} levels outside the mask")
+    sys.exit(1 if bad else 0)
+
+
 def table(title, head, rows):
     print(f"\n{title}\n")
     print("| " + " | ".join(head) + " |")
@@ -1215,6 +1266,10 @@ def main():
     s.add_argument("--core-search", default=os.path.join(HERE, "core_search.py"))
     s.add_argument("--threads", type=int, default=4)
     s.set_defaults(run=cmd_score)
+
+    c = sub.add_parser("check")
+    c.add_argument("out")
+    c.set_defaults(run=cmd_check)
 
     m = sub.add_parser("summary")
     m.add_argument("out")
