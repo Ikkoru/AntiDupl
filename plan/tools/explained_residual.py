@@ -10,7 +10,8 @@ compares (the longest side at most --side, by an exact area average, as
 the core's AreaResize):
 
 1. size: the larger image reduced to the smaller's size by each of
-   several filters (Lanczos, area, nearest, point-sampled bilinear), the
+   several filters (Lanczos, area, nearest, point-sampled bilinear,
+   Lanczos in linear light), the
    one the fit below leaves the least error for kept;
 2. colour (optional, bounded): a 3x4 matrix fitted on 16x reduced
    copies, used only within the COLOUR_* limits, so a brightness or
@@ -49,7 +50,7 @@ differ in aspect ratio by over ASPECT_TOLERANCE get skip=aspect: this
 tool does not align. Resumes: ids already in the output are left out.
 
     py -3 explained_residual.py pairs.tsv out.tsv --libjxl <bin folder>
-        [--workers 10] [--side 768] [--limit N] [--starts lanczos,box,nearest,point]
+        [--workers 10] [--side 768] [--limit N] [--starts lanczos,box,nearest,point,linear]
 
 --starts names the filters step 1 may try: with a set whose copies were
 made by one of them, leaving that one out shows what the kernel of step 3
@@ -87,7 +88,7 @@ INTENSITY = "400"           # the core's BUTTERAUGLI_INTENSITY_TARGET
 COLOUR_DIAGONAL = (0.80, 1.25)
 COLOUR_OFF_DIAGONAL = 0.15
 COLOUR_OFFSET = 20.0
-STARTS = ("lanczos", "box", "nearest", "point")
+STARTS = ("lanczos", "box", "nearest", "point", "linear")
 
 LIBJXL = ""
 SIDE = 768
