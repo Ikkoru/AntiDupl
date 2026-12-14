@@ -14,8 +14,9 @@ it ("other").
   <format>-still         an animation and a still picture of its shown
                          frame: other
   <format>-reencoded     one animation written twice, in other bytes: same
-  gif-other-timing       the same frames, other delays: other
+  gif-other-timing       the same frames, other delays: other (webp too)
   gif-other-loop         the same frames, played once or for ever: other
+                         (webp too)
   gif-transparent        an animation with transparency written twice, in
                          other bytes: same
   tiff-other-pages       two TIFF files with the same first page and
@@ -24,7 +25,8 @@ it ("other").
 
 The formats: gif, apng (no -reencoded: the core hashes an APNG's frames as
 stored, so only the same bytes are the same animation), avif (no
--reencoded: lossy), and jxl with --libjxl (cjxl makes the files).
+-reencoded: lossy), webp (lossless), and jxl with --libjxl (cjxl makes
+the files).
 
     py -3 animation_cases.py <bin\\Release> <new scratch folder> [--libjxl DIR] [--butteraugli]
 
@@ -152,6 +154,28 @@ def make(out, libjxl):
     d = folder("avif-still", False)
     one[0].save(os.path.join(d, "a.avif"), save_all=True, append_images=one[1:], duration=100, quality=90)
     shown(os.path.join(d, "a.avif")).save(os.path.join(d, "b.png"))
+
+    def save_webp(path, fr, **kw):
+        kw.setdefault("duration", 100)
+        kw.setdefault("loop", 0)
+        fr[0].save(path, save_all=True, append_images=fr[1:], lossless=True, **kw)
+
+    d = folder("webp-other-frames", False)
+    save_webp(os.path.join(d, "a.webp"), one)
+    save_webp(os.path.join(d, "b.webp"), two)
+    d = folder("webp-still", False)
+    save_webp(os.path.join(d, "a.webp"), one)
+    shown(os.path.join(d, "a.webp")).save(os.path.join(d, "b.png"))
+    d = folder("webp-reencoded", True)
+    save_webp(os.path.join(d, "a.webp"), one)
+    save_webp(os.path.join(d, "b.webp"), one, method=6, minimize_size=True)
+    different_bytes(os.path.join(d, "a.webp"), os.path.join(d, "b.webp"))
+    d = folder("webp-other-timing", False)
+    save_webp(os.path.join(d, "a.webp"), one)
+    save_webp(os.path.join(d, "b.webp"), one, duration=40)
+    d = folder("webp-other-loop", False)
+    save_webp(os.path.join(d, "a.webp"), one)
+    save_webp(os.path.join(d, "b.webp"), one, loop=1)
 
     if libjxl:
         cjxl = os.path.join(libjxl, "cjxl.exe")
