@@ -81,13 +81,41 @@
         <member name="F:AntiDupl.NET.Core.CoreImageInfo.jpegTrace">
             <summary>The IJG quality of the strongest JPEG save the pixels show, whatever the format now; 0 when none.</summary>
         </member>
-        <member name="M:AntiDupl.NET.Core.CoreImageInfo.GetQualityString">
+        <member name="F:AntiDupl.NET.Core.CoreImageInfo.jpegChroma">
+            <summary>
+            A JPEG's chroma layout: luminance samples for one of chrominance, across * 10 + down
+            (11 is 4:4:4, 22 is 4:2:0); 10 when the file has one component or states none, -1 when not read
+            or not a JPEG.
+            </summary>
+        </member>
+        <member name="M:AntiDupl.NET.Core.CoreImageInfo.GetQualityString(AntiDupl.NET.Core.CoreImageInfo)">
             <summary>
             "lossless", "palette", a JPEG's "q85" ("~q85" when its table is not
             the IJG one) or "lossy?" for a lossy file whose quality it does not state;
             with an earlier JPEG save its pixels show, "q50 in q90" or "q60 in LL"
-            (a lossless file).
+            (a lossless file). Beside another JPEG with another chroma layout, the
+            layout follows ("q90 4:2:0"): it is then part of which file is worse.
             </summary>
+        </member>
+        <member name="M:AntiDupl.NET.Core.CoreImageInfo.GetChromaString">
+            <summary>A JPEG's chroma layout as it is usually written, "4:2:0"; empty when there is none to name.</summary>
+        </member>
+        <member name="M:AntiDupl.NET.Core.CoreImageInfo.ChromaPenalty">
+            <summary>
+            What a JPEG's chroma layout costs in points of quality against
+            another JPEG: 3 with half the chrominance samples, 6 with a quarter
+            or fewer; a file like that looks like a 4:4:4 file saved about that
+            much lower. Middle values for drawings: a photograph loses less, a
+            small picture with hard colour edges far more.
+            </summary>
+            <remarks>
+            Less than 0 when the file does not say: no JPEG, no layout read, or
+            a JPEG re-saved from a stronger one (its trace counts) whose own
+            layout is not the coarsest. The earlier save may have had fewer
+            chrominance samples than the file has now, and saving it again
+            with more brings nothing back: only the coarsest layout is then
+            sure to be the worst the picture went through.
+            </remarks>
         </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.WorseQuality(AntiDupl.NET.Core.CoreImageInfo,AntiDupl.NET.Core.CoreImageInfo)">
             <summary>
@@ -95,7 +123,11 @@
             when that says nothing. Only a lossy file against a lossless one, or
             two JPEGs of different quality: a palette file may be the picture as
             it was made (pixel art) or a copy with its colours reduced, and a
-            lossy file of unknown quality ranks against no JPEG.
+            lossy file of unknown quality ranks against no JPEG. Between two
+            JPEGs whose chroma layouts both say what the picture went through,
+            each quality is lowered by what the layout costs (ChromaPenalty);
+            not against a lossless file with a JPEG trace, whose trace says
+            nothing of the layout it was saved with.
             </summary>
         </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.EffectiveJpegQuality">

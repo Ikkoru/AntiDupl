@@ -1,7 +1,8 @@
 <#
 Checks the Quality column's labels and the red-marking rule of a built
-checkout (T68), in CoreImageInfo, without the GUI: image infos built
-from the C# struct, each label against what it should read.
+checkout (T68, and the chroma layout of T76), in CoreImageInfo, without
+the GUI: image infos built from the C# struct, each label against what it
+should read.
 Exit 1 on a difference.
 
     pwsh -File quality_labels.ps1 <checkout>
@@ -10,9 +11,10 @@ param([Parameter(Mandatory)][string]$Checkout)
 $ErrorActionPreference = 'Stop'
 Add-Type -Path (Join-Path $Checkout 'bin\Release\AntiDupl.NET.Core.dll')
 $T = [AntiDupl.NET.Core.Original.CoreDll+CompressionType]
-function Make($c, $q, $std, $trace) {
+function Make($c, $q, $std, $trace, $chroma = -1) {
     $s = New-Object 'AntiDupl.NET.Core.Original.CoreDll+adImageInfoW'
     $s.compression = $c; $s.jpegQuality = $q; $s.jpegQualityStandard = $std; $s.jpegTrace = $trace
+    $s.jpegChroma = $chroma
     $s.path = 'x'
     New-Object AntiDupl.NET.Core.CoreImageInfo -ArgumentList ([ref]$s)
 }
@@ -34,8 +36,46 @@ foreach ($c in $labels) {
     '{0,-28} {1,-14} {2}' -f $c[0], $got, ($(if ($ok) { 'ok' } else { "WRONG, expected $($c[5])" }))
     if (-not $ok) { $bad++ }
 }
-# Which image of a pair is red: 1, 2, or 0 for neither.
+# The label beside a neighbour: the chroma layout is named only where both
+# are JPEGs that state one and the two differ.
+$beside = @(
+    @('4:2:0 beside 4:4:4', (Make $T::Jpeg 90 1 0 22), (Make $T::Jpeg 88 1 0 11), 'q90 4:2:0'),
+    @('4:4:4 beside 4:2:0', (Make $T::Jpeg 88 1 0 11), (Make $T::Jpeg 90 1 0 22), 'q88 4:4:4'),
+    @('4:2:2 beside 4:2:0, a trace', (Make $T::Jpeg 90 1 50 21), (Make $T::Jpeg 90 1 0 22), 'q50 in q90 4:2:2'),
+    @('4:2:0 beside 4:2:0', (Make $T::Jpeg 90 1 0 22), (Make $T::Jpeg 80 1 0 22), 'q90'),
+    @('4:2:0 beside one component', (Make $T::Jpeg 90 1 0 22), (Make $T::Jpeg 90 1 0 10), 'q90'),
+    @('4:2:0 beside not read', (Make $T::Jpeg 90 1 0 22), (Make $T::Jpeg 90 1 0 -1), 'q90'),
+    @('4:2:0 beside lossless', (Make $T::Jpeg 90 1 0 22), (Make $T::Lossless 0 0 0), 'q90')
+)
+foreach ($c in $beside) {
+    $got = $c[1].GetQualityString($c[2])
+    $ok = $got -ceq $c[3]
+    '{0,-28} {1,-18} {2}' -f $c[0], $got, ($(if ($ok) { 'ok' } else { "WRONG, expected $($c[3])" }))
+    if (-not $ok) { $bad++ }
+}
+# Which image of a pair is red: 1, 2, or 0 for neither. A 4:2:2 JPEG counts
+# as 3 points of quality lower, a 4:2:0 or 4:1:1 one as 6.
 $pairs = @(
+    @('q85 4:2:0 vs q85 4:4:4', (Make $T::Jpeg 85 1 0 22), (Make $T::Jpeg 85 1 0 11), 1),
+    @('q90 4:2:0 vs q85 4:4:4', (Make $T::Jpeg 90 1 0 22), (Make $T::Jpeg 85 1 0 11), 1),
+    @('q92 4:2:0 vs q85 4:4:4', (Make $T::Jpeg 92 1 0 22), (Make $T::Jpeg 85 1 0 11), 2),
+    @('q91 4:2:0 vs q85 4:4:4', (Make $T::Jpeg 91 1 0 22), (Make $T::Jpeg 85 1 0 11), 0),
+    @('q88 4:2:2 vs q85 4:4:4', (Make $T::Jpeg 88 1 0 21), (Make $T::Jpeg 85 1 0 11), 0),
+    @('q87 4:4:0 vs q85 4:4:4', (Make $T::Jpeg 87 1 0 12), (Make $T::Jpeg 85 1 0 11), 1),
+    @('q85 4:1:1 vs q80 4:2:2', (Make $T::Jpeg 85 1 0 41), (Make $T::Jpeg 80 1 0 21), 2),
+    @('q83 4:1:1 vs q80 4:2:2', (Make $T::Jpeg 83 1 0 41), (Make $T::Jpeg 80 1 0 21), 0),
+    @('q85 4:2:0 vs q85 4:2:0', (Make $T::Jpeg 85 1 0 22), (Make $T::Jpeg 85 1 0 22), 0),
+    @('q85 4:2:0 vs q85 not read', (Make $T::Jpeg 85 1 0 22), (Make $T::Jpeg 85 1 0 -1), 0),
+    @('q85 4:2:0 vs q85, one component', (Make $T::Jpeg 85 1 0 22), (Make $T::Jpeg 85 1 0 10), 0),
+    @('q50 in q90 4:2:0 vs q48 4:4:4', (Make $T::Jpeg 90 1 50 22), (Make $T::Jpeg 48 1 0 11), 1),
+    # A re-saved JPEG's fuller layout is not trusted: the earlier save may
+    # have been 4:2:0, as here, where the second file was made from the first.
+    @('q45 4:2:0 vs q45 in q95 4:4:4', (Make $T::Jpeg 45 1 0 22), (Make $T::Jpeg 95 1 45 11), 0),
+    @('q45 4:2:0 vs q45 in q95 4:2:2', (Make $T::Jpeg 45 1 0 22), (Make $T::Jpeg 95 1 45 21), 0),
+    @('q50 4:2:0 vs q45 in q95 4:4:4', (Make $T::Jpeg 50 1 0 22), (Make $T::Jpeg 95 1 45 11), 2),
+    # A lossless file's trace says nothing of the layout: no penalty against it.
+    @('q60 in LL vs q60 4:2:0', (Make $T::Lossless 0 0 60), (Make $T::Jpeg 60 1 0 22), 0),
+    @('q60 in LL vs q64 4:2:0', (Make $T::Lossless 0 0 60), (Make $T::Jpeg 64 1 0 22), 1),
     @('q60 in LL vs q75', (Make $T::Lossless 0 0 60), (Make $T::Jpeg 75 1 0), 1),
     @('lossless vs q95', (Make $T::Lossless 0 0 0), (Make $T::Jpeg 95 1 0), 2),
     @('q50 in q90 vs q75', (Make $T::Jpeg 90 1 50), (Make $T::Jpeg 75 1 0), 1),

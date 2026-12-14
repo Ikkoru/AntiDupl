@@ -385,7 +385,9 @@ namespace ad
         const unsigned char * bytes = (const unsigned char*)::GlobalLock(pImageData->hGlobal);
         if(bytes)
         {
-            pImageData->jpegChroma = GetCompression(pImageData->type, bytes, ::GlobalSize(pImageData->hGlobal)).chroma;
+            // At least 10, "none to name", whatever the file is by now: the
+            // record is then not read again at every search.
+            pImageData->jpegChroma = std::max(10, GetCompression(pImageData->type, bytes, ::GlobalSize(pImageData->hGlobal)).chroma);
             ::GlobalUnlock(pImageData->hGlobal);
         }
     }

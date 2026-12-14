@@ -43,7 +43,8 @@ SEARCH_DIR  folders to search (subfolders included), with compare-inside-one-
 --transformed      also search rotated and mirrored copies ("Search rotated
             and mirror image dupls")
 --images FILE      also write every image that is in a result, with the
-            core's type, size, blockiness and blurring, as UTF-8 TSV
+            core's type, size, blockiness, blurring, quality label and
+            a JPEG's chroma layout, as UTF-8 TSV
 --butteraugli-size N  longest side of the images Butteraugli compares
             (builds with T12 only; the build's default otherwise)
 --frame N   Ignore frame width in % (AntiDupl's 0 to 12; default 0)
@@ -185,22 +186,24 @@ class ExifInfoW(ctypes.Structure):
         ("imageDescription", "equipMake", "equipModel", "softwareUsed", "dateTime", "artist", "userComment")]
 
 
-def image_info(jpeg_quality):
+def image_info(extra):
+    """extra: how many fields the build has between blurring and the EXIF."""
     class ImageInfoW(ctypes.Structure):
         _fields_ = [("id", ctypes.c_size_t), ("path", ctypes.c_wchar * MAX_PATH_EX),
                     ("size", ctypes.c_uint64), ("time", ctypes.c_uint64), ("hash", ctypes.c_uint32),
                     ("type", ctypes.c_int32), ("width", ctypes.c_uint32), ("height", ctypes.c_uint32),
                     ("blockiness", ctypes.c_double), ("blurring", ctypes.c_double)] + \
-                   ([("compression", ctypes.c_int32), ("jpegQuality", ctypes.c_int32),
-                     ("jpegQualityStandard", ctypes.c_int32), ("jpegTrace", ctypes.c_int32)] if jpeg_quality else []) + \
+                   [("compression", ctypes.c_int32), ("jpegQuality", ctypes.c_int32),
+                    ("jpegQualityStandard", ctypes.c_int32), ("jpegTrace", ctypes.c_int32),
+                    ("jpegChroma", ctypes.c_int32)][:extra] + \
                    [("exifInfo", ExifInfoW)]
     return ImageInfoW
 
 
-def result_layout(jpeg_quality):
+def result_layout(extra):
     class ResultW(ctypes.Structure):
-        _fields_ = [("type", ctypes.c_int32), ("first", image_info(jpeg_quality)),
-                    ("second", image_info(jpeg_quality)),
+        _fields_ = [("type", ctypes.c_int32), ("first", image_info(extra)),
+                    ("second", image_info(extra)),
                     ("defect", ctypes.c_int32), ("difference", ctypes.c_double), ("transform", ctypes.c_int32),
                     ("group", ctypes.c_size_t), ("groupSize", ctypes.c_size_t), ("hint", ctypes.c_int32)]
     return ResultW
@@ -208,10 +211,16 @@ def result_layout(jpeg_quality):
 
 # Builds that classify how a file stores its image (T68) hold the class,
 # a JPEG's quality and the JPEG trace in four more fields after blurring, which moves
-# everything after them; which layout a build has is told from its first
-# result (get_results).
+# everything after them, and those that read a JPEG's chroma layout (T76) a
+# fifth; which layout a build has is told from its first result
+# (result_type). The fifth field fills what was padding, so the structure
+# is as large with it as without. The two are told apart by the EXIF's
+# isEmpty, 0 or 1: read with four fields, a build with five has its chroma
+# field there, which is never 0 or 1 (adCompression.cpp, NO_CHROMA). So
+# the layout with four is tried before the one with five.
 COMPRESSION = {1: "lossy?", 3: "palette", 4: "lossless"}
-RESULT_LAYOUTS = (result_layout(True), result_layout(False))
+RESULT_LAYOUTS = (result_layout(4), result_layout(5), result_layout(0))
+CHROMA = {11: "4:4:4", 21: "4:2:2", 12: "4:4:0", 22: "4:2:0", 41: "4:1:1", 42: "4:1:0"}
 
 
 def ascii(s):
@@ -227,10 +236,12 @@ def describe(info):
 
 def plausible(result):
     """Whether a result read with some layout makes sense: a pair's second
-    path is a Windows path, the type and image types are in range."""
+    path is a Windows path, the type and image types are in range, the
+    first image's EXIF says whether it is empty."""
     p = result.second.path if result.type == AD_RESULT_DUPL_IMAGE_PAIR else result.first.path
     return result.type in (AD_RESULT_DEFECT_IMAGE, AD_RESULT_DUPL_IMAGE_PAIR) and \
-        (p[1:3] == ":\\" or p.startswith("\\\\")) and 0 <= result.first.type < len(IMAGE_TYPES)
+        (p[1:3] == ":\\" or p.startswith("\\\\")) and 0 <= result.first.type < len(IMAGE_TYPES) and \
+        result.first.exifInfo.isEmpty in (0, 1)
 
 
 def result_type(core, h):
@@ -570,7 +581,7 @@ def main():
                     print(f"  {images[path]}")
             if a.images:
                 with open(a.images, "w", encoding="utf-8", newline="\n") as f:
-                    f.write("path\ttype\twidth\theight\tblockiness\tblurring\tquality\n")
+                    f.write("path\ttype\twidth\theight\tblockiness\tblurring\tquality\tchroma\n")
                     for path in sorted(values):
                         i = values[path]
                         kind = IMAGE_TYPES[i.type] if 0 <= i.type < len(IMAGE_TYPES) else str(i.type)
@@ -580,7 +591,11 @@ def main():
                             else COMPRESSION.get(c, "")
                         if getattr(i, "jpegTrace", 0) > 0 and (c == 4 or i.jpegTrace <= i.jpegQuality - 5):
                             q = f"q{i.jpegTrace} in " + ("LL" if c == 4 else q)
-                        f.write(f"{path}\t{kind}\t{i.width}\t{i.height}\t{i.blockiness}\t{i.blurring}\t{q}\n")
+                        # A JPEG's chroma layout; empty for another file,
+                        # a JPEG that states none, a build without the field.
+                        chroma = getattr(i, "jpegChroma", -1)
+                        chroma = CHROMA.get(chroma, str(chroma) if chroma > 10 else "")
+                        f.write(f"{path}\t{kind}\t{i.width}\t{i.height}\t{i.blockiness}\t{i.blurring}\t{q}\t{chroma}\n")
     finally:
         core.adRelease(h)
     return 0

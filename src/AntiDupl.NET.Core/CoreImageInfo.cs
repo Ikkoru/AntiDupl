@@ -50,7 +50,8 @@ namespace AntiDupl.NET.Core
         public int jpegTrace;
         /// <summary>
         /// A JPEG's chroma layout: luminance samples for one of chrominance, across * 10 + down
-        /// (11 is 4:4:4, 22 is 4:2:0); 0 when the file has one component or states none, -1 when not read.
+        /// (11 is 4:4:4, 22 is 4:2:0); 10 when the file has one component or states none, -1 when not read
+        /// or not a JPEG.
         /// </summary>
         public int jpegChroma;
         public CoreDll.adImageExifW exifInfo;
@@ -174,7 +175,7 @@ namespace AntiDupl.NET.Core
                     if (jpegTrace > 0 && jpegTrace <= jpegQuality - JPEG_TRACE_MARGIN)
                         own = "q" + jpegTrace.ToString() + " in " + own;
                     if (other != null && other.compression == CoreDll.CompressionType.Jpeg &&
-                        jpegChroma > 0 && other.jpegChroma > 0 && jpegChroma != other.jpegChroma)
+                        jpegChroma > 10 && other.jpegChroma > 10 && jpegChroma != other.jpegChroma)
                         own += " " + GetChromaString();
                     return own;
                 case CoreDll.CompressionType.Lossy: return "lossy?";
@@ -193,33 +194,57 @@ namespace AntiDupl.NET.Core
                 case 22: return "4:2:0";
                 case 41: return "4:1:1";
                 case 42: return "4:1:0";
-                default: return jpegChroma > 0 ? (jpegChroma / 10).ToString() + "x" + (jpegChroma % 10).ToString() : string.Empty;
+                default: return jpegChroma > 10 ?(jpegChroma / 10).ToString() + "x" + (jpegChroma % 10).ToString() : string.Empty;
             }
         }
 
         /// <summary>
-        /// What a JPEG's chroma layout costs in points of quality: 3 with half
-        /// the chrominance samples, 6 with a quarter or fewer. As the core's
-        /// JpegChromaPenalty (adCompression.cpp).
+        /// What a JPEG's chroma layout costs in points of quality against
+        /// another JPEG: 3 with half the chrominance samples, 6 with a quarter
+        /// or fewer; a file like that looks like a 4:4:4 file saved about that
+        /// much lower. Middle values for drawings: a photograph loses less, a
+        /// small picture with hard colour edges far more.
         /// </summary>
+        /// <remarks>
+        /// Less than 0 when the file does not say: no JPEG, no layout read, or
+        /// a JPEG re-saved from a stronger one (its trace counts) whose own
+        /// layout is not the coarsest. The earlier save may have had fewer
+        /// chrominance samples than the file has now, and saving it again
+        /// with more brings nothing back: only the coarsest layout is then
+        /// sure to be the worst the picture went through.
+        /// </remarks>
         public int ChromaPenalty()
         {
-            if (compression != CoreDll.CompressionType.Jpeg || jpegChroma < 1)
-                return 0;
+            if (compression != CoreDll.CompressionType.Jpeg || jpegChroma < 11)
+                return -1;
             int samples = (jpegChroma / 10) * (jpegChroma % 10);
-            return samples >= 4 ? 6 : samples >= 2 ? 3 : 0;
+            int penalty = samples >= 4 ? CHROMA_PENALTY_QUARTER : samples >= 2 ? CHROMA_PENALTY_HALF : 0;
+            bool resaved = jpegTrace > 0 && jpegTrace <= jpegQuality - JPEG_TRACE_MARGIN;
+            return resaved && penalty < CHROMA_PENALTY_QUARTER ? -1 : penalty;
         }
+
+        private const int CHROMA_PENALTY_HALF = 3, CHROMA_PENALTY_QUARTER = 6;
 
         /// <summary>
         /// Which of two images is the worse by how they are stored: 1, 2, or 0
         /// when that says nothing. Only a lossy file against a lossless one, or
         /// two JPEGs of different quality: a palette file may be the picture as
         /// it was made (pixel art) or a copy with its colours reduced, and a
-        /// lossy file of unknown quality ranks against no JPEG.
+        /// lossy file of unknown quality ranks against no JPEG. Between two
+        /// JPEGs whose chroma layouts both say what the picture went through,
+        /// each quality is lowered by what the layout costs (ChromaPenalty);
+        /// not against a lossless file with a JPEG trace, whose trace says
+        /// nothing of the layout it was saved with.
         /// </summary>
         public static int WorseQuality(CoreImageInfo first, CoreImageInfo second)
         {
             int q1 = first.EffectiveJpegQuality(), q2 = second.EffectiveJpegQuality();
+            int penalty1 = first.ChromaPenalty(), penalty2 = second.ChromaPenalty();
+            if (penalty1 >= 0 && penalty2 >= 0)
+            {
+                q1 = Math.Max(1, q1 - penalty1);
+                q2 = Math.Max(1, q2 - penalty2);
+            }
             bool lossy1 = q1 > 0 || first.compression == CoreDll.CompressionType.Lossy;
             bool lossy2 = q2 > 0 || second.compression == CoreDll.CompressionType.Lossy;
             bool lossless1 = first.compression == CoreDll.CompressionType.Lossless && q1 == 0;
@@ -237,10 +262,8 @@ namespace AntiDupl.NET.Core
         /// The JPEG quality in effect, 0 when the image shows none: a JPEG's own,
         /// or its trace when that is at least JPEG_TRACE_MARGIN lower (beyond the
         /// trace's error; a JPEG re-saved from a stronger one); a lossless
-        /// file's trace (one made from a JPEG). A JPEG's is lowered by what its
-        /// chroma layout costs (ChromaPenalty), whatever the trace: the
-        /// chrominance has been reduced by now at the latest. As the core's
-        /// sort does it (adResult.cpp, QualityKey).
+        /// file's trace (one made from a JPEG). As the core's sort does it
+        /// (adResult.cpp, QualityKey).
         /// </summary>
         public int EffectiveJpegQuality()
         {
@@ -248,8 +271,7 @@ namespace AntiDupl.NET.Core
                 return jpegTrace > 0 ? jpegTrace : 0;  // -1: not looked for
             if (compression != CoreDll.CompressionType.Jpeg)
                 return 0;
-            int quality = jpegTrace > 0 && jpegTrace <= jpegQuality - JPEG_TRACE_MARGIN ? jpegTrace : jpegQuality;
-            return Math.Max(1, quality - ChromaPenalty());
+            return jpegTrace > 0 && jpegTrace <= jpegQuality - JPEG_TRACE_MARGIN ? jpegTrace : jpegQuality;
         }
 
         private const int JPEG_TRACE_MARGIN = 5;

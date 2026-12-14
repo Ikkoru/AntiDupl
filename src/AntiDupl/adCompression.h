@@ -49,13 +49,13 @@ namespace ad
 		// A JPEG's luminance quantisation table, in natural order: what a
 		// JPEG trace in its pixels is compared with (adJpegTrace.h).
 		int table[64];
-		// A JPEG in colour: how many luminance samples it holds for one of
+		// A JPEG: how many luminance samples it holds for one of
 		// chrominance, across * 10 + down: 11 is 4:4:4, 21 4:2:2, 12 4:4:0,
-		// 22 4:2:0, 41 4:1:1. 0 for a JPEG of one component and where the
-		// frame header was not found.
+		// 22 4:2:0, 41 4:1:1; 10 for a JPEG of one component and where the
+		// frame header was not found. -1 for any other file.
 		int chroma;
 
-		TCompression() : type(AD_COMPRESSION_NONE), quality(0), standard(false), table(), chroma(0) {}
+		TCompression() : type(AD_COMPRESSION_NONE), quality(0), standard(false), table(), chroma(-1) {}
 	};
 
 	TCompression GetCompression(adImageType type, const unsigned char * data, size_t size);
@@ -63,14 +63,6 @@ namespace ad
 	// The quality from a JPEG's luminance table alone; quality 0 when the
 	// data holds none before the first scan.
 	TCompression GetJpegQuality(const unsigned char * data, size_t size);
-
-	// What a JPEG's chroma layout (TCompression::chroma, or less than 1
-	// when not read) costs, in points of IJG quality: a file with its
-	// chrominance at half the samples looks like a 4:4:4 file saved about
-	// this much lower, one with a quarter about twice that. Middle values
-	// for drawings; a photograph loses less, a small picture with hard
-	// colour edges far more.
-	int JpegChromaPenalty(int chroma);
 }
 
 #endif//__adCompression_h__

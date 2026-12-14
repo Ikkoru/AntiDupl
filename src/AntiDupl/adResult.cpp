@@ -23,7 +23,6 @@
 */
 
 #include "adResult.h"
-#include "adCompression.h"
 
 namespace ad
 {
@@ -66,9 +65,9 @@ namespace ad
     // lossless file made from a q60 JPEG sorts as a q60 JPEG, and so does a
     // q90 JPEG re-saved from it. A JPEG's trace counts only when it is
     // JPEG_TRACE_MARGIN under the file's own quality, beyond the trace's
-    // error. A JPEG with reduced chrominance sorts as one saved lower
-    // (JpegChromaPenalty). The C# side (CoreImageInfo.EffectiveJpegQuality)
-    // does the same.
+    // error; the C# side (CoreImageInfo.EffectiveJpegQuality) does the same.
+    // The chroma layout is left out: it says something only between two
+    // JPEGs (CoreImageInfo.WorseQuality), and the sort follows the label.
     static int QualityKey(TImageInfoPtr p)
     {
         const int JPEG_TRACE_MARGIN = 5;
@@ -80,10 +79,6 @@ namespace ad
         }
         else if (p->jpegTrace > 0 && type == AD_COMPRESSION_JPEG && p->jpegTrace <= quality - JPEG_TRACE_MARGIN)
             quality = p->jpegTrace;
-        // The file's own layout, whatever the trace: the chrominance has
-        // been reduced by now at the latest.
-        if (p->compression == AD_COMPRESSION_JPEG)
-            quality = std::max(1, quality - JpegChromaPenalty(p->jpegChroma));
         return type * 1000 + quality;
     }
 

@@ -115,18 +115,24 @@ namespace ad
 			return false;
 		}
 
+		// A JPEG of one component, or one whose frame header was not found.
+		// Not 0: plan/tools/core_search.py tells this build's result
+		// structure from an older one's by the chroma field never being 0
+		// or 1, the two values of the field that follows it there.
+		const int NO_CHROMA = 10;
+
 		// TCompression::chroma, from the sampling factors of the frame
 		// header's first two components: luminance and the first of
 		// chrominance (an RGB or CMYK JPEG has the same factors for all).
 		int ReadChroma(const unsigned char * data, size_t size)
 		{
 			if (size < 4 || data[0] != 0xFF || data[1] != 0xD8)
-				return 0;
+				return NO_CHROMA;
 			size_t pos = 2;
 			while (pos + 4 <= size)
 			{
 				if (data[pos] != 0xFF)
-					return 0;
+					return NO_CHROMA;
 				unsigned char marker = data[pos + 1];
 				if (marker == 0xFF) // fill byte
 				{
@@ -139,10 +145,10 @@ namespace ad
 					continue;
 				}
 				if (marker == 0xDA || marker == 0xD9) // start of scan, end of image
-					return 0;
+					return NO_CHROMA;
 				size_t length = (size_t(data[pos + 2]) << 8) | data[pos + 3];
 				if (length < 2 || pos + 2 + length > size)
-					return 0;
+					return NO_CHROMA;
 				// A start of frame: 0xC0 to 0xCF without the Huffman and
 				// arithmetic tables and the reserved JPG marker.
 				if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC)
@@ -150,16 +156,16 @@ namespace ad
 					// length, precision, height, width, component count,
 					// then id, factors, table for each component.
 					if (length < 8 + 3 * 2 || data[pos + 9] < 2)
-						return 0;
+						return NO_CHROMA;
 					int luma = data[pos + 11], other = data[pos + 14];
 					int lumaH = luma >> 4, lumaV = luma & 0x0F, otherH = other >> 4, otherV = other & 0x0F;
 					if (otherH == 0 || otherV == 0 || lumaH % otherH != 0 || lumaV % otherV != 0)
-						return 0;
+						return NO_CHROMA;
 					return lumaH / otherH * 10 + lumaV / otherV;
 				}
 				pos += 2 + length;
 			}
-			return 0;
+			return NO_CHROMA;
 		}
 
 		unsigned int Le16(const unsigned char * p) { return p[0] | (p[1] << 8); }
@@ -420,13 +426,5 @@ namespace ad
 			}
 		}
 		return result;
-	}
-
-	int JpegChromaPenalty(int chroma)
-	{
-		if (chroma < 1)
-			return 0;
-		const int samples = (chroma / 10) * (chroma % 10); // luminance samples for one of chrominance
-		return samples >= 4 ? 6 : samples >= 2 ? 3 : 0;
 	}
 }

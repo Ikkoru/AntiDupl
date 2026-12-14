@@ -51,7 +51,7 @@ import tempfile
 from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
-from PIL import Image
+from PIL import Image, JpegImagePlugin
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -472,6 +472,35 @@ def effective_quality(img, q, history):
     return 100.0 if codec_of(img) == "lossless" else None
 
 
+CHROMA = {}
+# What a JPEG's chroma layout costs in points of quality against another
+# JPEG, by Pillow's sampling code (1 is 4:2:2, 2 is 4:2:0), as the program
+# counts it (CoreImageInfo.ChromaPenalty).
+CHROMA_PENALTY = {0: 0, 1: 3, 2: 6}
+
+
+def chroma_layout(img, q, history):
+    """Pillow's sampling code of a JPEG file (0 is 4:4:4, 1 is 4:2:2, 2 is
+    4:2:0) where it says what the picture went through; None for another
+    file, another layout, and a JPEG re-saved from a stronger one (its
+    history counts) unless it is 4:2:0: the earlier save may have had fewer
+    chrominance samples, and saving again with more brings nothing back.
+    Each file read once."""
+    path = img["path"]
+    if path not in CHROMA:
+        code = None
+        if codec_of(img) == "jpeg":
+            with Image.open(path) as im:
+                code = JpegImagePlugin.get_sampling(im)
+        CHROMA[path] = code if code in CHROMA_PENALTY else None
+    code = CHROMA[path]
+    # Lower by the program's margin (CoreImageInfo.JPEG_TRACE_MARGIN): a
+    # file's own save reads a point or two off its table.
+    resaved = history and q.get("history_q") is not None and q["jpeg_quality"] is not None \
+        and q["history_q"] <= q["jpeg_quality"] - 5
+    return None if resaved and code != 2 else code
+
+
 LINE_DETAIL = {}
 
 
@@ -491,6 +520,10 @@ def better_copy(i, j, images, quality, history=True, learned=None):
     upscaled copy has less) and then the larger file; at the same lossy
     quality the smaller file, the one converted fewer times; a lossless
     file over one whose quality can't be read; else the larger file.
+    Between two JPEGs each quality is lowered by what the file's chroma
+    layout costs (CHROMA_PENALTY), and where the layouts differ a tie goes
+    to the file with more chrominance, never to the smaller one: at one
+    quality the file with less is the smaller and the worse.
     learned = (score name, margin): where the JPEG-equivalent quality
     doesn't decide, a no-reference score (higher = better) apart by more
     than the margin decides first."""
@@ -499,6 +532,10 @@ def better_copy(i, j, images, quality, history=True, learned=None):
         large, small = (i, j) if qi["pixels"] > qj["pixels"] else (j, i)
         return small if blown_up(small, large, images) else large
     ei, ej = effective_quality(images[i], qi, history), effective_quality(images[j], qj, history)
+    ci, cj = chroma_layout(images[i], qi, history), chroma_layout(images[j], qj, history)
+    layouts_differ = ci is not None and cj is not None and ci != cj
+    if ci is not None and cj is not None and ei is not None and ej is not None:
+        ei, ej = ei - CHROMA_PENALTY[ci], ej - CHROMA_PENALTY[cj]
     decided = ei is not None and ej is not None and abs(ei - ej) > 2
     if learned and not decided and qi.get(learned[0]) is not None and qj.get(learned[0]) is not None \
             and abs(qi[learned[0]] - qj[learned[0]]) > learned[1]:
@@ -510,6 +547,8 @@ def better_copy(i, j, images, quality, history=True, learned=None):
             if max(qi["detail"], qj["detail"]) > 1.25 * min(qi["detail"], qj["detail"]):
                 return i if qi["detail"] > qj["detail"] else j
             return i if qi["size"] > qj["size"] else j
+        if layouts_differ:
+            return i if ci < cj else j
         return i if qi["size"] < qj["size"] else j
     if 100 in (ei, ej):
         return i if ei == 100 else j
