@@ -4,9 +4,10 @@ does the reading tell a small edit from what saving a copy leaves?
 
 Makes, each from a drawing of its own so that no case pairs with another,
 a folder per case with the two pictures compared: copies saved the ways a
-copy is (reduced, blurred, sharpened, brighter, as a JPEG) and small edits
-(a shape, lines of text, a recoloured area; on the picture itself, on a
-reduced copy and on a sharpened one). Searches them at the highest
+copy is (reduced, to under the working size and to over it, blurred,
+sharpened, brighter, as a JPEG) and small edits (a shape, lines of text,
+a recoloured area; on the picture itself, on a reduced copy and on a
+sharpened one). Searches them at the highest
 threshold the core takes, so that every pair is in the results by its
 plain score, and reads each pair's peak.
 
@@ -47,7 +48,10 @@ import explained_cases as ec  # noqa: E402
 
 LIMIT = 2.0   # the GUI's ResultRowSetter.PEAK_LIMIT
 EDIT_ALONE = 6.0
-VARIANTS = ("-reduced", "-sharpened")
+VARIANTS = ("-reduced", "-sharpened", "-both-large")
+# A copy's size over the search's working size (--butteraugli-size 768),
+# as the original's is: both working images are then reductions.
+LARGE = (1000, 750)
 
 
 def jpeg(im, quality):
@@ -86,6 +90,13 @@ def cases():
             add(tag + "-reduced", "edit",
                 lambda im, base, e=edit, s=strength: (im, e(im.resize(ec.SMALL, Image.LANCZOS), s)))
             add(tag + "-sharpened", "edit", lambda im, base, e=edit, s=strength: (base, e(sharp(base), s)))
+    add("copy-lanczos-both-large", "copy", lambda im, base: (im, im.resize(LARGE, Image.LANCZOS)))
+    add("copy-bicubic-both-large", "copy", lambda im, base: (im, im.resize(LARGE, Image.BICUBIC)))
+    add("copy-lanczos-jpeg-90-both-large", "copy", lambda im, base: (im, jpeg(im.resize(LARGE, Image.LANCZOS), 90)))
+    add("edit-shape-020-both-large", "edit",
+        lambda im, base: (im, ec.with_shape(im.resize(LARGE, Image.LANCZOS), 0.2)))
+    add("edit-text-020-both-large", "edit",
+        lambda im, base: (im, ec.with_text(im.resize(LARGE, Image.LANCZOS), 0.2)))
     return made
 
 

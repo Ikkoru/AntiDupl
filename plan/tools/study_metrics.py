@@ -640,6 +640,15 @@ def overlap_of(small, large):
     return (cut_small, cut_large) if min(cut_small.shape + cut_large.shape) >= 48 else (small, large)
 
 
+def need_opencv(what):
+    """Ends the run where a measure would be wrong without OpenCV, and not
+    just poorer: without the cut to what two pictures share, an original
+    reads as blown up from its own crop."""
+    if cv2 is None:
+        raise SystemExit(f"{what} needs OpenCV to cut two pictures to what they share: "
+                         "put the folder OpenCV is installed in (pip --target) in STUDY_PYLIB")
+
+
 def line_detail(small_path, large_path):
     """How much of the smaller image's sharpness the larger keeps on the
     picture's strongest lines, both at the smaller's size: the mean absolute
@@ -651,6 +660,7 @@ def line_detail(small_path, large_path):
     don't matter: the two are cut to what they share first. Two images showing
     the picture at about the same scale get 1: one can't be an upscale of the
     other, and resampling by a sliver would soften the larger by itself."""
+    need_opencv("line_detail")
     small, large = overlap_of(np.asarray(open_image(small_path).convert("L"), dtype=np.float32),
                               np.asarray(open_image(large_path).convert("L"), dtype=np.float32))
     if large.size < UPSCALED_SCALE_MIN ** 2 * small.size:

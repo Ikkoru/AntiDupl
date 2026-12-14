@@ -254,7 +254,7 @@ namespace ad
     const double BUTTERAUGLI_EXPLAIN_CAP = 3.0;
     // Part of an explained score's key, as BUTTERAUGLI_SCORE_VERSION is of
     // the file: a change to the explanation makes the stored ones stale.
-    const TInt32 BUTTERAUGLI_EXPLAINED_VERSION = 1;
+    const TInt32 BUTTERAUGLI_EXPLAINED_VERSION = 2;
     // A pair in the results by its plain or its explained score also gets a
     // reading of where its difference sits (TButteraugliStore::Peak). A
     // pair whose plain score is at or under this gets none: a mark takes a
@@ -264,7 +264,7 @@ namespace ad
     // Part of a reading's key, as BUTTERAUGLI_EXPLAINED_VERSION is of an
     // explained score's; both stay under 0x40, the bits over it tell the
     // kinds apart.
-    const TInt32 BUTTERAUGLI_PEAK_VERSION = 1;
+    const TInt32 BUTTERAUGLI_PEAK_VERSION = 2;
     // The filter fitted between two images: its side, the pixels it is
     // fitted on at most, the share of them left out of its second fit, and
     // what keeps the fit defined on a flat picture.

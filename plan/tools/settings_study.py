@@ -824,6 +824,7 @@ def main():
     ap.add_argument("--analysis-only", action="store_true",
                     help="only rewrite summary.md from pairs.csv and quality.csv in <out>")
     a = ap.parse_args()
+    sm.need_opencv("the rule on the worse copy")  # before the minutes of work, not after
     os.makedirs(a.cache, exist_ok=True)
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.cache, "CACHEDIR.TAG"), "w", encoding="ascii", newline="\n") as f:
