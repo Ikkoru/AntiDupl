@@ -216,6 +216,25 @@ namespace ad
 			// formats whose loaders read several frames are decoded again.
 			imageData.data->filled = false;
 		}
+		if(m_version < 13 && imageData.type == AD_IMAGE_TGA)
+		{
+			// Before version 13 a TGA's pixels were read wrongly (red and
+			// blue swapped, run-length runs left black): the reduced image
+			// and the values computed from it are those of another picture.
+			imageData.data->filled = false;
+			imageData.blockiness = -1;
+			imageData.blurring = -1;
+		}
+		else if(m_version < 13 && imageData.type == AD_IMAGE_NONE)
+		{
+			// A file a build before version 13 could not read may be one
+			// this build reads (an animated WebP, a TGA stored from its top
+			// row). A record of type NONE is never decoded again, so it
+			// starts over as a file not yet seen.
+			imageData.type = AD_IMAGE_UNDEFINE;
+			imageData.defect = AD_DEFECT_UNDEFINE;
+			imageData.data->filled = false;
+		}
 	}
 
 	void TInputFileStream::Load(TResult & result) const

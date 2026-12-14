@@ -339,7 +339,9 @@ namespace ad
 	// Version 12: a result holds the pair's difference without the
 	// explanation that lowered it (TResult::plainDifference).
 	// Version 13: a result holds how far the pair's difference sits in one
-	// place (TResult::peak).
+	// place (TResult::peak). An older record of a TGA is decoded again (its
+	// pixels were read wrongly), and so is one of a file that could not be
+	// read (animated WebP and some TGA files could not).
 	const TUInt32 FILE_VERSION = 13;
 	const size_t SIZE_CHECK_LIMIT = 2147483646; //string.max_size()
 

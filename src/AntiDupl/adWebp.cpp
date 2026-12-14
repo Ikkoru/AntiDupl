@@ -32,8 +32,9 @@ namespace ad
 {
 	// The first frame of an animation, as it is shown on the animation's
 	// canvas. WebPDecode refuses a file with animation; the animation
-	// decoder reads it.
-	static bool DecodeFirstFrame(const uint8_t * data, size_t size, TView & view)
+	// decoder reads it. otherFrames gets a hash of the frames after it as
+	// shown, of each frame's end time and of the loop count.
+	static bool DecodeFirstFrame(const uint8_t * data, size_t size, TView & view, uint64_t & otherFrames)
 	{
 		WebPAnimDecoderOptions options;
 		if (!WebPAnimDecoderOptionsInit(&options))
@@ -56,6 +57,27 @@ namespace ad
 			const size_t row = size_t(info.canvas_width) * 4;
 			for (size_t y = 0; y < view.height; ++y)
 				memcpy(view.data + y * view.stride, frame + y * row, row);
+			if (info.frame_count > 1)
+			{
+				TFramesHash hash;
+				hash.AddValue(info.loop_count);
+				hash.AddValue(uint64_t(int64_t(timestamp)));
+				for (uint32_t i = 1; i < info.frame_count; ++i)
+				{
+					if (WebPAnimDecoderHasMoreFrames(decoder) && WebPAnimDecoderGetNext(decoder, &frame, &timestamp) && frame)
+					{
+						hash.AddFrame(TView(info.canvas_width, info.canvas_height, row, TView::Bgra32, frame));
+						hash.AddValue(uint64_t(int64_t(timestamp)));
+					}
+					else
+					{
+						// A frame that cannot be read counts too: the file
+						// is still not a picture of one frame.
+						hash.AddValue(uint64_t(i));
+					}
+				}
+				otherFrames = hash.Get();
+			}
 		}
 		WebPAnimDecoderDelete(decoder);
 		return result;
@@ -90,12 +112,14 @@ namespace ad
 				if (pView)
 				{
 					pView->Recreate(features.width, features.height, TView::Bgra32);
-					if (features.has_animation ? DecodeFirstFrame(data, data_size, *pView) :
+					uint64_t otherFrames = 0;
+					if (features.has_animation ? DecodeFirstFrame(data, data_size, *pView, otherFrames) :
 						WebPDecodeBGRAInto(data, data_size, pView->data, pView->DataSize(), (int)pView->stride) != NULL)
 					{
 						pWebp = new TWebp();
 						pWebp->m_pView = pView;
 						pWebp->m_format = TImage::Webp;
+						pWebp->m_otherFramesHash = otherFrames;
 					}
 					else
 						delete pView;
