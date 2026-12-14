@@ -117,6 +117,16 @@ namespace ad
     // thumbnail and still a copy to Butteraugli, while pictures that are
     // not the same one are rarely within 20 %.
     const double BUTTERAUGLI_CANDIDATE_THRESHOLD = 20.0;
+    // Within that threshold a blank page still sits next to a pale sketch on
+    // paper of its colour, which is no copy of it. Butteraugli scores no
+    // pair of a picture of one colour (every channel of its colour
+    // thumbnail within BLANK_COLOR_RANGE_MAX levels) and a picture that
+    // clearly is not (some channel spread over more than
+    // DRAWN_COLOR_RANGE_MIN levels). The gap between the two keeps the
+    // pairs of two nearly blank pictures: a copy's thumbnail differs from
+    // its original's by a few levels, never by the gap.
+    const int BLANK_COLOR_RANGE_MAX = 4;
+    const int DRAWN_COLOR_RANGE_MIN = 16;
     const TInt32 BUTTERAUGLI_SIZE_DEFAULT = 768;
     const TInt32 BUTTERAUGLI_SIZE_MIN = 128;
     const TInt32 BUTTERAUGLI_SIZE_MAX = 2048;

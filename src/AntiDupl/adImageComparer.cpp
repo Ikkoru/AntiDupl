@@ -1245,9 +1245,39 @@ namespace ad
         return m_plainScore;
     }
 
+    // The widest spread of one channel's values over a colour thumbnail.
+    static int ColorRange(const TUInt8 *color)
+    {
+        int range = 0;
+        for(size_t c = 0; c < 3; ++c)
+        {
+            int low = 0xFF, high = 0;
+            for(size_t i = c; i < COLOR_DATA_SIZE; i += 3)
+            {
+                low = std::min<int>(low, color[i]);
+                high = std::max<int>(high, color[i]);
+            }
+            range = std::max(range, high - low);
+        }
+        return range;
+    }
+
+    // A picture of one colour against one that clearly is not
+    // (BLANK_COLOR_RANGE_MAX).
+    static bool BlankAgainstDrawn(TImageDataPtr pFirst, TImageDataPtr pSecond)
+    {
+        const int first = ColorRange(pFirst->data->color), second = ColorRange(pSecond->data->color);
+        return std::min(first, second) <= BLANK_COLOR_RANGE_MAX && std::max(first, second) > DRAWN_COLOR_RANGE_MIN;
+    }
+
     bool TImageComparer_Butteraugli::IsDuplPair(TImageDataPtr pFirst, TImageDataPtr pSecond, double *pDifference)
     {
         if(LocalColorDifference(pFirst, pSecond) < 0)
+            return false;
+        // Only as the files are stored: laid over a background, a picture
+        // with transparency can be blank over one colour and not over
+        // another.
+        if(m_background.kind == TBackground::AS_STORED && BlankAgainstDrawn(pFirst, pSecond))
             return false;
         // Pixel-identical images need no score; PixelDifference gives them 0.
         double score = PixelDifference(pFirst, pSecond, 1);
