@@ -145,7 +145,7 @@ namespace ad
     const TInt32 BUTTERAUGLI_CACHE_SIZE_MAX = 99999;
     // Part of the stored scores' key: a change to how a score is computed
     // (the working images, the metric) makes the stored ones stale.
-    const TUInt32 BUTTERAUGLI_SCORE_VERSION = 2;
+    const TUInt32 BUTTERAUGLI_SCORE_VERSION = 3;
     // The aligned search (adAlign.h), at one of these levels: keypoints are
     // found on a grey copy of about area pixels, whatever the shape (a long
     // strip keeps a width to find corners in, which a limit on the longest
