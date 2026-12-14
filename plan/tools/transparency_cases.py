@@ -40,6 +40,12 @@ masked (shown, plus "Ignore areas with transparency in both images").
                        over white and over black both)
   bmp-unused-alpha     a 32-bit BMP whose fourth byte is 0 everywhere, and the
                        same picture as a 24-bit PNG: a pair (the BMP is opaque)
+  small-gif            a small palette GIF with transparency and the same
+                       pixels as a PNG: a pair (0.00), in every one of the
+                       runs: GDI+ draws a palette image into a buffer, and
+                       where the image is transparent the buffer's old bytes
+                       show unless it was cleared (small, so that the buffer
+                       is memory used before)
 
 Ignored, the colour under transparent pixels counts as it did before the
 option: the white drawings pair (both plain white), the hidden colours and
@@ -82,6 +88,7 @@ EXPECTED = {
     "dark-shapes-square": (False, False, False),
     "black-lines-blank": (False, False, False),
     "bmp-unused-alpha": (True, True, True),
+    "small-gif": (True, True, True),
 }
 # Searched without turns and mirrors: turned 180 degrees the two halves
 # do overlap, and two different drawings then pass the loose thresholds
@@ -91,7 +98,7 @@ UNTURNED = {"disjoint", "shared-strip"}
 # (below IDENTICAL_MAX, the GUI's orange); every other pair, masked ones
 # above all, must stay above it. A pair found turned or mirrored never shows
 # 0.00: a turned image has no pixel hash.
-IDENTICAL = {"hidden-colour", "bmp-unused-alpha"}
+IDENTICAL = {"hidden-colour", "bmp-unused-alpha", "small-gif"}
 IDENTICAL_MAX = 0.00001
 # Mean square at 10: the core resets one over 15 (adOptions.cpp), and at 15 a
 # masked pair of different drawings on one pattern scores 12.9.
@@ -200,6 +207,15 @@ def make(out):
         struct.pack("<IiiHHIIiiII", 40, W, H, 1, 32, 0, len(rows), 2835, 2835, 0, 0)
     open(os.path.join(d, "a.bmp"), "wb").write(header + rows)
     Image.fromarray(flat).save(os.path.join(d, "b.png"))
+    # The PNG holds what GDI+ gives for the GIF in a cleared buffer: black
+    # under the transparent pixels, so the two are the same ignored as well.
+    d = os.path.join(out, "small-gif")
+    os.makedirs(d, exist_ok=True)
+    small = a.resize((80, 60), Image.NEAREST).quantize(32)
+    small.save(os.path.join(d, "a.gif"), transparency=small.getpixel((0, 0)))
+    seen = np.asarray(Image.open(os.path.join(d, "a.gif")).convert("RGBA")).copy()
+    seen[seen[..., 3] == 0] = 0
+    Image.fromarray(seen, "RGBA").save(os.path.join(d, "b.png"))
 
 
 def main():
@@ -217,7 +233,7 @@ def main():
                 os.makedirs(user)
                 flags = {"shown": [], "ignored": ["--alpha-ignored"], "masked": ["--ignore-transparent"]}[setting]
                 r = subprocess.run([sys.executable, TOOL, dll, user, os.path.join(out, "cases", case),
-                                    "--algorithm", number, "--threshold", threshold, "--any-ratio",
+                                    "--algorithm", number, "--threshold", threshold, "--any-ratio", "--min-size", "1",
                                     *([] if case in UNTURNED else ["--transformed"]),
                                     *extra, *flags], capture_output=True, text=True)
                 if r.returncode:
