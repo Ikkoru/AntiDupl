@@ -66,9 +66,10 @@ Method
        first. Two candidates whose masks overlap by more than SAME_IOU
        count as one change.
     7. Files are taken artist by artist in turn (the artist is the folder
-       below `[Artists]\\<collection>`), in an order fixed by a hash of the
-       path, up to --per-artist cases per artist and --per-post per post
-       (the dated folder or file name prefix).
+       two below the one --artists-root names, `<root>\\<collection>\\
+       <artist>`; without the option, the file's own folder), in an order
+       fixed by a hash of the path, up to --per-artist cases per artist and
+       --per-post per post (the dated folder or file name prefix).
 
 Speed and memory. numpy on Windows pays a page fault for every fresh page
 of an array over about 1 MB, and psd-tools decodes a layer again for every
@@ -252,10 +253,15 @@ def append_tsv(path, fields, row):
         f.write(tsv_line(fields, row))
 
 
+# build's --artists-root: the folder of the sources' paths whose
+# grandchildren are the artists' folders.
+ARTISTS_ROOT = ""
+
+
 def artist_of(source):
     parts = source.split("\\")
-    if "[Artists]" in parts:
-        i = parts.index("[Artists]")
+    if ARTISTS_ROOT and ARTISTS_ROOT in parts:
+        i = parts.index(ARTISTS_ROOT)
         if len(parts) > i + 3:
             return parts[i + 2]
     return parts[-2] if len(parts) > 1 else ""
@@ -266,7 +272,7 @@ def post_of(source):
     artist that starts with a date, cut to the date and the next word (the
     post's number in the archive's names); the file's folder otherwise."""
     parts = source.split("\\")
-    start = parts.index("[Artists]") + 3 if "[Artists]" in parts else 0
+    start = parts.index(ARTISTS_ROOT) + 3 if ARTISTS_ROOT and ARTISTS_ROOT in parts else 0
     for part in parts[start:]:
         if re.match(r"\d{4}\.\d{2}", part):
             return " ".join(part.split(" ")[:2])
@@ -834,6 +840,8 @@ def cmd_one(a):
 # ---------------------------------------------------------------------------
 
 def cmd_build(a):
+    global ARTISTS_ROOT
+    ARTISTS_ROOT = a.artists_root
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
     tag = os.path.join(out, "CACHEDIR.TAG")
@@ -1246,6 +1254,7 @@ def main():
     b.add_argument("--hours", type=float)
     b.add_argument("--limit", type=int)
     b.add_argument("--artist")
+    b.add_argument("--artists-root", default="", metavar="FOLDER NAME")
     b.add_argument("--redo", nargs="+", metavar="CASE")
     b.add_argument("--verify", action="store_true")
     b.set_defaults(run=cmd_build)

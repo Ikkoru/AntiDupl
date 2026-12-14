@@ -19,14 +19,16 @@ thousands of pictures:
    (near-black, grey line art, flat colour, dense texture, tiny) are in
    and near-duplicates of a property are not;
 4. drawn pictures: at most PER_ARTIST per artist folder of the source
-   path (the layered sources come from few artists).
+   path (the layered sources come from few artists): the folder two
+   below the one --artists-root names (<root>/<site>/<artist>), without
+   the option the file's own folder.
 
 The seed makes it repeatable. selection.tsv records each pick with its
 features and source, so a later choice can be compared with this one.
 
     py -3 wide_set.py <originals dir> <out config.json> <out selection.tsv>
         [--counts drawn=45,photo=30,pixiv-old=25,small=20] [--pool 500] [--seed 1]
-        [--min-side 200]
+        [--min-side 200] [--artists-root <folder name>]
 """
 import argparse
 import csv
@@ -63,12 +65,17 @@ def features(path):
             "log_pixels": float(np.log10(w * h)), "width": w, "height": h}
 
 
+# --artists-root: the folder of the sources' paths whose grandchildren are
+# the artists' folders.
+ARTISTS_ROOT = ""
+
+
 def artist(source):
-    """The artist's folder of an archive path: the folder after the
-    site's (…\\[Artists]\\<site>\\<artist>\\…), else the file's folder."""
+    """The artist's folder of a source path: the folder after the site's
+    (…\\<artists root>\\<site>\\<artist>\\…), else the file's folder."""
     parts = re.split(r"[\\/]", source)
     for i, p in enumerate(parts):
-        if p == "[Artists]" and i + 2 < len(parts):
+        if ARTISTS_ROOT and p == ARTISTS_ROOT and i + 2 < len(parts):
             return parts[i + 2]
     return parts[-2] if len(parts) > 1 else ""
 
@@ -95,7 +102,10 @@ def main():
     ap.add_argument("--pool", type=int, default=500)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--min-side", type=int, default=MIN_SIDE)
+    ap.add_argument("--artists-root", default="", metavar="FOLDER NAME")
     a = ap.parse_args()
+    global ARTISTS_ROOT
+    ARTISTS_ROOT = a.artists_root
     counts = {k: int(v) for k, v in (c.split("=") for c in a.counts.split(","))}
     with open(os.path.join(a.originals, "manifest.tsv"), encoding="utf-8", newline="") as f:
         manifest = [r for r in csv.DictReader(f, delimiter="\t")

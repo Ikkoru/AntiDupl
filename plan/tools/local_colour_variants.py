@@ -143,7 +143,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("pairs")
     ap.add_argument("out")
-    ap.add_argument("--libjxl", default=r"C:\Portable Programs\libjxl\bin")
+    ap.add_argument("--libjxl", required=True, help="the folder of libjxl's programs")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()

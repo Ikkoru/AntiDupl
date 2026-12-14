@@ -140,9 +140,11 @@ import jpegcoef  # noqa: E402
 
 Image.MAX_IMAGE_PIXELS = None
 QUALITIES = (30, 45, 60, 75, 85, 90)
-# The crop and quality of plan 08's faint-line example, and the window of
-# that crop its sheets show.
-PLANTED = ("tingyun", "centre", 50)
+# The case, crop and quality of plan 08's faint-line example, and the
+# window of that crop its sheets show. The case is a name of the study
+# set, which this file does not hold: the environment variable gives it
+# (to the worker processes too), and without it no crop is treated so.
+PLANTED = (os.environ.get("RESTORE_PLANTED_CASE", ""), "centre", 50)
 PLANTED_WINDOW = (576, 160, 768, 352)
 CLASSIC = ("plain", "jpegqs-q3n3", "jpegqs-q6n3", "jpeg2png")
 LEARNED = ("fbcnn-free", "fbcnn-proj", "fbcnn-proj-enc", "fbcnn-proj-x3", "fbcnn-proj-x3qf",
