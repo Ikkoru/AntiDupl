@@ -114,6 +114,20 @@ def cases(folder):
     case("grey", pillow("L"))
     case("grey-rle", pillow("L", compression="tga_rle"))
     case("rgb-16", by_hand(2, 16, 0, 0, False))
+
+    def map_from(first):
+        """A colour map whose first stored entry is entry `first`: the
+        pixels hold the entry's number, the file only the entries used."""
+        def make(im, path):
+            im = im.quantize(64)
+            palette = np.asarray(im.getpalette()[:64 * 3], dtype=np.uint8).reshape(64, 3)[:, ::-1]
+            rows = (np.asarray(im) + first).astype(np.uint8)[::-1]
+            with open(path, "wb") as f:
+                f.write(header(1, 8, 0, colour_map=(1, first, 64, 24)) + palette.tobytes() + rows.tobytes())
+            return im
+        return make
+
+    case("colour-map-from-16", map_from(16))
     # Top-down with the origin's row set to the picture's height: what
     # GIMP writes for a picture stored from its top row.
     case("rgb-24-top-down-origin", by_hand(2, 24, 0x20, SIZE[1], True))
