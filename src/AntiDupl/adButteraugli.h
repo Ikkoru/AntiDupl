@@ -113,6 +113,14 @@ namespace ad
         double Explained(TImageDataPtr pFirst, TImageDataPtr pSecond, adTransformType transform,
             const TBackground & background, double plain);
 
+        // How far the pair's difference sits in one place: the largest
+        // value of its difference map, after a fitted filter has taken off
+        // what a resize or sharpening leaves, less the map's 99th
+        // percentile. 0 for a pair whose plain score is too low for a mark
+        // (BUTTERAUGLI_PEAK_FLOOR) or that can't be decoded.
+        double Peak(TImageDataPtr pFirst, TImageDataPtr pSecond, adTransformType transform,
+            const TBackground & background, double plain);
+
     private:
         // B, G, R bytes, the longest side at most the working size. An image
         // with transparency, when it is shown, is kept laid over white in bgr
@@ -189,7 +197,7 @@ namespace ad
         std::unique_ptr<TView> ToWorkImage(const TView & view, bool working) const;
         double Compute(const TView & first, const TView & second, adTransformType transform) const;
         double ComputeExplained(TImageDataPtr pFirst, TImageDataPtr pSecond, const TView & first, const TView & second,
-            adTransformType transform, const TBackground & background, double plain) const;
+            adTransformType transform, const TBackground & background, double plain, bool colour, double & peak) const;
         static bool Keyed(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background);
         bool Stored(const TKey & key, double & score);
         double ComputeAligned(const TView & first, const TView & second, const TAffine & transform) const;

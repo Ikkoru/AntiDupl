@@ -102,10 +102,24 @@ namespace AntiDupl.NET.WinForms
         /// </summary>
         public const string EXPLAINED_MARK = "*";
 
+        /// <summary>
+        /// After the difference of a pair whose difference sits in one
+        /// place (CoreResult.peak over PEAK_LIMIT), as a small edit does:
+        /// a copy to look at twice, whatever its score.
+        /// </summary>
+        public const string PEAK_MARK = "!";
+        /// <summary>
+        /// Measured on copies and versions that score alike: over it are
+        /// most versions and few copies, mostly strongly compressed or
+        /// small ones.
+        /// </summary>
+        public const double PEAK_LIMIT = 2.0;
+
         private string m_hardLinkToolTipText;
         private string m_byteIdenticalToolTipText;
         private string m_pixelIdenticalToolTipText;
         private string m_explainedToolTipFormat;
+        private string m_peakToolTipFormat;
 
         public ResultRowSetter(AntiDupl.NET.WinForms.Options options, DataGridView dataGridView)
         {
@@ -208,6 +222,7 @@ namespace AntiDupl.NET.WinForms
             m_byteIdenticalToolTipText = s.ResultRowSetter_Difference_ByteIdentical_ToolTip_Text;
             m_pixelIdenticalToolTipText = s.ResultRowSetter_Difference_PixelIdentical_ToolTip_Text;
             m_explainedToolTipFormat = s.ResultRowSetter_Difference_Explained_ToolTip_Format;
+            m_peakToolTipFormat = s.ResultRowSetter_Difference_Peak_ToolTip_Format;
         }
 
         public void Set(CoreResult result, DataGridViewCustomRow row) 
@@ -382,20 +397,23 @@ namespace AntiDupl.NET.WinForms
             // A score an explanation lowered carries a mark, so that it is
             // never taken for one the pair has by itself.
             bool explained = result.plainDifference > result.difference;
+            bool peak = result.peak > PEAK_LIMIT;
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference].Value =
-                DifferenceFormat.ToString(result.difference) + (explained ? EXPLAINED_MARK : "");
+                DifferenceFormat.ToString(result.difference) + (explained ? EXPLAINED_MARK : "") + (peak ? PEAK_MARK : "");
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference].Style.Font =
                 new Font(DataGridView.DefaultFont, DifferenceFormat.IsByteIdentical(result.difference) ? FontStyle.Bold : FontStyle.Regular);
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference].Style.ForeColor =
                 DifferenceFormat.GetColor(result.difference, ThemeColors.Text);
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
-            cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference].ToolTipText =
+            string differenceToolTip =
                 DifferenceFormat.IsHardLink(result.difference) ? m_hardLinkToolTipText :
                 DifferenceFormat.IsByteIdentical(result.difference) ? m_byteIdenticalToolTipText :
                 DifferenceFormat.IsIdentical(result.difference) ? m_pixelIdenticalToolTipText :
                 explained ? string.Format(m_explainedToolTipFormat, DifferenceFormat.ToExactString(result.difference),
                     DifferenceFormat.ToExactString(result.plainDifference)) :
                 DifferenceFormat.ToExactString(result.difference);
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference].ToolTipText =
+                peak ? string.Format(m_peakToolTipFormat, differenceToolTip, result.peak.ToString("F2")) : differenceToolTip;
 
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Defect] = new DataGridViewTextBoxCell();
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Defect].Value = "";

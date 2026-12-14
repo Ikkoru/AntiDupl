@@ -44,6 +44,12 @@ namespace AntiDupl.NET.Core
         /// under the threshold; 0 when its difference is its plain score.
         /// </summary>
         public double plainDifference;
+        /// <summary>
+        /// How far the largest value of the pair's difference map stands
+        /// above the rest of the map (Butteraugli): high for a difference
+        /// in one place, as a small edit is; 0 without a reading.
+        /// </summary>
+        public double peak;
 
         public CoreResult(ref CoreDll.adResultW result)
         {
@@ -57,6 +63,7 @@ namespace AntiDupl.NET.Core
             groupSize = result.groupSize.ToInt32();
             hint = result.hint;
             plainDifference = result.plainDifference;
+            peak = result.peak;
         }
     }
 }

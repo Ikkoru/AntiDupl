@@ -59,8 +59,8 @@ HIGHEST = 50            # the largest threshold the core takes
 OF_SHARPENED, OF_BLURRED = "-sharpened", "-blurred"
 
 
-def original():
-    rng = np.random.default_rng(11)
+def original(seed=11):
+    rng = np.random.default_rng(seed)
     im = Image.new("RGB", (W, H), (232, 226, 214))
     d = ImageDraw.Draw(im)
     for _ in range(90):

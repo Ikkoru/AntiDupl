@@ -104,6 +104,9 @@ namespace ad
         // the pair would have without the explanation (PlainDifference).
         double m_plainDifference;
         double PlainDifference(double difference) const { return m_plainDifference > difference ? m_plainDifference : 0; }
+        // The largest reading of where the difference sits that a comparison
+        // of the pair being judged had (Butteraugli); 0 without one.
+        double m_peak;
 
         // Transparent areas ignored (adCompareOptions::ignoreTransparent,
         // with transparency shown): a pair with transparency is also

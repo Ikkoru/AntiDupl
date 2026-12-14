@@ -231,6 +231,8 @@ namespace ad
 		Load(result.hint);
 		if(m_version > 11)
 			Load(result.plainDifference);
+		if(m_version > 12)
+			Load(result.peak);
 	}
 
 	// Загружаем Exif
@@ -368,5 +370,6 @@ namespace ad
 		Save(result.groupSize);
 		Save(result.hint);
 		Save(result.plainDifference);
+		Save(result.peak);
 	}
 }

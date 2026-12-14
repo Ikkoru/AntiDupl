@@ -71,10 +71,12 @@ SEARCH_DIR  folders to search (subfolders included), with compare-inside-one-
             for none (a fresh engine's is the core's default)
 --tsv FILE  also writes the pairs to FILE in UTF-8: difference, transform,
             first and second path (the printed names lose what isn't ASCII),
-            and for a pair an explanation brought under the threshold its
-            plain difference
+            for a pair an explanation brought under the threshold its
+            plain difference, and the pair's peak reading where it has one
 --no-explain  turns off the explained score of Butteraugli pairs over the
             threshold (builds with it only)
+--no-peak   turns off the reading of where a Butteraugli pair's difference
+            sits (builds with it only)
 --drop-same-name  takes the pairs whose two files have the same name,
             extension aside, out of the results (printed, written and saved);
             a DeviantArt download name counts as the archive's (name_key)
@@ -91,14 +93,14 @@ SEARCH_DIR  folders to search (subfolders included), with compare-inside-one-
             (.adr): saved as <profile>.adr in the profiles folder of a
             scratch settings folder, a build started with -s on that folder
             shows it. The file is read back at once, and the run fails
-            unless it gives the same pairs, differences and plain
-            differences
+            unless it gives the same pairs, differences, plain
+            differences and peak readings
 
 Prints one line per pair: difference with full precision, the 2-decimal value
 the UI shows, and the two file names; for a pair found as a rotated or mirrored
-copy, the transform's number (AD_TRANSFORM_*) after them, and for a pair an
-explanation brought under the threshold its plain difference. Output is
-ASCII-only.
+copy, the transform's number (AD_TRANSFORM_*) after them, for a pair an
+explanation brought under the threshold its plain difference, and a peak
+reading over 0. Output is ASCII-only.
 """
 import argparse
 import ctypes
@@ -208,14 +210,15 @@ def image_info(extra):
     return ImageInfoW
 
 
-def result_layout(extra, plain):
-    """plain: whether the build's results end with the plain difference."""
+def result_layout(extra, tail):
+    """tail: how many of the fields a result ends with the build has, the
+    plain difference and the peak."""
     class ResultW(ctypes.Structure):
         _fields_ = [("type", ctypes.c_int32), ("first", image_info(extra)),
                     ("second", image_info(extra)),
                     ("defect", ctypes.c_int32), ("difference", ctypes.c_double), ("transform", ctypes.c_int32),
                     ("group", ctypes.c_size_t), ("groupSize", ctypes.c_size_t), ("hint", ctypes.c_int32)] + \
-                   ([("plainDifference", ctypes.c_double)] if plain else [])
+                   [("plainDifference", ctypes.c_double), ("peak", ctypes.c_double)][:tail]
     return ResultW
 
 
@@ -229,13 +232,14 @@ def result_layout(extra, plain):
 # field there, which is never 0 or 1 (adCompression.cpp, NO_CHROMA). So
 # the layout with four is tried before the one with five.
 # Builds with the explained score (T73) end a result with the pair's plain
-# difference, which makes the structure longer: with one result either
-# length reads it, and the longer one's last field is then whatever the
-# buffer held (zeros); with more, only the right length finds the second
-# result where it is. So the longer layouts are tried first, on two results.
+# difference, and those with the peak reading (T78) with that after it,
+# which makes the structure longer: with one result any length reads it,
+# and a longer one's last fields are then whatever the buffer held (zeros);
+# with more, only the right length finds the second result where it is. So
+# the longer layouts are tried first, on two results.
 COMPRESSION = {1: "lossy?", 3: "palette", 4: "lossless"}
-RESULT_LAYOUTS = (result_layout(4, True), result_layout(5, True), result_layout(4, False), result_layout(5, False),
-                  result_layout(0, False))
+RESULT_LAYOUTS = (result_layout(4, 2), result_layout(5, 2), result_layout(4, 1), result_layout(5, 1),
+                  result_layout(4, 0), result_layout(5, 0), result_layout(0, 0))
 CHROMA = {11: "4:4:4", 21: "4:2:2", 12: "4:4:0", 22: "4:2:0", 41: "4:1:1", 42: "4:1:0"}
 
 
@@ -368,6 +372,7 @@ def main():
     ap.add_argument("--paths", action="store_true")
     ap.add_argument("--tsv")
     ap.add_argument("--no-explain", action="store_true")
+    ap.add_argument("--no-peak", action="store_true")
     ap.add_argument("--max-size", type=int)
     ap.add_argument("--alpha-ignored", action="store_true")
     ap.add_argument("--ignore-transparent", action="store_true")
@@ -460,6 +465,11 @@ def main():
             flag = ctypes.c_int32.from_buffer(cmp_buf, hardlinks + 20)
             if flag.value != 1:
                 sys.exit("this build has no explained score")
+            flag.value = 0
+        if a.no_peak:
+            flag = ctypes.c_int32.from_buffer(cmp_buf, hardlinks + 24)
+            if flag.value != 1:
+                sys.exit("this build has no peak reading")
             flag.value = 0
         if a.butteraugli_size is not None:
             size = ctypes.c_int32.from_buffer(cmp_buf, BUTTERAUGLI_SIZE_OFFSET)
@@ -582,7 +592,8 @@ def main():
                 core.adResultSort(h, AD_SORT_BY_DIFFERENCE, 1)
 
                 def saved(r):
-                    return (r.type, r.first.path, r.second.path, r.difference, getattr(r, "plainDifference", 0))
+                    return (r.type, r.first.path, r.second.path, r.difference, getattr(r, "plainDifference", 0),
+                            getattr(r, "peak", 0))
                 if sorted(map(saved, get_results(core, h))) != sorted(map(saved, results)):
                     sys.exit("the saved results, read back, are not the list that was saved")
             if a.runs > 1:
@@ -591,12 +602,13 @@ def main():
             values = {}
             if a.tsv:
                 with open(a.tsv, "w", encoding="utf-8", newline="\n") as f:
-                    f.write("difference\ttransform\tfirst\tsecond\tplain\n")
+                    f.write("difference\ttransform\tfirst\tsecond\tplain\tpeak\n")
                     for r in results:
                         if r.type == AD_RESULT_DUPL_IMAGE_PAIR:
-                            plain = getattr(r, "plainDifference", 0)
+                            plain, peak = getattr(r, "plainDifference", 0), getattr(r, "peak", 0)
                             f.write(f"{r.difference:.9f}\t{r.transform}\t{r.first.path}\t{r.second.path}\t"
-                                    f"{f'{plain:.9f}' if plain > r.difference else ''}\n")
+                                    f"{f'{plain:.9f}' if plain > r.difference else ''}\t"
+                                    f"{f'{peak:.9f}' if peak > 0 else ''}\n")
             for r in results:
                 values[r.first.path] = r.first
                 if r.type == AD_RESULT_DEFECT_IMAGE:
@@ -615,7 +627,9 @@ def main():
                 transform = f"  transform {r.transform}" if r.transform else ""
                 plain = getattr(r, "plainDifference", 0)
                 explained = f"  plain {plain:.9f}" if plain > r.difference else ""
-                print(f"{r.difference:.9f}  shows {r.difference:.2f}  {ascii(n1)} | {ascii(n2)}{transform}{explained}")
+                peak = getattr(r, "peak", 0)
+                peak = f"  peak {peak:.9f}" if peak > 0 else ""
+                print(f"{r.difference:.9f}  shows {r.difference:.2f}  {ascii(n1)} | {ascii(n2)}{transform}{explained}{peak}")
             if a.details:
                 for path in sorted(images):
                     print(f"  {images[path]}")

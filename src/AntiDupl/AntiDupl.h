@@ -457,6 +457,7 @@ extern "C"
         adInt32 alignedLevel; // the aligned search's level, 1 and up; 0: the highest that fits in memory and time
         adInt32 alignedTimeLimit; // minutes the aligned search's Auto aims to finish in; 0: no limit
         adBool butteraugliExplained; // a Butteraugli pair over the threshold is scored again without what saving a copy does
+        adBool butteraugliPeak; // a Butteraugli pair in the results gets a reading of how far its difference sits in one place
     };
     typedef adCompareOptions* adCompareOptionsPtr;
 
@@ -634,6 +635,12 @@ extern "C"
         // the threshold (Butteraugli, adCompareOptions::butteraugliExplained);
         // 0 for a pair whose difference is its plain score.
         double plainDifference;
+        // How far the largest value of the pair's difference map stands above
+        // the rest of the map (Butteraugli, adCompareOptions::butteraugliPeak):
+        // high for a difference that sits in one place, as a small edit does,
+        // low for one spread over the picture, as saving a copy leaves; 0
+        // without a reading.
+        double peak;
     };
     typedef adResultA* adResultPtrA;
 
@@ -652,6 +659,12 @@ extern "C"
         // the threshold (Butteraugli, adCompareOptions::butteraugliExplained);
         // 0 for a pair whose difference is its plain score.
         double plainDifference;
+        // How far the largest value of the pair's difference map stands above
+        // the rest of the map (Butteraugli, adCompareOptions::butteraugliPeak):
+        // high for a difference that sits in one place, as a small edit does,
+        // low for one spread over the picture, as saving a copy leaves; 0
+        // without a reading.
+        double peak;
     };
     typedef adResultW* adResultPtrW;
 

@@ -51,7 +51,8 @@ namespace ad
         m_pIncomingBlack(NULL),
         m_pFilled(NULL),
         m_pSecondShown(NULL),
-        m_plainDifference(0)
+        m_plainDifference(0),
+        m_peak(0)
     {
         m_background.kind = TBackground::AS_STORED;
         if(m_asShown)
@@ -162,14 +163,14 @@ namespace ad
             for(TImageDataPtrList::const_iterator i = set.valid.begin(); i != set.valid.end(); ++i)
             {
                 if(IsDuplPairShown(pTransformed, m_pIncomingBlack, *i, &difference))
-                    m_pResult->AddDuplImagePair(pOriginal, *i, difference, transform, PlainDifference(difference));
+                    m_pResult->AddDuplImagePair(pOriginal, *i, difference, transform, PlainDifference(difference), m_peak);
             }
         }
 		// Сравниваем с набором остальных
 		for(TImageDataPtrList::const_iterator i = set.other.begin(); i != set.other.end(); ++i)
 		{
 			if(IsDuplPairShown(pTransformed, m_pIncomingBlack, *i, &difference))
-				m_pResult->AddDuplImagePair(pOriginal, *i, difference, transform, PlainDifference(difference));
+				m_pResult->AddDuplImagePair(pOriginal, *i, difference, transform, PlainDifference(difference), m_peak);
 		}
 	}
 
@@ -202,6 +203,7 @@ namespace ad
         m_pSecondShown = pSecond;
         m_background.kind = TBackground::AS_STORED;
         m_plainDifference = 0;
+        m_peak = 0;
         if(!firstAlpha && !secondAlpha)
             return IsDuplPairAny(pFirst, pSecond, pDifference);
         TImageDataPtr pSecondBlack = secondAlpha ? m_blackTwins[pSecond] : pSecond;
@@ -212,8 +214,9 @@ namespace ad
                 pSecond, secondAlpha ? m_opaqueParts[pSecond] : NULL, &masked) &&
             (!shown || masked < *pDifference))
         {
-            // The masked comparison explains nothing.
+            // The masked comparison explains nothing and reads no map.
             m_plainDifference = 0;
+            m_peak = 0;
             *pDifference = masked;
             shown = true;
         }
@@ -1240,6 +1243,9 @@ namespace ad
         double score = PixelDifference(pFirst, pSecond, 1);
         // The score an explanation replaced; negative when none did.
         double unexplained = -1;
+        // Whether the pair is judged as the two files stand, and not by
+        // what they share once laid over each other.
+        bool framed = false;
         if(score > 0)
         {
             // pSecond may be a stand-in of thumbnails; the store scores the
@@ -1247,6 +1253,7 @@ namespace ad
             score = Score(m_pSecondShown);
             if(score < 0)
                 return false;
+            framed = score >= m_plainScore;
             // A copy can score over the threshold for how it was saved
             // alone; within the cap, what saving explains is taken off.
             // The explanation is of the plain score, which the store
@@ -1271,6 +1278,11 @@ namespace ad
         *pDifference = difference + added;
         if(unexplained >= 0)
             m_plainDifference = std::max(m_plainDifference, PixelDifference(pFirst, pSecond, unexplained) + added);
+        // Where the difference sits is read from the two files as they
+        // stand: of a pair an alignment brought in, the files' own map
+        // says nothing.
+        if(framed && m_pOptions->compare.butteraugliPeak == TRUE)
+            m_peak = std::max(m_peak, m_pStore->Peak(m_pOriginal, m_pSecondShown, m_transform, m_background, m_plainScore));
         return true;
     }
 

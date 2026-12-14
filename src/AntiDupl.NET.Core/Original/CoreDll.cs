@@ -333,6 +333,7 @@ namespace AntiDupl.NET.Core.Original
             public int alignedLevel;
             public int alignedTimeLimit;
             public int butteraugliExplained;
+            public int butteraugliPeak;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -474,6 +475,7 @@ namespace AntiDupl.NET.Core.Original
             public IntPtr groupSize;
             public HintType hint;
             public double plainDifference;
+            public double peak;
         }
 
         [StructLayout(LayoutKind.Sequential)]

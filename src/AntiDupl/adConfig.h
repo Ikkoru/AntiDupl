@@ -255,6 +255,16 @@ namespace ad
     // Part of an explained score's key, as BUTTERAUGLI_SCORE_VERSION is of
     // the file: a change to the explanation makes the stored ones stale.
     const TInt32 BUTTERAUGLI_EXPLAINED_VERSION = 1;
+    // A pair in the results by its plain or its explained score also gets a
+    // reading of where its difference sits (TButteraugliStore::Peak). A
+    // pair whose plain score is at or under this gets none: a mark takes a
+    // largest value further than this above the rest of the map, and of
+    // the measured pairs none so low had one.
+    const double BUTTERAUGLI_PEAK_FLOOR = 2.0;
+    // Part of a reading's key, as BUTTERAUGLI_EXPLAINED_VERSION is of an
+    // explained score's; both stay under 0x40, the bits over it tell the
+    // kinds apart.
+    const TInt32 BUTTERAUGLI_PEAK_VERSION = 1;
     // The filter fitted between two images: its side, the pixels it is
     // fitted on at most, the share of them left out of its second fit, and
     // what keeps the fit defined on a flat picture.
@@ -328,7 +338,9 @@ namespace ad
 	// header, without decoding the image again.
 	// Version 12: a result holds the pair's difference without the
 	// explanation that lowered it (TResult::plainDifference).
-	const TUInt32 FILE_VERSION = 12;
+	// Version 13: a result holds how far the pair's difference sits in one
+	// place (TResult::peak).
+	const TUInt32 FILE_VERSION = 13;
 	const size_t SIZE_CHECK_LIMIT = 2147483646; //string.max_size()
 
 	const size_t BLOCKINESS_SIZE = 8;

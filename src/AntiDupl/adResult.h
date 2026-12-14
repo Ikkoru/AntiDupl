@@ -53,6 +53,9 @@ namespace ad
         // The pair's difference without the explanation that lowered it; 0
         // when nothing was explained.
         double plainDifference;
+        // How far the pair's difference sits in one place
+        // (TButteraugliStore::Peak); 0 without a reading.
+        double peak;
 		// Флаг значит, что файл удаляется по автоматической подсказке а не в ручную пользователем.
 		bool deleteByHint;
 

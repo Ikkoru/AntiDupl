@@ -62,6 +62,9 @@ namespace ad
     // What the low byte of a key's last field holds for an explained
     // score; a plain one's has 0, an aligned one's ALIGNED_SCORE_VERSION.
     static const TInt32 EXPLAINED_KIND = 0x80 | BUTTERAUGLI_EXPLAINED_VERSION;
+    // And for a pair's reading of where its difference sits, kept in the
+    // score's place.
+    static const TInt32 PEAK_KIND = 0xC0 | BUTTERAUGLI_PEAK_VERSION;
     // The stored keypoints' file: this signature, the format and
     // ALIGN_KEYPOINTS_VERSION, then per file and level a TKeypointRecord,
     // its points' x and y (16 bits each, in steps of the record's unit) and
@@ -199,15 +202,39 @@ namespace ad
 
     // The higher of Butteraugli's two scores of two views of one size, each
     // taken as the reference in turn; negative when memory runs out.
-    static double HigherScore(const TView & first, const TView & second)
+    // With pPeak, also two numbers of the map that takes the lower of the
+    // two ways at each pixel (a difference counts there only where neither
+    // picture's own detail masks it): its largest value and its 99th
+    // percentile.
+    static double HigherScore(const TView & first, const TView & second, double * pPeak = NULL)
     {
-        jxl::ImageF diffmap;
-        if (!Diffmap(first, second, diffmap))
+        jxl::ImageF forward, backward;
+        if (!Diffmap(first, second, forward))
             return -1;
-        const double score = jxl::ButteraugliScoreFromDiffmap(diffmap);
-        if (!Diffmap(second, first, diffmap))
+        const double score = jxl::ButteraugliScoreFromDiffmap(forward);
+        if (!Diffmap(second, first, backward))
             return -1;
-        return std::max(score, double(jxl::ButteraugliScoreFromDiffmap(diffmap)));
+        if (pPeak)
+        {
+            const size_t w = forward.xsize(), h = forward.ysize();
+            std::vector<float> lower(w * h);
+            for (size_t y = 0; y < h; ++y)
+            {
+                const float * f = forward.ConstRow(y), * b = backward.ConstRow(y);
+                float * q = lower.data() + y * w;
+                for (size_t x = 0; x < w; ++x)
+                    q[x] = std::min(f[x], b[x]);
+            }
+            pPeak[0] = pPeak[1] = 0;
+            if (!lower.empty())
+            {
+                const auto nth = lower.begin() + ptrdiff_t(0.99 * double(lower.size() - 1));
+                std::nth_element(lower.begin(), nth, lower.end());
+                pPeak[1] = *nth;
+                pPeak[0] = *std::max_element(nth, lower.end());
+            }
+        }
+        return std::max(score, double(jxl::ButteraugliScoreFromDiffmap(backward)));
     }
 
     // The view without the share of its width and height that Ignore frame
@@ -474,16 +501,52 @@ namespace ad
         if (!first->bgr || !second->bgr)
             return plain;
         TView firstBlend, secondBlend;
+        double peak;
         score = ComputeExplained(pFirst, pSecond, Shown(*first, background, firstBlend),
-            Shown(*second, background, secondBlend), transform, background, plain);
+            Shown(*second, background, secondBlend), transform, background, plain, true, peak);
+
+        if (keyed)
+        {
+            // The reading came with the explanation: kept, so that Peak
+            // need not compute it again.
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_scores[key] = TStoredScore{ score, m_today };
+            m_scores[Key(pFirst, pSecond, transform, PEAK_KIND, background)] = TStoredScore{ peak, m_today };
+            m_changed = true;
+        }
+        return score;
+    }
+
+    double TButteraugliStore::Peak(TImageDataPtr pFirst, TImageDataPtr pSecond, adTransformType transform,
+        const TBackground & background, double plain)
+    {
+        if (plain <= BUTTERAUGLI_PEAK_FLOOR)
+            return 0;
+        if (Before(pSecond, pFirst))
+        {
+            std::swap(pFirst, pSecond);
+            transform = Inverse(transform);
+        }
+        const TKey key = Key(pFirst, pSecond, transform, PEAK_KIND, background);
+        const bool keyed = Keyed(pFirst, pSecond, background);
+        double peak;
+        if (keyed && Stored(key, peak))
+            return peak;
+
+        TWorkImagePtr first = Image(pFirst), second = Image(pSecond);
+        if (!first->bgr || !second->bgr)
+            return 0;
+        TView firstBlend, secondBlend;
+        ComputeExplained(pFirst, pSecond, Shown(*first, background, firstBlend),
+            Shown(*second, background, secondBlend), transform, background, plain, false, peak);
 
         if (keyed)
         {
             std::lock_guard<std::mutex> lock(m_mutex);
-            m_scores[key] = TStoredScore{ score, m_today };
+            m_scores[key] = TStoredScore{ peak, m_today };
             m_changed = true;
         }
-        return score;
+        return peak;
     }
 
     // Whether the pair's scores are kept: 0 is a CRC not computed, and -1
@@ -921,8 +984,19 @@ namespace ad
     // and by the higher of the two, as Compute scores two images of one
     // size: an edit must not pass for a copy by the direction that hides it.
     // The lowest of the four counts, and plain when none is under it.
+    // Without colour, only the two ways with a filter alone are scored.
+    //
+    // peak gets how far the difference sits in one place: of the two ways
+    // with a filter alone, the one whose map (the lower of Butteraugli's
+    // two directions at each pixel) has the lower largest value, and how
+    // far that value stands above the map's 99th percentile. What saving
+    // a copy leaves is spread over the picture, so its largest value is
+    // little above that percentile; a small edit is a peak on a quiet map.
+    // The colour fit is left out of it on purpose: the reading must be the
+    // same whether or not the pair was explained.
     double TButteraugliStore::ComputeExplained(TImageDataPtr pFirst, TImageDataPtr pSecond, const TView & first,
-        const TView & second, adTransformType transform, const TBackground & background, double plain) const
+        const TView & second, adTransformType transform, const TBackground & background, double plain,
+        bool colour, double & peak) const
     {
         TView turned;
         const TView * pTurned = &first;
@@ -977,16 +1051,25 @@ namespace ad
             back = WithoutFrame(reduced[REDUCE_LANCZOS], m_pOptions);
         }
 
-        double score = plain;
+        double score = plain, lowest = -1;
+        peak = 0;
         const auto explain = [&](const TView & from, const TView & to)
         {
             TView filtered, coloured;
+            double map[2];
             FitFilters(from, to, &filtered);
-            double explained = HigherScore(filtered, to);
+            double explained = HigherScore(filtered, to, map);
             if (explained >= 0)
+            {
                 score = std::min(score, explained);
+                if (lowest < 0 || map[0] < lowest)
+                {
+                    lowest = map[0];
+                    peak = std::max(map[0] - map[1], 0.0);
+                }
+            }
             TColourFit fit;
-            if (FitColour(from, to, fit))
+            if (colour && FitColour(from, to, fit))
             {
                 ApplyColour(from, fit, coloured);
                 FitFilters(coloured, to, &filtered);

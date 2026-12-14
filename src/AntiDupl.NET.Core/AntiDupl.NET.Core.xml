@@ -56,6 +56,13 @@
             the results when that score is within the threshold.
             </summary>
         </member>
+        <member name="F:AntiDupl.NET.Core.CoreCompareOptions.butteraugliPeak">
+            <summary>
+            Butteraugli: a pair in the results gets a reading of how far its
+            difference sits in one place (CoreResult.peak), which takes more
+            comparisons of the pair.
+            </summary>
+        </member>
         <member name="F:AntiDupl.NET.Core.CoreCompareOptions.ALIGNED_LEVEL_COUNT">
             <summary>The core's ALIGN_LEVEL_COUNT.</summary>
         </member>
@@ -319,6 +326,13 @@
             <summary>
             What the pair scores without the explanation that brought it
             under the threshold; 0 when its difference is its plain score.
+            </summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreResult.peak">
+            <summary>
+            How far the largest value of the pair's difference map stands
+            above the rest of the map (Butteraugli): high for a difference
+            in one place, as a small edit is; 0 without a reading.
             </summary>
         </member>
         <member name="F:AntiDupl.NET.Core.Enums.AlgorithmComparing.LocalColor">

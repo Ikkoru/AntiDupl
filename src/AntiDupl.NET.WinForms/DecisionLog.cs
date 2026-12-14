@@ -48,7 +48,7 @@ namespace AntiDupl.NET.WinForms
     static public class DecisionLog
     {
         // Written on every line; lines without it are version 1.
-        public const int SCHEMA = 7;
+        public const int SCHEMA = 8;
 
         /// <summary>The results list's scale marks, for each pair's record (ResultsListView sets it).</summary>
         static public ScaleMarks ScaleMarks;
@@ -244,6 +244,7 @@ namespace AntiDupl.NET.WinForms
             {
                 w.WriteNumber("butteraugliSize", compare.butteraugliSize);
                 w.WriteBoolean("butteraugliExplained", compare.butteraugliExplained);
+                w.WriteBoolean("butteraugliPeak", compare.butteraugliPeak);
             }
             if (full)
             {
@@ -270,6 +271,8 @@ namespace AntiDupl.NET.WinForms
             w.WriteNumber("difference", result.difference);
             if (result.plainDifference > result.difference)
                 w.WriteNumber("plain", result.plainDifference);
+            if (result.peak > 0)
+                w.WriteNumber("peak", result.peak);
             w.WriteString("transform", result.transform.ToString());
             w.WriteString("hint", result.hint.ToString());
             WriteImage(w, "first", result.first);

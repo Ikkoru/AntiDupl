@@ -89,6 +89,12 @@ namespace AntiDupl.NET.Core
         /// the results when that score is within the threshold.
         /// </summary>
         public bool butteraugliExplained = true;
+        /// <summary>
+        /// Butteraugli: a pair in the results gets a reading of how far its
+        /// difference sits in one place (CoreResult.peak), which takes more
+        /// comparisons of the pair.
+        /// </summary>
+        public bool butteraugliPeak = true;
 
         public const int ALIGNED_LEVEL_AUTO = 0;
         /// <summary>The core's ALIGN_LEVEL_COUNT.</summary>
@@ -123,6 +129,7 @@ namespace AntiDupl.NET.Core
             alignedLevel = compareOptions.alignedLevel;
             alignedTimeLimit = compareOptions.alignedTimeLimit;
             butteraugliExplained = compareOptions.butteraugliExplained;
+            butteraugliPeak = compareOptions.butteraugliPeak;
         }
 
         public CoreCompareOptions(ref CoreDll.adCompareOptions compareOptions)
@@ -146,6 +153,7 @@ namespace AntiDupl.NET.Core
             alignedLevel = compareOptions.alignedLevel;
             alignedTimeLimit = compareOptions.alignedTimeLimit;
             butteraugliExplained = compareOptions.butteraugliExplained != CoreDll.FALSE;
+            butteraugliPeak = compareOptions.butteraugliPeak != CoreDll.FALSE;
         }
 
         public void ConvertTo(ref CoreDll.adCompareOptions compareOptions)
@@ -169,6 +177,7 @@ namespace AntiDupl.NET.Core
             compareOptions.alignedLevel = alignedLevel;
             compareOptions.alignedTimeLimit = alignedTimeLimit;
             compareOptions.butteraugliExplained = butteraugliExplained ? CoreDll.TRUE : CoreDll.FALSE;
+            compareOptions.butteraugliPeak = butteraugliPeak ? CoreDll.TRUE : CoreDll.FALSE;
         }
 
         public CoreCompareOptions Clone()
@@ -219,7 +228,8 @@ namespace AntiDupl.NET.Core
                 ignoreTransparent == compareOptions.ignoreTransparent &&
                 alignedLevel == compareOptions.alignedLevel &&
                 alignedTimeLimit == compareOptions.alignedTimeLimit &&
-                butteraugliExplained == compareOptions.butteraugliExplained;
+                butteraugliExplained == compareOptions.butteraugliExplained &&
+                butteraugliPeak == compareOptions.butteraugliPeak;
         }
 
         public bool CheckOnEquality
@@ -379,6 +389,16 @@ namespace AntiDupl.NET.Core
             {
                 butteraugliExplained = value;
                 NotifyPropertyChanged("ButteraugliExplained");
+            }
+        }
+
+        public bool ButteraugliPeak
+        {
+            get { return butteraugliPeak; }
+            set
+            {
+                butteraugliPeak = value;
+                NotifyPropertyChanged("ButteraugliPeak");
             }
         }
 
