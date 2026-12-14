@@ -38,6 +38,19 @@ masked (shown, plus "Ignore areas with transparency in both images").
                        square: no pair (over black the drawing vanishes as
                        the white one does over white, but a pair must be one
                        over white and over black both)
+  faint-flattened-white  the picture at 55 % coverage everywhere it is drawn
+                       (no opaque pixel) and a JPEG of it over white: a pair
+  faint-flattened-black  the same over black: a pair
+  thin-lines-flattened a drawing of thin dark lines on transparency (no
+                       thumbnail pixel wholly covered) and a JPEG of it over
+                       white: a pair
+  faint-white-blank    the white drawing at 55 % coverage and a plain white
+                       JPEG: no pair
+  thin-white-blank     thin white lines on transparency and a plain white
+                       JPEG: no pair
+  faint-dark-square    the black drawing at half coverage and a plain dark
+                       grey square: no pair (laid over the square's colour
+                       the drawing shows, but the square shows nothing of it)
   bmp-unused-alpha     a 32-bit BMP whose fourth byte is 0 everywhere, and the
                        same picture as a 24-bit PNG: a pair (the BMP is opaque)
   small-gif            a small palette GIF with transparency and the same
@@ -87,6 +100,12 @@ EXPECTED = {
     "pale-shapes-square": (False, False, False),
     "dark-shapes-square": (False, False, False),
     "black-lines-blank": (False, False, False),
+    "faint-flattened-white": (True, False, True),
+    "faint-flattened-black": (True, False, True),
+    "thin-lines-flattened": (True, False, True),
+    "faint-white-blank": (False, True, False),
+    "thin-white-blank": (False, True, False),
+    "faint-dark-square": (False, False, False),
     "bmp-unused-alpha": (True, True, True),
     "small-gif": (True, True, True),
 }
@@ -140,6 +159,26 @@ def white_lines(seed, rgb=(255, 255, 255)):
     for _ in range(4):
         x, y = rng.integers(0, W - 120), rng.integers(0, H - 120)
         d.ellipse([x, y, x + 110, y + 110], fill=rgb + (255,))
+    return im
+
+
+def faint(im, share):
+    """The picture at `share` of its coverage: no opaque pixel."""
+    a = np.asarray(im).copy()
+    a[..., 3] = (a[..., 3] * share).astype(np.uint8)
+    return Image.fromarray(a, "RGBA")
+
+
+def thin_lines(seed, rgb):
+    """Lines too thin to cover a thumbnail pixel wholly, on transparency."""
+    rng = np.random.default_rng(seed)
+    im = Image.new("RGBA", (W, H), rgb + (0,))
+    d = ImageDraw.Draw(im)
+    for _ in range(40):
+        d.line([tuple(rng.integers(0, W, 2)), tuple(rng.integers(0, H, 2))], fill=rgb + (255,), width=3)
+    for _ in range(12):
+        x, y = rng.integers(0, W - 120), rng.integers(0, H - 120)
+        d.ellipse([x, y, x + 110, y + 110], outline=rgb + (255,), width=3)
     return im
 
 
@@ -197,6 +236,22 @@ def make(out):
     black = with_hidden(white_lines(2, (0, 0, 0)), (255, 255, 255))
     case("dark-shapes-square", [("a.png", black, {}), ("b.png", Image.new("RGB", (W, H), (30, 30, 30)), {})])
     case("black-lines-blank", [("a.png", black, {}), ("b.png", Image.new("RGB", (W, H), (0, 0, 0)), {})])
+    # The colour stored under the transparency is the one the copy is not
+    # flattened over, so that ignored the two differ; the white drawings
+    # keep white there, and pair with the white page ignored.
+    half = faint(a, 0.55)
+    case("faint-flattened-white", [("a.png", with_hidden(half, (0, 0, 0)), {}),
+                                   ("b.jpg", over(half, (255, 255, 255)), {"quality": 92})])
+    case("faint-flattened-black", [("a.png", with_hidden(half, (255, 255, 255)), {}),
+                                   ("b.jpg", over(half, (0, 0, 0)), {"quality": 92})])
+    thin = thin_lines(9, (20, 20, 60))
+    case("thin-lines-flattened", [("a.png", with_hidden(thin, (0, 0, 0)), {}),
+                                  ("b.jpg", over(thin, (255, 255, 255)), {"quality": 92})])
+    case("faint-white-blank", [("a.png", faint(white_lines(2), 0.55), {}),
+                               ("b.jpg", Image.new("RGB", (W, H), (255, 255, 255)), {"quality": 92})])
+    case("thin-white-blank", [("a.png", thin_lines(9, (255, 255, 255)), {}),
+                              ("b.jpg", Image.new("RGB", (W, H), (255, 255, 255)), {"quality": 92})])
+    case("faint-dark-square", [("a.png", faint(black, 0.5), {}), ("b.png", Image.new("RGB", (W, H), (60, 60, 60)), {})])
     # 32-bit BI_RGB BMP, bottom-up, fourth byte 0: the picture over white.
     flat = np.asarray(over(a, (255, 255, 255)))
     d = os.path.join(out, "bmp-unused-alpha")

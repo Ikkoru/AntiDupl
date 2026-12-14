@@ -48,7 +48,7 @@ namespace AntiDupl.NET.WinForms
     static public class DecisionLog
     {
         // Written on every line; lines without it are version 1.
-        public const int SCHEMA = 8;
+        public const int SCHEMA = 9;
 
         /// <summary>The results list's scale marks, for each pair's record (ResultsListView sets it).</summary>
         static public ScaleMarks ScaleMarks;

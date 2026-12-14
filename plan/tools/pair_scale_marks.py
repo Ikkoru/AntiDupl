@@ -126,7 +126,10 @@ def marks(rows):
         elif x or y:
             r["mark_smaller"] = "SOURCE" if len(named_by[r["smaller"]]) >= SOURCE_COPIES else "LIKELY"
         else:
-            r["mark_smaller"] = "DOWN" if ld >= LINE_DETAIL_UPSCALED else ""
+            # ScaleMarks.SameScale: a crop at the larger's scale.
+            source = r["source_w"] * r["source_h"]
+            same_scale = source > 0 and max(r["w1"] * r["h1"], r["w2"] * r["h2"]) < MIN_AREA_RATIO * source
+            r["mark_smaller"] = "DOWN" if ld >= LINE_DETAIL_UPSCALED and not same_scale else ""
 
 
 def main():

@@ -76,6 +76,26 @@ foreach ($c in $cases) {
     Expect "$($c[0]): smaller" $small $large $c[7]
 }
 
+# The size looked for (the whole larger at the smaller's scale) tells a
+# crop from a reduction: DOWN only where the larger has 1.21 times its
+# area or more. Sharp lines, nothing named.
+$scales = @(
+    @('crop at the same scale', 1000, 800, $NONE),
+    @('crop, larger 1.1 times the area', 953, 763, $NONE),
+    @('crop, larger 1.23 times the area', 900, 720, $DOWN),
+    @('reduction to half', 500, 400, $DOWN),
+    @('crop at a larger scale than the larger', 1500, 1200, $NONE)
+)
+foreach ($c in $scales) {
+    $i++
+    $small = Image "small$i" 500 400; $large = Image "large$i" 1000 800
+    $check = Check 0.95 0 0
+    $check.SourceWidth = $c[1]; $check.SourceHeight = $c[2]
+    $marks.Store($small, $large, $check)
+    Expect "$($c[0]): larger" $large $small $NONE
+    Expect "$($c[0]): smaller" $small $large $c[3]
+}
+
 # A group: one smaller image, two larger copies of it, each named on one
 # axis: the smaller is a source in both pairs once both are measured.
 $small = Image 'groupSmall' 500 400
