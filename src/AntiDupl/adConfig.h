@@ -235,7 +235,7 @@ namespace ad
     // highlighting not to bother aligning.
     const double ALIGN_STRETCH_TOLERANCE = 0.25;
     // Part of an aligned score's key, as BUTTERAUGLI_SCORE_VERSION is of all.
-    const TInt32 ALIGNED_SCORE_VERSION = 2;
+    const TInt32 ALIGNED_SCORE_VERSION = 3;
     // Part of the stored keypoints' file: a change to how keypoints are
     // found (ALIGN_LEVELS' values, the detector, the descriptions' layout)
     // makes the stored ones stale. They are kept by level's place in

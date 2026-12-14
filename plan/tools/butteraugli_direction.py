@@ -9,6 +9,13 @@ files' checksums then put the edited picture before the original in some
 pairs and after it in others. PASS when every pair of the original and an
 edited file has the same score, FAIL with the scores when they differ.
 
+The aligned search looks at such a pair a second time, the two laid over
+each other, and keeps the lower score. Laid over each other at one scale
+the pair has no reference by size either, so the same folders are
+searched with it too: PASS when no pair scores more than TOLERANCE under
+its score in the plain search (laying over costs a little by itself),
+FAIL when one direction alone has pulled a score down.
+
 Each case edits another way, so that the two directions differ:
 
   blurred    the edited picture is the original blurred
@@ -30,6 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, "core_search.py")
 W, H = 640, 480
 COPIES = 8
+TOLERANCE = 0.05  # of the plain score
 
 
 def original():
@@ -55,6 +63,22 @@ def edits(im):
             "faded": Image.fromarray(np.clip(faded, 0, 255).astype(np.uint8))}
 
 
+def search(dll, user, folder, tsv, algorithm):
+    """The scores of the pairs with the original, as the two files score:
+    without the explained score, which would stand in for it."""
+    os.makedirs(user)
+    r = subprocess.run([sys.executable, TOOL, dll, user, folder, "--algorithm", algorithm, "--butteraugli-size", "768",
+                        "--threshold", "50", "--no-explain", "--paths", "--tsv", tsv], capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(r.stderr)
+    scores = []
+    for row in csv.DictReader(open(tsv, encoding="utf-8", newline=""), delimiter="\t"):
+        names = {os.path.basename(row["first"]), os.path.basename(row["second"])}
+        if "original.png" in names:
+            scores.append(round(float(row["difference"]), 6))
+    return scores
+
+
 def main():
     dll, out = sys.argv[1], sys.argv[2]
     if os.path.exists(out):
@@ -69,23 +93,18 @@ def main():
             info = PngInfo()
             info.add_text("copy", str(k))
             edited.save(os.path.join(d, f"edited{k}.png"), pnginfo=info)
-        user = os.path.join(out, "users", case)
-        os.makedirs(user)
-        tsv = os.path.join(out, case + ".tsv")
-        r = subprocess.run([sys.executable, TOOL, dll, user, d, "--algorithm", "4", "--butteraugli-size", "768",
-                            "--threshold", "50", "--paths", "--tsv", tsv], capture_output=True, text=True)
-        if r.returncode:
-            sys.exit(r.stderr)
-        scores = []
-        for row in csv.DictReader(open(tsv, encoding="utf-8", newline=""), delimiter="\t"):
-            names = {os.path.basename(row["first"]), os.path.basename(row["second"])}
-            if "original.png" in names:
-                scores.append(round(float(row["difference"]), 6))
+        scores = search(dll, os.path.join(out, "users", case), d, os.path.join(out, case + ".tsv"), "4")
         distinct = sorted(set(scores))
         ok = len(scores) == COPIES and len(distinct) == 1
         failures += not ok
         print(f"{'PASS' if ok else 'FAIL'}  {case:9} {len(scores)} pairs with the original, scores: "
               + ", ".join(f"{v:.4f} ({scores.count(v)})" for v in distinct))
+        aligned = search(dll, os.path.join(out, "users-aligned", case), d, os.path.join(out, case + "-aligned.tsv"), "5")
+        low = [v for v in aligned if v < min(scores, default=0) * (1 - TOLERANCE)]
+        ok = len(aligned) == COPIES and not low
+        failures += not ok
+        print(f"{'PASS' if ok else 'FAIL'}  {case:9} aligned search, {len(aligned)} pairs with the original, scores: "
+              + ", ".join(f"{v:.4f} ({aligned.count(v)})" for v in sorted(set(aligned))))
     print("all passed" if not failures else f"{failures} FAILED")
     return 1 if failures else 0
 
