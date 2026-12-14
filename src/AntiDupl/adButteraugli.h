@@ -52,6 +52,11 @@ namespace ad
         // (b, a, inverse of t).
         double Score(TImageDataPtr pFirst, TImageDataPtr pSecond, adTransformType transform);
 
+        // The lowest score the pair gets with one image made to look like
+        // the other by what saving a copy does to a picture (adExplain.h);
+        // plain, the pair's Score, when nothing explains any of it.
+        double Explained(TImageDataPtr pFirst, TImageDataPtr pSecond, adTransformType transform, double plain);
+
     private:
         // B, G, R bytes, the longest side at most the working size.
         struct TWorkImage
@@ -82,8 +87,15 @@ namespace ad
         };
 
         TWorkImagePtr Image(TImageDataPtr pImageData);
-        void Decode(TImageDataPtr pImageData, TWorkImage & image) const;
+        // The picture as B, G, R bytes, at the working size or as the file
+        // has it; NULL when the file doesn't decode.
+        std::unique_ptr<TView> Bgr(TImageDataPtr pImageData, bool working) const;
         double Compute(const TView & first, const TView & second, adTransformType transform) const;
+        double ComputeExplained(TImageDataPtr pFirst, TImageDataPtr pSecond, const TView & first, const TView & second,
+            adTransformType transform, double plain) const;
+        TKey Key(TImageDataPtr pFirst, TImageDataPtr pSecond, adTransformType transform, TInt32 kind) const;
+        static bool Keyed(TImageDataPtr pFirst, TImageDataPtr pSecond);
+        bool Stored(const TKey & key, double & score);
         void Load();
         void Save() const;
 

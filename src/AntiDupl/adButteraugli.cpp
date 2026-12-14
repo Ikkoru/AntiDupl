@@ -42,6 +42,7 @@
 #include "adButteraugli.h"
 #include "adDataCollector.h"
 #include "adEngine.h"
+#include "adExplain.h"
 #include "adImage.h"
 #include "adImageData.h"
 #include "adOptions.h"
@@ -52,6 +53,9 @@ namespace ad
     // versions, the record count, then TKey and score pairs.
     static const TUInt32 SCORE_FILE_SIGNATURE = 0x53424441; // "ADBS"
     static const TUInt32 SCORE_FILE_FORMAT = 1;
+    // What a key's last field holds for an explained score; a plain one's
+    // has 0.
+    static const TInt32 EXPLAINED_KIND = 0x80 | BUTTERAUGLI_EXPLAINED_VERSION;
 
     // Butteraugli wants linear light, 1.0 for white, which it takes to be
     // shown at BUTTERAUGLI_INTENSITY_TARGET.
@@ -155,6 +159,33 @@ namespace ad
         params.intensity_target = BUTTERAUGLI_INTENSITY_TARGET;
         return jxl::ButteraugliDiffmap(rgb0, rgb1, params, diffmap);
     }
+
+    // The higher of Butteraugli's two scores of two views of one size, each
+    // taken as the reference in turn; negative when memory runs out.
+    static double HigherScore(const TView & first, const TView & second)
+    {
+        jxl::ImageF diffmap;
+        if (!Diffmap(first, second, diffmap))
+            return -1;
+        const double score = jxl::ButteraugliScoreFromDiffmap(diffmap);
+        if (!Diffmap(second, first, diffmap))
+            return -1;
+        return std::max(score, double(jxl::ButteraugliScoreFromDiffmap(diffmap)));
+    }
+
+    // The view without the share of its width and height that Ignore frame
+    // width takes off each side.
+    static TView WithoutFrame(const TView & view, const TOptions * pOptions)
+    {
+        const double frame = pOptions->advanced.ignoreFrameWidth / double(DENOMINATOR);
+        const size_t w = view.width, h = view.height;
+        size_t fx = (size_t)ceil(w * frame), fy = (size_t)ceil(h * frame);
+        if (2 * fx >= w)
+            fx = 0;
+        if (2 * fy >= h)
+            fy = 0;
+        return view.Region(fx, fy, w - fx, h - fy);
+    }
     //-------------------------------------------------------------------------
     bool TButteraugliStore::TKey::operator==(const TKey & key) const
     {
@@ -193,23 +224,16 @@ namespace ad
             std::swap(pFirst, pSecond);
             transform = Inverse(transform);
         }
-        TKey key = { pFirst->size, pSecond->size, pFirst->crc32c, pSecond->crc32c, transform,
-            m_pOptions->compare.butteraugliSize, m_pOptions->advanced.ignoreFrameWidth, 0 };
-        // 0 is a CRC not computed, and -1 one the file couldn't be read for.
-        const bool keyed = pFirst->crc32c != 0 && pFirst->crc32c != TUInt32(-1) &&
-            pSecond->crc32c != 0 && pSecond->crc32c != TUInt32(-1);
-        if (keyed)
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            auto it = m_scores.find(key);
-            if (it != m_scores.end())
-                return it->second;
-        }
+        const TKey key = Key(pFirst, pSecond, transform, 0);
+        const bool keyed = Keyed(pFirst, pSecond);
+        double score;
+        if (keyed && Stored(key, score))
+            return score;
 
         TWorkImagePtr first = Image(pFirst), second = Image(pSecond);
         if (!first->bgr || !second->bgr)
             return -1;
-        const double score = Compute(*first->bgr, *second->bgr, transform);
+        score = Compute(*first->bgr, *second->bgr, transform);
 
         if (keyed && score >= 0)
         {
@@ -218,6 +242,59 @@ namespace ad
             m_changed = true;
         }
         return score;
+    }
+
+    double TButteraugliStore::Explained(TImageDataPtr pFirst, TImageDataPtr pSecond, adTransformType transform, double plain)
+    {
+        if (Before(pSecond, pFirst))
+        {
+            std::swap(pFirst, pSecond);
+            transform = Inverse(transform);
+        }
+        const TKey key = Key(pFirst, pSecond, transform, EXPLAINED_KIND);
+        const bool keyed = Keyed(pFirst, pSecond);
+        double score;
+        if (keyed && Stored(key, score))
+            return score;
+
+        TWorkImagePtr first = Image(pFirst), second = Image(pSecond);
+        if (!first->bgr || !second->bgr)
+            return plain;
+        score = ComputeExplained(pFirst, pSecond, *first->bgr, *second->bgr, transform, plain);
+
+        if (keyed)
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_scores[key] = score;
+            m_changed = true;
+        }
+        return score;
+    }
+
+    TButteraugliStore::TKey TButteraugliStore::Key(TImageDataPtr pFirst, TImageDataPtr pSecond, adTransformType transform,
+        TInt32 kind) const
+    {
+        TKey key = { pFirst->size, pSecond->size, pFirst->crc32c, pSecond->crc32c, transform,
+            m_pOptions->compare.butteraugliSize, m_pOptions->advanced.ignoreFrameWidth, kind };
+        return key;
+    }
+
+    // Whether the pair's scores are kept: 0 is a CRC not computed, and -1
+    // one the file couldn't be read for.
+    bool TButteraugliStore::Keyed(TImageDataPtr pFirst, TImageDataPtr pSecond)
+    {
+        return pFirst->crc32c != 0 && pFirst->crc32c != TUInt32(-1) &&
+            pSecond->crc32c != 0 && pSecond->crc32c != TUInt32(-1);
+    }
+
+    bool TButteraugliStore::Stored(const TKey & key, double & score)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto it = m_scores.find(key);
+        if (it == m_scores.end())
+            return false;
+        score = it->second;
+        return true;
     }
 
     TButteraugliStore::TWorkImagePtr TButteraugliStore::Image(TImageDataPtr pImageData)
@@ -240,7 +317,7 @@ namespace ad
         }
 
         // Another thread asking for the same image waits for this decode.
-        std::call_once(image->decoded, [&] { Decode(pImageData, *image); });
+        std::call_once(image->decoded, [&] { image->bgr = Bgr(pImageData, true); });
 
         std::lock_guard<std::mutex> lock(m_mutex);
         auto it = m_images.find(pImageData);
@@ -262,21 +339,21 @@ namespace ad
         return image;
     }
 
-    void TButteraugliStore::Decode(TImageDataPtr pImageData, TWorkImage & image) const
+    std::unique_ptr<TView> TButteraugliStore::Bgr(TImageDataPtr pImageData, bool working) const
     {
         std::unique_ptr<TImage> pImage(TImage::Load(pImageData->path.Original().c_str(), m_pOptions));
         if (!pImage || !pImage->View())
-            return;
+            return NULL;
         const TView & view = *pImage->View();
         if (view.format != TView::Bgra32 && view.format != TView::Rgba32 && view.format != TView::Rgb24 &&
             view.format != TView::Bgr24 && view.format != TView::Gray8)
-            return;
+            return NULL;
 
         size_t w = view.width, h = view.height;
         const size_t side = (size_t)m_pOptions->compare.butteraugliSize;
         TView reduced;
         const TView * pSrc = &view;
-        if (std::max(w, h) > side)
+        if (working && std::max(w, h) > side)
         {
             const double scale = double(side) / std::max(w, h);
             w = std::max<size_t>(1, size_t(w * scale + 0.5));
@@ -286,8 +363,8 @@ namespace ad
             pSrc = &reduced;
         }
 
-        image.bgr.reset(new TView(w, h, TView::Bgr24));
-        TView & bgr = *image.bgr;
+        std::unique_ptr<TView> result(new TView(w, h, TView::Bgr24));
+        TView & bgr = *result;
         const TView & src = *pSrc;
         switch (src.format)
         {
@@ -307,6 +384,7 @@ namespace ad
             SimdGrayToBgr(src.data, w, h, src.stride, bgr.data, bgr.stride);
             break;
         }
+        return result;
     }
 
     // Both images at the size of the one with fewer pixels, the other one
@@ -343,25 +421,101 @@ namespace ad
             pReference = &resized;
         }
 
-        const double frame = m_pOptions->advanced.ignoreFrameWidth / double(DENOMINATOR);
-        size_t fx = (size_t)ceil(w * frame), fy = (size_t)ceil(h * frame);
-        if (2 * fx >= w)
-            fx = 0;
-        if (2 * fy >= h)
-            fy = 0;
-        const TView a = pReference->Region(fx, fy, w - fx, h - fy);
-        const TView b = other.Region(fx, fy, w - fx, h - fy);
-
+        const TView a = WithoutFrame(*pReference, m_pOptions);
+        const TView b = WithoutFrame(other, m_pOptions);
+        if (pReference == &reference)
+            return HigherScore(a, b);
         jxl::ImageF diffmap;
         if (!Diffmap(a, b, diffmap))
             return -1;
-        double score = jxl::ButteraugliScoreFromDiffmap(diffmap);
-        if (pReference == &reference)
+        return jxl::ButteraugliScoreFromDiffmap(diffmap);
+    }
+
+    // The pair scored with one image put through what would have made the
+    // other from it, in four ways: either image as the one that was saved
+    // again, each with a fitted filter alone and with a fitted colour change
+    // before it. A larger image is first reduced to the smaller one's size,
+    // by the filter whose result a fitted filter takes nearest the smaller
+    // image; where its working image is itself a reduction, it is reduced
+    // from the file instead, since what a nearest neighbour or a bilinear
+    // reduction picks from the full picture is no longer in the working
+    // image. Each way is scored with either image as Butteraugli's reference
+    // and by the higher of the two, as Compute scores two images of one
+    // size: an edit must not pass for a copy by the direction that hides it.
+    // The lowest of the four counts, and plain when none is under it.
+    double TButteraugliStore::ComputeExplained(TImageDataPtr pFirst, TImageDataPtr pSecond, const TView & first,
+        const TView & second, adTransformType transform, double plain) const
+    {
+        TView turned;
+        const TView * pTurned = &first;
+        if (transform != AD_TRANSFORM_TURN_0)
         {
-            if (!Diffmap(b, a, diffmap))
-                return -1;
-            score = std::max(score, double(jxl::ButteraugliScoreFromDiffmap(diffmap)));
+            Transform(first, turned, transform);
+            pTurned = &turned;
         }
+        const bool firstIsLarger = pTurned->width * pTurned->height >= second.width * second.height;
+        const TView & larger = firstIsLarger ? *pTurned : second;
+        const TView & smaller = firstIsLarger ? second : *pTurned;
+        const size_t w = smaller.width, h = smaller.height;
+        const TView target = WithoutFrame(smaller, m_pOptions);
+
+        TView reduced[REDUCE_FILTER_COUNT];
+        TView start = WithoutFrame(larger, m_pOptions), back = start;
+        if (larger.width != w || larger.height != h)
+        {
+            std::unique_ptr<TView> file;
+            TView fileTurned;
+            const TView * pSource = &larger;
+            TImageDataPtr pLarger = firstIsLarger ? pFirst : pSecond;
+            if (size_t(pLarger->width) * pLarger->height > larger.width * larger.height)
+                file = Bgr(pLarger, false);
+            if (file)
+            {
+                pSource = file.get();
+                if (firstIsLarger && transform != AD_TRANSFORM_TURN_0)
+                {
+                    Transform(*file, fileTurned, transform);
+                    pSource = &fileTurned;
+                }
+            }
+            double least = -1;
+            for (int filter = 0; filter < REDUCE_FILTER_COUNT; ++filter)
+            {
+                reduced[filter].Recreate(w, h, TView::Bgr24);
+                Reduce(*pSource, reduced[filter], TReduceFilter(filter));
+                const TView candidate = WithoutFrame(reduced[filter], m_pOptions);
+                const double error = FitFilters(candidate, target, NULL);
+                if (least < 0 || error < least)
+                {
+                    least = error;
+                    start = candidate;
+                }
+            }
+            // What the smaller image is taken towards: a reduction that
+            // keeps the larger image's detail, for the filter to explain.
+            back = WithoutFrame(reduced[REDUCE_LANCZOS], m_pOptions);
+        }
+
+        double score = plain;
+        const auto explain = [&](const TView & from, const TView & to)
+        {
+            TView filtered, coloured;
+            FitFilters(from, to, &filtered);
+            double explained = HigherScore(filtered, to);
+            if (explained >= 0)
+                score = std::min(score, explained);
+            TColourFit fit;
+            if (FitColour(from, to, fit))
+            {
+                ApplyColour(from, fit, coloured);
+                FitFilters(coloured, to, &filtered);
+                explained = HigherScore(filtered, to);
+                if (explained >= 0)
+                    score = std::min(score, explained);
+            }
+        };
+        explain(start, target);
+        explain(target, back);
         return score;
     }
 

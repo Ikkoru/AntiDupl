@@ -1201,6 +1201,11 @@ namespace ad
             score = m_pStore->Score(m_pOriginal, pSecond, m_transform);
             if(score < 0)
                 return false;
+            // A copy can score over the threshold for how it was saved
+            // alone; within the cap, what saving explains is taken off.
+            const double threshold = m_pOptions->compare.thresholdDifference;
+            if(score > threshold && score <= threshold*BUTTERAUGLI_EXPLAIN_CAP)
+                score = m_pStore->Explained(m_pOriginal, pSecond, m_transform, score);
         }
         double difference = PixelDifference(pFirst, pSecond, score);
         if(difference > m_pOptions->compare.thresholdDifference)

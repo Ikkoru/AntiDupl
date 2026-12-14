@@ -101,6 +101,7 @@
     <ClCompile Include="adDump.cpp" />
     <ClCompile Include="adDuplResultFilter.cpp" />
     <ClCompile Include="adEngine.cpp" />
+    <ClCompile Include="adExplain.cpp" />
     <ClCompile Include="adFileStream.cpp" />
     <ClCompile Include="adFileUtils.cpp" />
     <ClCompile Include="adGdiplus.cpp" />
@@ -153,6 +154,7 @@
     <ClInclude Include="adDuplResultFilter.h" />
     <ClInclude Include="adEngine.h" />
     <ClInclude Include="adException.h" />
+    <ClInclude Include="adExplain.h" />
     <ClInclude Include="adFileStream.h" />
     <ClInclude Include="adFileUtils.h" />
     <ClInclude Include="adGdiplus.h" />
