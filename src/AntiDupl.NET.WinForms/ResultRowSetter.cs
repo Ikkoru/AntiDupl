@@ -535,7 +535,7 @@ namespace AntiDupl.NET.WinForms
 
             cells[(int)ResultsListView.ColumnsTypeVertical.FileTime] = new DataGridViewDoubleTextBoxCell(result.first.GetFileTimeString(), result.second.GetFileTimeString());
 
-            doubleCell = new DataGridViewDoubleTextBoxCell(result.first.GetQualityString(), result.second.GetQualityString());
+            doubleCell = new DataGridViewDoubleTextBoxCell(result.first.GetQualityString(result.second), result.second.GetQualityString(result.first));
             switch (CoreImageInfo.WorseQuality(result.first, result.second))
             {
                 case 1: doubleCell.markType = DataGridViewDoubleTextBoxCell.MarkType.First; break;
@@ -611,9 +611,9 @@ namespace AntiDupl.NET.WinForms
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileSize].Value = result.second.GetFileSizeString();
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileSize].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileTime].Value = result.second.GetFileTimeString();
-            cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].Value = result.first.GetQualityString();
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].Value = result.first.GetQualityString(result.second);
             cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
-            cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].Value = result.second.GetQualityString();
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].Value = result.second.GetQualityString(result.first);
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
             int lowerQuality = CoreImageInfo.WorseQuality(result.first, result.second);
             cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].Style.ForeColor = lowerQuality == 1 ? ThemeColors.Worse : m_dataGridView.DefaultCellStyle.ForeColor;

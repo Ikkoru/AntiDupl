@@ -591,6 +591,7 @@ extern "C"
 		adInt32 jpegQuality;
 		adBool jpegQualityStandard;
 		adInt32 jpegTrace;
+		adInt32 jpegChroma;
 		adExifInfoA exifInfo;
     };
     typedef adImageInfoA* adImageInfoPtrA;
@@ -612,6 +613,7 @@ extern "C"
 		adInt32 jpegQuality;
 		adBool jpegQualityStandard;
 		adInt32 jpegTrace;
+		adInt32 jpegChroma;
 		adExifInfoW exifInfo;
    };
     typedef adImageInfoW* adImageInfoPtrW;

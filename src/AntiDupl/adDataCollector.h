@@ -65,6 +65,7 @@ namespace ad
     private:
         void FillPixelData(TImageData* pImageData);
         void FillKeypoints(TImageData* pImageData);
+        void FillJpegChroma(TImageData* pImageData);
         void Reduce(const TView & gray, TUInt8 * main);
         void CheckOnDefect(TImageData* pImageData);
         void SetCrc32c(TImageData* pImageData);

@@ -43,6 +43,7 @@ namespace ad
 		jpegQuality = 0;
 		jpegQualityStandard = false;
 		jpegTrace = -1;
+		jpegChroma = -1;
 		imageExif;
 
         index = AD_UNDEFINED;
@@ -112,6 +113,7 @@ namespace ad
 		jpegQuality = imageInfo.jpegQuality;
 		jpegQualityStandard = imageInfo.jpegQualityStandard;
 		jpegTrace = imageInfo.jpegTrace;
+		jpegChroma = imageInfo.jpegChroma;
 		imageExif = imageInfo.imageExif;
 
         index = imageInfo.index;
@@ -165,6 +167,7 @@ namespace ad
 		pImageInfo->jpegQuality = jpegQuality;
 		pImageInfo->jpegQualityStandard = jpegQualityStandard ? TRUE : FALSE;
 		pImageInfo->jpegTrace = jpegTrace;
+		pImageInfo->jpegChroma = jpegChroma;
 		imageExif.Export(&pImageInfo->exifInfo);
 
         return true;
@@ -189,6 +192,7 @@ namespace ad
 		pImageInfo->jpegQuality = jpegQuality;
 		pImageInfo->jpegQualityStandard = jpegQualityStandard ? TRUE : FALSE;
 		pImageInfo->jpegTrace = jpegTrace;
+		pImageInfo->jpegChroma = jpegChroma;
 		imageExif.Export(&pImageInfo->exifInfo);
 
         return true;

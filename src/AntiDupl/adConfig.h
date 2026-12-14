@@ -112,9 +112,11 @@ namespace ad
     const size_t COLOR_BLOCK_SIZE = 4;
     const size_t COLOR_DATA_SIZE = COLOR_IMAGE_SIZE*COLOR_IMAGE_SIZE*3;
     // Butteraugli scores only the pairs whose local colour difference is
-    // within this many percent: the settings study's pairs up to a score of
-    // 15 at 512 px all were within 5.21 %.
-    const double BUTTERAUGLI_CANDIDATE_THRESHOLD = 10.0;
+    // within this many percent. Wide on purpose: a copy reduced to a
+    // quarter or less of a small picture is over 10 % on the 64 px
+    // thumbnail and still a copy to Butteraugli, while pictures that are
+    // not the same one are rarely within 20 %.
+    const double BUTTERAUGLI_CANDIDATE_THRESHOLD = 20.0;
     const TInt32 BUTTERAUGLI_SIZE_DEFAULT = 768;
     const TInt32 BUTTERAUGLI_SIZE_MIN = 128;
     const TInt32 BUTTERAUGLI_SIZE_MAX = 2048;
@@ -297,7 +299,10 @@ namespace ad
 	// Upstream has the two in the other order (its 9 is this 10): when both
 	// are there, a database of this branch's version 9 must not be read as
 	// upstream's 9, which has no compression fields.
-	const TUInt32 FILE_VERSION = 10;
+	// Version 11: a JPEG's record holds its chroma layout
+	// (TImageInfo::jpegChroma); an older record gets it from the file's
+	// header, without decoding the image again.
+	const TUInt32 FILE_VERSION = 11;
 	const size_t SIZE_CHECK_LIMIT = 2147483646; //string.max_size()
 
 	const size_t BLOCKINESS_SIZE = 8;

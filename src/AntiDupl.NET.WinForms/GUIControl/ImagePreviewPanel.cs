@@ -234,7 +234,7 @@ namespace AntiDupl.NET.WinForms
                 m_imageBlocknessLabel.Text = m_currentImageInfo.GetBlockinessString();
                 m_imageBlurringLabel.Text = m_currentImageInfo.GetBlurringString();
                 m_imageTypeLabel.Text = m_currentImageInfo.type == CoreDll.ImageType.None ? "   " : m_currentImageInfo.GetImageTypeString();
-                m_qualityLabel.Text = m_currentImageInfo.GetQualityString();
+                m_qualityLabel.Text = m_currentImageInfo.GetQualityString(m_neighbourImageInfo);
                 m_qualityLabel.Visible = m_currentImageInfo.compression > CoreDll.CompressionType.None;
                 if (currentImageInfo.exifInfo.isEmpty == CoreDll.FALSE)
                 {
@@ -272,6 +272,9 @@ namespace AntiDupl.NET.WinForms
                 m_imageBlurringLabel.ForeColor = m_currentImageInfo.blurring > m_neighbourImageInfo.blurring ?
                         ThemeColors.Worse : ThemeColors.Text;
                 m_qualityLabel.ForeColor = LowerQuality() ? ThemeColors.Worse : ThemeColors.Text;
+                // The text names the chroma layout beside a neighbour with
+                // another one, so it changes with the neighbour too.
+                m_qualityLabel.Text = m_currentImageInfo.GetQualityString(m_neighbourImageInfo);
                 m_imageExifLabel.ForeColor = ExifEqual(m_currentImageInfo.exifInfo, m_neighbourImageInfo.exifInfo) ?
                     ThemeColors.Text : ThemeColors.Worse;
             }

@@ -48,6 +48,11 @@ namespace AntiDupl.NET.Core
         public bool jpegQualityStandard;
         /// <summary>The IJG quality of the strongest JPEG save the pixels show, whatever the format now; 0 when none.</summary>
         public int jpegTrace;
+        /// <summary>
+        /// A JPEG's chroma layout: luminance samples for one of chrominance, across * 10 + down
+        /// (11 is 4:4:4, 22 is 4:2:0); 0 when the file has one component or states none, -1 when not read.
+        /// </summary>
+        public int jpegChroma;
         public CoreDll.adImageExifW exifInfo;
         //TODO: jpegPeaks -> New feature for Net.Core from WPF branch, not jet fully implemented
         public uint jpegPeaks;
@@ -67,6 +72,7 @@ namespace AntiDupl.NET.Core
             jpegQuality = imageInfo.jpegQuality;
             jpegQualityStandard = imageInfo.jpegQualityStandard != CoreDll.FALSE;
             jpegTrace = imageInfo.jpegTrace;
+            jpegChroma = imageInfo.jpegChroma;
             exifInfo = imageInfo.exifInfo;
         }
 
@@ -153,9 +159,10 @@ namespace AntiDupl.NET.Core
         /// "lossless", "palette", a JPEG's "q85" ("~q85" when its table is not
         /// the IJG one) or "lossy?" for a lossy file whose quality it does not state;
         /// with an earlier JPEG save its pixels show, "q50 in q90" or "q60 in LL"
-        /// (a lossless file).
+        /// (a lossless file). Beside another JPEG with another chroma layout, the
+        /// layout follows ("q90 4:2:0"): it is then part of which file is worse.
         /// </summary>
-        public string GetQualityString()
+        public string GetQualityString(CoreImageInfo other = null)
         {
             switch (compression)
             {
@@ -164,10 +171,43 @@ namespace AntiDupl.NET.Core
                 case CoreDll.CompressionType.Palette: return "palette";
                 case CoreDll.CompressionType.Jpeg:
                     string own = (jpegQualityStandard ? "q" : "~q") + jpegQuality.ToString();
-                    return EffectiveJpegQuality() < jpegQuality ? "q" + jpegTrace.ToString() + " in " + own : own;
+                    if (jpegTrace > 0 && jpegTrace <= jpegQuality - JPEG_TRACE_MARGIN)
+                        own = "q" + jpegTrace.ToString() + " in " + own;
+                    if (other != null && other.compression == CoreDll.CompressionType.Jpeg &&
+                        jpegChroma > 0 && other.jpegChroma > 0 && jpegChroma != other.jpegChroma)
+                        own += " " + GetChromaString();
+                    return own;
                 case CoreDll.CompressionType.Lossy: return "lossy?";
                 default: return string.Empty;
             }
+        }
+
+        /// <summary>A JPEG's chroma layout as it is usually written, "4:2:0"; empty when there is none to name.</summary>
+        public string GetChromaString()
+        {
+            switch (jpegChroma)
+            {
+                case 11: return "4:4:4";
+                case 21: return "4:2:2";
+                case 12: return "4:4:0";
+                case 22: return "4:2:0";
+                case 41: return "4:1:1";
+                case 42: return "4:1:0";
+                default: return jpegChroma > 0 ? (jpegChroma / 10).ToString() + "x" + (jpegChroma % 10).ToString() : string.Empty;
+            }
+        }
+
+        /// <summary>
+        /// What a JPEG's chroma layout costs in points of quality: 3 with half
+        /// the chrominance samples, 6 with a quarter or fewer. As the core's
+        /// JpegChromaPenalty (adCompression.cpp).
+        /// </summary>
+        public int ChromaPenalty()
+        {
+            if (compression != CoreDll.CompressionType.Jpeg || jpegChroma < 1)
+                return 0;
+            int samples = (jpegChroma / 10) * (jpegChroma % 10);
+            return samples >= 4 ? 6 : samples >= 2 ? 3 : 0;
         }
 
         /// <summary>
@@ -197,18 +237,22 @@ namespace AntiDupl.NET.Core
         /// The JPEG quality in effect, 0 when the image shows none: a JPEG's own,
         /// or its trace when that is at least JPEG_TRACE_MARGIN lower (beyond the
         /// trace's error; a JPEG re-saved from a stronger one); a lossless
-        /// file's trace (one made from a JPEG). As the core's sort does it
-        /// (adResult.cpp, QualityKey).
+        /// file's trace (one made from a JPEG). A JPEG's is lowered by what its
+        /// chroma layout costs (ChromaPenalty), whatever the trace: the
+        /// chrominance has been reduced by now at the latest. As the core's
+        /// sort does it (adResult.cpp, QualityKey).
         /// </summary>
         public int EffectiveJpegQuality()
         {
-            const int JPEG_TRACE_MARGIN = 5;
             if (compression == CoreDll.CompressionType.Lossless)
                 return jpegTrace > 0 ? jpegTrace : 0;  // -1: not looked for
             if (compression != CoreDll.CompressionType.Jpeg)
                 return 0;
-            return jpegTrace > 0 && jpegTrace <= jpegQuality - JPEG_TRACE_MARGIN ? jpegTrace : jpegQuality;
+            int quality = jpegTrace > 0 && jpegTrace <= jpegQuality - JPEG_TRACE_MARGIN ? jpegTrace : jpegQuality;
+            return Math.Max(1, quality - ChromaPenalty());
         }
+
+        private const int JPEG_TRACE_MARGIN = 5;
 
         public string GetFileTimeString()
         {

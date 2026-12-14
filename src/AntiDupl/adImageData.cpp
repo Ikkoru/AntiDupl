@@ -127,6 +127,13 @@ namespace ad
 			(type == AD_IMAGE_JPEG && !data->alpha);
 	}
 
+	// A JPEG's record from a database without the chroma layout: the file's
+	// header has it, so the file is read and not decoded.
+	bool TImageData::JpegChromaReadingNeed() const
+	{
+		return compression == AD_COMPRESSION_JPEG && jpegChroma < 0;
+	}
+
 	bool TImageData::DefectCheckingNeed(const TOptions * pOptions) const
 	{
 		const adDefectOptions & options = pOptions->defect;

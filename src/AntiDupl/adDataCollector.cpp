@@ -269,8 +269,13 @@ namespace ad
             SetCrc32c(pImageData);
         if(pImageData->PixelDataFillingNeed(m_pOptions))
             FillPixelData(pImageData);
-        else if(m_pKeypointStore)
-            FillKeypoints(pImageData);
+        else
+        {
+            if(m_pKeypointStore)
+                FillKeypoints(pImageData);
+            if(pImageData->JpegChromaReadingNeed())
+                FillJpegChroma(pImageData);
+        }
         if(pImageData->DefectCheckingNeed(m_pOptions))
             CheckOnDefect(pImageData);
 		TDefectType defect = pImageData->GetDefect(m_pOptions);
@@ -328,6 +333,7 @@ namespace ad
 			pImageData->compression = compression.type;
 			pImageData->jpegQuality = compression.quality;
 			pImageData->jpegQualityStandard = compression.standard;
+			pImageData->jpegChroma = compression.chroma;
 			// Only where a trace can say more than the file does: a lossless
 			// file made from a JPEG, a JPEG re-saved from a stronger one.
 			pImageData->jpegTrace = m_pOptions->defect.readJpegHistory == TRUE &&
@@ -367,6 +373,20 @@ namespace ad
             pImageData->height = 0; 
             pImageData->width = 0;
             pImageData->type = AD_IMAGE_NONE;
+        }
+    }
+
+    // A JPEG's chroma layout alone, from the file's header: for a record
+    // that has everything else.
+    void TDataCollector::FillJpegChroma(TImageData* pImageData)
+    {
+        if(!pImageData->hGlobal)
+            return;
+        const unsigned char * bytes = (const unsigned char*)::GlobalLock(pImageData->hGlobal);
+        if(bytes)
+        {
+            pImageData->jpegChroma = GetCompression(pImageData->type, bytes, ::GlobalSize(pImageData->hGlobal)).chroma;
+            ::GlobalUnlock(pImageData->hGlobal);
         }
     }
 

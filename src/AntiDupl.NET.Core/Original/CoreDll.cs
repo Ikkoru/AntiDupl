@@ -450,6 +450,7 @@ namespace AntiDupl.NET.Core.Original
             public int jpegQuality;
             public int jpegQualityStandard;
             public int jpegTrace;
+            public int jpegChroma;
             public adImageExifW exifInfo;
             // Field for field as AntiDupl.h's adImageInfoW, nothing more: the
             // results come as an array read with this struct's size, so a

@@ -51,6 +51,9 @@ namespace ad
 		// the format now (adJpegTrace.h); 0 when none shows, -1 when not looked
 		// for (the option is off, or the file is neither lossless nor JPEG).
 		TInt32 jpegTrace;
+		// A JPEG's chroma layout (TCompression::chroma); -1 when not read:
+		// a record of an older database, read from the file's header alone.
+		TInt32 jpegChroma;
 		TImageExif imageExif;
 
         size_t index;

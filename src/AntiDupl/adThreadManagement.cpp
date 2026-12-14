@@ -337,6 +337,7 @@ namespace ad
             pImageData->jpegTrace = -1;
         const TButteraugliStore * pStore = m_pEngine->ButteraugliStore();
         if(pImageData->DefectCheckingNeed(m_pOptions) || pImageData->PixelDataFillingNeed(m_pOptions) || pImageData->crc32c == 0 ||
+            pImageData->JpegChromaReadingNeed() ||
             (pStore && pStore->NeedsKeypoints()))
         {
             pImageData->hGlobal = LoadFileToMemory(pImageData->path.Original().c_str());
