@@ -32,6 +32,12 @@ masked (shown, plus "Ignore areas with transparency in both images").
                        is one colour under the drawing too, so it shows
                        nothing of it; filled with the square's colour the
                        drawing would be faint enough to pass)
+  dark-shapes-square   the same in black against a plain dark grey square:
+                       no pair
+  black-lines-blank    a black drawing on transparency and a plain black
+                       square: no pair (over black the drawing vanishes as
+                       the white one does over white, but a pair must be one
+                       over white and over black both)
   bmp-unused-alpha     a 32-bit BMP whose fourth byte is 0 everywhere, and the
                        same picture as a 24-bit PNG: a pair (the BMP is opaque)
 
@@ -73,6 +79,8 @@ EXPECTED = {
     "white-lines": (False, True, False),
     "white-lines-blank": (False, True, False),
     "pale-shapes-square": (False, False, False),
+    "dark-shapes-square": (False, False, False),
+    "black-lines-blank": (False, False, False),
     "bmp-unused-alpha": (True, True, True),
 }
 # Searched without turns and mirrors: turned 180 degrees the two halves
@@ -113,17 +121,18 @@ def with_hidden(im, rgb):
     return Image.fromarray(a, "RGBA")
 
 
-def white_lines(seed):
-    """White on transparency, bold enough that whole thumbnail pixels are
-    opaque: the case TImageComparer::UniformFill's contrast test is for."""
+def white_lines(seed, rgb=(255, 255, 255)):
+    """One colour (white) on transparency, bold enough that whole thumbnail
+    pixels are opaque: the case TImageComparer::UniformFill's contrast test
+    is for."""
     rng = np.random.default_rng(seed)
-    im = Image.new("RGBA", (W, H), (255, 255, 255, 0))
+    im = Image.new("RGBA", (W, H), rgb + (0,))
     d = ImageDraw.Draw(im)
     for _ in range(10):
-        d.line([tuple(rng.integers(0, W, 2)), tuple(rng.integers(0, H, 2))], fill=(255, 255, 255, 255), width=28)
+        d.line([tuple(rng.integers(0, W, 2)), tuple(rng.integers(0, H, 2))], fill=rgb + (255,), width=28)
     for _ in range(4):
         x, y = rng.integers(0, W - 120), rng.integers(0, H - 120)
-        d.ellipse([x, y, x + 110, y + 110], fill=(255, 255, 255, 255))
+        d.ellipse([x, y, x + 110, y + 110], fill=rgb + (255,))
     return im
 
 
@@ -177,6 +186,10 @@ def make(out):
     # Black under the transparency, so that ignored it is no pair either.
     case("pale-shapes-square", [("a.png", with_hidden(white_lines(2), (0, 0, 0)), {}),
                                 ("b.png", Image.new("RGB", (W, H), (247, 224, 226)), {})])
+    # White under the transparency, for the same reason.
+    black = with_hidden(white_lines(2, (0, 0, 0)), (255, 255, 255))
+    case("dark-shapes-square", [("a.png", black, {}), ("b.png", Image.new("RGB", (W, H), (30, 30, 30)), {})])
+    case("black-lines-blank", [("a.png", black, {}), ("b.png", Image.new("RGB", (W, H), (0, 0, 0)), {})])
     # 32-bit BI_RGB BMP, bottom-up, fourth byte 0: the picture over white.
     flat = np.asarray(over(a, (255, 255, 255)))
     d = os.path.join(out, "bmp-unused-alpha")
