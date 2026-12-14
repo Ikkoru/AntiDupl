@@ -70,7 +70,11 @@ SEARCH_DIR  folders to search (subfolders included), with compare-inside-one-
 --aligned-time N  the aligned search's time limit for Auto, in minutes, 0
             for none (a fresh engine's is the core's default)
 --tsv FILE  also writes the pairs to FILE in UTF-8: difference, transform,
-            first and second path (the printed names lose what isn't ASCII)
+            first and second path (the printed names lose what isn't ASCII),
+            and for a pair an explanation brought under the threshold its
+            plain difference
+--no-explain  turns off the explained score of Butteraugli pairs over the
+            threshold (builds with it only)
 --drop-same-name  takes the pairs whose two files have the same name,
             extension aside, out of the results (printed, written and saved);
             a DeviantArt download name counts as the archive's (name_key)
@@ -86,11 +90,15 @@ SEARCH_DIR  folders to search (subfolders included), with compare-inside-one-
 --save-results FILE  saves the result list as an AntiDupl results file
             (.adr): saved as <profile>.adr in the profiles folder of a
             scratch settings folder, a build started with -s on that folder
-            shows it
+            shows it. The file is read back at once, and the run fails
+            unless it gives the same pairs, differences and plain
+            differences
 
 Prints one line per pair: difference with full precision, the 2-decimal value
 the UI shows, and the two file names; for a pair found as a rotated or mirrored
-copy, the transform's number (AD_TRANSFORM_*) after them. Output is ASCII-only.
+copy, the transform's number (AD_TRANSFORM_*) after them, and for a pair an
+explanation brought under the threshold its plain difference. Output is
+ASCII-only.
 """
 import argparse
 import ctypes
@@ -200,12 +208,14 @@ def image_info(extra):
     return ImageInfoW
 
 
-def result_layout(extra):
+def result_layout(extra, plain):
+    """plain: whether the build's results end with the plain difference."""
     class ResultW(ctypes.Structure):
         _fields_ = [("type", ctypes.c_int32), ("first", image_info(extra)),
                     ("second", image_info(extra)),
                     ("defect", ctypes.c_int32), ("difference", ctypes.c_double), ("transform", ctypes.c_int32),
-                    ("group", ctypes.c_size_t), ("groupSize", ctypes.c_size_t), ("hint", ctypes.c_int32)]
+                    ("group", ctypes.c_size_t), ("groupSize", ctypes.c_size_t), ("hint", ctypes.c_int32)] + \
+                   ([("plainDifference", ctypes.c_double)] if plain else [])
     return ResultW
 
 
@@ -218,8 +228,14 @@ def result_layout(extra):
 # isEmpty, 0 or 1: read with four fields, a build with five has its chroma
 # field there, which is never 0 or 1 (adCompression.cpp, NO_CHROMA). So
 # the layout with four is tried before the one with five.
+# Builds with the explained score (T73) end a result with the pair's plain
+# difference, which makes the structure longer: with one result either
+# length reads it, and the longer one's last field is then whatever the
+# buffer held (zeros); with more, only the right length finds the second
+# result where it is. So the longer layouts are tried first, on two results.
 COMPRESSION = {1: "lossy?", 3: "palette", 4: "lossless"}
-RESULT_LAYOUTS = (result_layout(4), result_layout(5), result_layout(0))
+RESULT_LAYOUTS = (result_layout(4, True), result_layout(5, True), result_layout(4, False), result_layout(5, False),
+                  result_layout(0, False))
 CHROMA = {11: "4:4:4", 21: "4:2:2", 12: "4:4:0", 22: "4:2:0", 41: "4:1:1", 42: "4:1:0"}
 
 
@@ -245,15 +261,18 @@ def plausible(result):
 
 
 def result_type(core, h):
-    """The result layout of this build: the first that reads the first
-    result plausibly (the larger layout's buffer holds either)."""
-    raw = (ctypes.c_byte * ctypes.sizeof(RESULT_LAYOUTS[0]))()
-    start, count = ctypes.c_size_t(0), ctypes.c_size_t(1)
+    """The result layout of this build: the first that reads the first two
+    results plausibly (a buffer for two of the longest layout holds two of
+    any)."""
+    longest = max(ctypes.sizeof(layout) for layout in RESULT_LAYOUTS)
+    raw = (ctypes.c_byte * (2 * longest))()
+    start, count = ctypes.c_size_t(0), ctypes.c_size_t(2)
     core.adResultGetW(h, ctypes.byref(start), raw, ctypes.byref(count))
     if count.value == 0:
         return RESULT_LAYOUTS[0]
     for layout in RESULT_LAYOUTS:
-        if plausible(layout.from_buffer_copy(bytes(raw)[:ctypes.sizeof(layout)])):
+        size = ctypes.sizeof(layout)
+        if all(plausible(layout.from_buffer_copy(bytes(raw)[i * size:(i + 1) * size])) for i in range(count.value)):
             return layout
     raise SystemExit("cannot tell this build's result layout")
 
@@ -348,6 +367,7 @@ def main():
     ap.add_argument("--compare-hardlinks", action="store_true")
     ap.add_argument("--paths", action="store_true")
     ap.add_argument("--tsv")
+    ap.add_argument("--no-explain", action="store_true")
     ap.add_argument("--max-size", type=int)
     ap.add_argument("--alpha-ignored", action="store_true")
     ap.add_argument("--ignore-transparent", action="store_true")
@@ -436,6 +456,11 @@ def main():
             ctypes.c_int32.from_buffer(cmp_buf, hardlinks + 12).value = a.aligned_level
         if a.aligned_time is not None:
             ctypes.c_int32.from_buffer(cmp_buf, hardlinks + 16).value = a.aligned_time
+        if a.no_explain:
+            flag = ctypes.c_int32.from_buffer(cmp_buf, hardlinks + 20)
+            if flag.value != 1:
+                sys.exit("this build has no explained score")
+            flag.value = 0
         if a.butteraugli_size is not None:
             size = ctypes.c_int32.from_buffer(cmp_buf, BUTTERAUGLI_SIZE_OFFSET)
             if not isinstance(cmp_, DOUBLE_LAYOUTS) or size.value not in BUTTERAUGLI_SIZES:
@@ -549,16 +574,29 @@ def main():
                 err = core.adSaveW(h, AD_FILE_RESULT, os.path.abspath(a.save_results))
                 if err:
                     sys.exit(f"saving the results failed: error {err}")
+                # The file must give the list back as it was saved.
+                core.adClear(h, AD_FILE_RESULT)
+                err = core.adLoadW(h, AD_FILE_RESULT, os.path.abspath(a.save_results), 0)
+                if err:
+                    sys.exit(f"loading the saved results failed: error {err}")
+                core.adResultSort(h, AD_SORT_BY_DIFFERENCE, 1)
+
+                def saved(r):
+                    return (r.type, r.first.path, r.second.path, r.difference, getattr(r, "plainDifference", 0))
+                if sorted(map(saved, get_results(core, h))) != sorted(map(saved, results)):
+                    sys.exit("the saved results, read back, are not the list that was saved")
             if a.runs > 1:
                 print(f"-- run {run + 1}")
             images = {}
             values = {}
             if a.tsv:
                 with open(a.tsv, "w", encoding="utf-8", newline="\n") as f:
-                    f.write("difference\ttransform\tfirst\tsecond\n")
+                    f.write("difference\ttransform\tfirst\tsecond\tplain\n")
                     for r in results:
                         if r.type == AD_RESULT_DUPL_IMAGE_PAIR:
-                            f.write(f"{r.difference:.9f}\t{r.transform}\t{r.first.path}\t{r.second.path}\n")
+                            plain = getattr(r, "plainDifference", 0)
+                            f.write(f"{r.difference:.9f}\t{r.transform}\t{r.first.path}\t{r.second.path}\t"
+                                    f"{f'{plain:.9f}' if plain > r.difference else ''}\n")
             for r in results:
                 values[r.first.path] = r.first
                 if r.type == AD_RESULT_DEFECT_IMAGE:
@@ -575,7 +613,9 @@ def main():
                 if not a.paths:
                     n1, n2 = os.path.basename(n1), os.path.basename(n2)
                 transform = f"  transform {r.transform}" if r.transform else ""
-                print(f"{r.difference:.9f}  shows {r.difference:.2f}  {ascii(n1)} | {ascii(n2)}{transform}")
+                plain = getattr(r, "plainDifference", 0)
+                explained = f"  plain {plain:.9f}" if plain > r.difference else ""
+                print(f"{r.difference:.9f}  shows {r.difference:.2f}  {ascii(n1)} | {ascii(n2)}{transform}{explained}")
             if a.details:
                 for path in sorted(images):
                     print(f"  {images[path]}")

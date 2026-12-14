@@ -26,7 +26,13 @@ the threshold: taking the processing off leaves about the edit's own
 score, which is then no failure to find under the threshold. A build
 without the explanation fails every copy it tests.
 
-    py -3 explained_cases.py <bin\\Release> <new scratch folder> [--threshold 8]
+--record, for a build whose results carry the plain difference and that
+has the option to turn the explanation off: a copy passes only if its
+record also holds the plain score the first search gave it, a third
+search with the option off must show none of the copies tested, and the
+result list must come back the same from a results file.
+
+    py -3 explained_cases.py <bin\\Release> <new scratch folder> [--threshold 8] [--record]
 """
 import argparse
 import csv
@@ -140,18 +146,23 @@ def cases():
     return out
 
 
-def search(dll, user, folder, threshold, tsv):
+def search(dll, user, folder, threshold, tsv, extra=()):
+    """Each case's difference, and its record's plain difference by the
+    case's name in `recorded` (a second dictionary, for the cases that
+    have one)."""
     os.makedirs(user)
     r = subprocess.run([sys.executable, TOOL, dll, user, folder, "--algorithm", "4", "--butteraugli-size", "768",
-                        "--threshold", str(threshold), "--paths", "--tsv", tsv], capture_output=True, text=True)
+                        "--threshold", str(threshold), "--paths", "--tsv", tsv, *extra], capture_output=True, text=True)
     if r.returncode:
         sys.exit(r.stderr)
-    found = {}
+    found, recorded = {}, {}
     for row in csv.DictReader(open(tsv, encoding="utf-8", newline=""), delimiter="\t"):
         a, b = os.path.dirname(row["first"]), os.path.dirname(row["second"])
         if a == b:
             found[os.path.basename(a)] = float(row["difference"])
-    return found
+            if row.get("plain"):
+                recorded[os.path.basename(a)] = float(row["plain"])
+    return found, recorded
 
 
 def main():
@@ -159,6 +170,7 @@ def main():
     ap.add_argument("dll_dir")
     ap.add_argument("out")
     ap.add_argument("--threshold", type=float, default=8.0)
+    ap.add_argument("--record", action="store_true")
     args = ap.parse_args()
     if os.path.exists(args.out):
         sys.exit("give a folder that doesn't exist yet")
@@ -169,8 +181,16 @@ def main():
         os.makedirs(d)
         first.save(os.path.join(d, "a.png"))
         second.save(os.path.join(d, "b.png"))
-    plain = search(args.dll_dir, os.path.join(args.out, "user-plain"), root, HIGHEST, os.path.join(args.out, "plain.tsv"))
-    shown = search(args.dll_dir, os.path.join(args.out, "user"), root, args.threshold, os.path.join(args.out, "shown.tsv"))
+    plain, _ = search(args.dll_dir, os.path.join(args.out, "user-plain"), root, HIGHEST, os.path.join(args.out, "plain.tsv"))
+    # With --record the list also goes through a results file, which the
+    # search tool reads back and compares.
+    saved = ["--save-results", os.path.join(args.out, "shown.adr")] if args.record else []
+    shown, recorded = search(args.dll_dir, os.path.join(args.out, "user"), root, args.threshold,
+                             os.path.join(args.out, "shown.tsv"), saved)
+    off = {}
+    if args.record:
+        off, _ = search(args.dll_dir, os.path.join(args.out, "user-off"), root, args.threshold,
+                        os.path.join(args.out, "off.tsv"), ["--no-explain"])
 
     failures = tested = 0
     for name, (kind, _, _) in made.items():
@@ -191,8 +211,15 @@ def main():
             continue
         tested += 1
         ok = (name in shown) == (kind == "copy")
-        failures += not ok
         result = f"explained to {shown[name]:.2f}" if name in shown else "not in the results"
+        if args.record and name in shown:
+            if abs(recorded.get(name, -1) - score) > 1e-6:
+                ok = False
+                result += f", its record's plain score is {recorded.get(name, 'missing')}"
+            if name in off:
+                ok = False
+                result += ", in the results with the explanation off too"
+        failures += not ok
         print(f"{'PASS' if ok else 'FAIL'}  {name:30} plain {score:6.2f}, {result}")
     print(f"{tested} tested;", "all passed" if not failures else f"{failures} FAILED")
     return 1 if failures or not tested else 0

@@ -98,6 +98,12 @@ namespace ad
         // second stands for, and what both are laid over.
         TImageDataPtr m_pSecondShown;
         TBackground m_background;
+        // The largest difference a comparison of the pair being judged had
+        // before an explanation lowered it (Butteraugli); 0 while nothing
+        // was explained. Over the pair's difference, it is the difference
+        // the pair would have without the explanation (PlainDifference).
+        double m_plainDifference;
+        double PlainDifference(double difference) const { return m_plainDifference > difference ? m_plainDifference : 0; }
 
         // Transparent areas ignored (adCompareOptions::ignoreTransparent,
         // with transparency shown): a pair with transparency is also
@@ -303,6 +309,9 @@ namespace ad
         // copy of the reduced images, the store the image itself.
         TImageDataPtr m_pOriginal;
         adTransformType m_transform;
+        // The pair's score before anything but the plain comparison had a
+        // say (an alignment, an explanation), as the last Score left it.
+        double m_plainScore;
     };
     //-------------------------------------------------------------------------
     // Butteraugli as above, and besides the pairs local colour finds, those

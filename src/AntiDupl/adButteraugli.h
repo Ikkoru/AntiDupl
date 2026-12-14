@@ -106,6 +106,13 @@ namespace ad
         // little, or differ too much there for a score to be worth its time.
         double AlignedScore(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background);
 
+        // The lowest score the pair gets with one image made to look like
+        // the other by what saving a copy does to a picture (adExplain.h);
+        // plain, the pair's Score over that background, when nothing
+        // explains any of it.
+        double Explained(TImageDataPtr pFirst, TImageDataPtr pSecond, adTransformType transform,
+            const TBackground & background, double plain);
+
     private:
         // B, G, R bytes, the longest side at most the working size. An image
         // with transparency, when it is shown, is kept laid over white in bgr
@@ -178,9 +185,13 @@ namespace ad
         void LoadKeypoints(TEngine *pEngine);
         void SaveKeypoints() const;
         static size_t CacheBytes(const TOptions * pOptions);
-        void Decode(TImageDataPtr pImageData, TWorkImage & image) const;
-        std::unique_ptr<TView> ToWorkImage(const TView & view) const;
+        void Decode(TImageDataPtr pImageData, TWorkImage & image, bool working) const;
+        std::unique_ptr<TView> ToWorkImage(const TView & view, bool working) const;
         double Compute(const TView & first, const TView & second, adTransformType transform) const;
+        double ComputeExplained(TImageDataPtr pFirst, TImageDataPtr pSecond, const TView & first, const TView & second,
+            adTransformType transform, const TBackground & background, double plain) const;
+        static bool Keyed(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background);
+        bool Stored(const TKey & key, double & score);
         double ComputeAligned(const TView & first, const TView & second, const TAffine & transform) const;
         std::shared_ptr<const TKeypoints> Keypoints(TImageDataPtr pImageData);
         // The setting's level, or for Auto the highest whose keypoints for

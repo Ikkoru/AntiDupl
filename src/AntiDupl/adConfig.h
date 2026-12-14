@@ -245,6 +245,30 @@ namespace ad
     // or added stay, which drops the pairs of files changed, gone or not
     // searched since.
     const size_t ALIGN_FAILED_MAX = size_t(128) << 20;
+    // A pair whose score is over the threshold, up to this many times it,
+    // is scored again with one image made to look like the other by what
+    // saving a copy does (adExplain.h): a copy reduced with another filter,
+    // sharpened, or a little off in colour scores high for that alone.
+    // Further above the threshold an explanation hardly ever brings a pair
+    // under it, and each one costs several comparisons.
+    const double BUTTERAUGLI_EXPLAIN_CAP = 3.0;
+    // Part of an explained score's key, as BUTTERAUGLI_SCORE_VERSION is of
+    // the file: a change to the explanation makes the stored ones stale.
+    const TInt32 BUTTERAUGLI_EXPLAINED_VERSION = 1;
+    // The filter fitted between two images: its side, the pixels it is
+    // fitted on at most, the share of them left out of its second fit, and
+    // what keeps the fit defined on a flat picture.
+    const size_t EXPLAIN_KERNEL = 7;
+    const size_t EXPLAIN_SAMPLES = 60000;
+    const double EXPLAIN_TRIM = 0.05;
+    const double EXPLAIN_RIDGE = 1e-3;
+    // The colour change a copy may have: each channel's gain, what it takes
+    // from another channel, and its shift in levels. A copy 5 % brighter or
+    // 15 % more saturated is within them, a change of hue is not.
+    const double EXPLAIN_COLOUR_GAIN_MIN = 0.80;
+    const double EXPLAIN_COLOUR_GAIN_MAX = 1.25;
+    const double EXPLAIN_COLOUR_MIX_MAX = 0.15;
+    const double EXPLAIN_COLOUR_OFFSET_MAX = 20.0;
     // Transparency shown: when could an opaque image be a copy of one with
     // transparency, its transparent area filled with one colour
     // (TImageComparer::UniformFill). Pixels of the colour thumbnail count as
@@ -302,7 +326,9 @@ namespace ad
 	// Version 11: a JPEG's record holds its chroma layout
 	// (TImageInfo::jpegChroma); an older record gets it from the file's
 	// header, without decoding the image again.
-	const TUInt32 FILE_VERSION = 11;
+	// Version 12: a result holds the pair's difference without the
+	// explanation that lowered it (TResult::plainDifference).
+	const TUInt32 FILE_VERSION = 12;
 	const size_t SIZE_CHECK_LIMIT = 2147483646; //string.max_size()
 
 	const size_t BLOCKINESS_SIZE = 8;

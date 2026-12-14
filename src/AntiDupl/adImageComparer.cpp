@@ -50,7 +50,8 @@ namespace ad
         m_asShown(pEngine->Options()->compare.transparentAsShown == TRUE),
         m_pIncomingBlack(NULL),
         m_pFilled(NULL),
-        m_pSecondShown(NULL)
+        m_pSecondShown(NULL),
+        m_plainDifference(0)
     {
         m_background.kind = TBackground::AS_STORED;
         if(m_asShown)
@@ -161,14 +162,14 @@ namespace ad
             for(TImageDataPtrList::const_iterator i = set.valid.begin(); i != set.valid.end(); ++i)
             {
                 if(IsDuplPairShown(pTransformed, m_pIncomingBlack, *i, &difference))
-                    m_pResult->AddDuplImagePair(pOriginal, *i, difference, transform);
+                    m_pResult->AddDuplImagePair(pOriginal, *i, difference, transform, PlainDifference(difference));
             }
         }
 		// Сравниваем с набором остальных
 		for(TImageDataPtrList::const_iterator i = set.other.begin(); i != set.other.end(); ++i)
 		{
 			if(IsDuplPairShown(pTransformed, m_pIncomingBlack, *i, &difference))
-				m_pResult->AddDuplImagePair(pOriginal, *i, difference, transform);
+				m_pResult->AddDuplImagePair(pOriginal, *i, difference, transform, PlainDifference(difference));
 		}
 	}
 
@@ -200,6 +201,7 @@ namespace ad
         const bool secondAlpha = m_asShown && pSecond->data->alpha;
         m_pSecondShown = pSecond;
         m_background.kind = TBackground::AS_STORED;
+        m_plainDifference = 0;
         if(!firstAlpha && !secondAlpha)
             return IsDuplPairAny(pFirst, pSecond, pDifference);
         TImageDataPtr pSecondBlack = secondAlpha ? m_blackTwins[pSecond] : pSecond;
@@ -210,6 +212,8 @@ namespace ad
                 pSecond, secondAlpha ? m_opaqueParts[pSecond] : NULL, &masked) &&
             (!shown || masked < *pDifference))
         {
+            // The masked comparison explains nothing.
+            m_plainDifference = 0;
             *pDifference = masked;
             shown = true;
         }
@@ -1210,7 +1214,8 @@ namespace ad
         :TImageComparer_LocalColor(pEngine, BUTTERAUGLI_CANDIDATE_THRESHOLD),
         m_pStore(pEngine->ButteraugliStore()),
         m_pOriginal(NULL),
-        m_transform(AD_TRANSFORM_TURN_0)
+        m_transform(AD_TRANSFORM_TURN_0),
+        m_plainScore(-1)
     {
     }
 
@@ -1223,7 +1228,8 @@ namespace ad
 
     double TImageComparer_Butteraugli::Score(TImageDataPtr pSecond)
     {
-        return m_pStore->Score(m_pOriginal, pSecond, m_transform, m_background);
+        m_plainScore = m_pStore->Score(m_pOriginal, pSecond, m_transform, m_background);
+        return m_plainScore;
     }
 
     bool TImageComparer_Butteraugli::IsDuplPair(TImageDataPtr pFirst, TImageDataPtr pSecond, double *pDifference)
@@ -1232,6 +1238,8 @@ namespace ad
             return false;
         // Pixel-identical images need no score; PixelDifference gives them 0.
         double score = PixelDifference(pFirst, pSecond, 1);
+        // The score an explanation replaced; negative when none did.
+        double unexplained = -1;
         if(score > 0)
         {
             // pSecond may be a stand-in of thumbnails; the store scores the
@@ -1239,14 +1247,30 @@ namespace ad
             score = Score(m_pSecondShown);
             if(score < 0)
                 return false;
+            // A copy can score over the threshold for how it was saved
+            // alone; within the cap, what saving explains is taken off.
+            // The explanation is of the plain score, which the store
+            // keeps it by, whatever else has lowered the score since.
+            const double threshold = m_pOptions->compare.thresholdDifference;
+            if(m_pOptions->compare.butteraugliExplained == TRUE && score > threshold &&
+                m_plainScore <= threshold*BUTTERAUGLI_EXPLAIN_CAP)
+            {
+                const double explained = m_pStore->Explained(m_pOriginal, m_pSecondShown, m_transform, m_background, m_plainScore);
+                if(explained < score)
+                {
+                    unexplained = score;
+                    score = explained;
+                }
+            }
         }
+        const double added = pFirst->crc32c != pSecond->crc32c ? ADDITIONAL_DIFFERENCE_FOR_DIFFERENT_CRC32 : 0;
         double difference = PixelDifference(pFirst, pSecond, score);
         if(difference > m_pOptions->compare.thresholdDifference)
             return false;
 
-        *pDifference = difference;
-        if(pFirst->crc32c != pSecond->crc32c)
-            *pDifference += ADDITIONAL_DIFFERENCE_FOR_DIFFERENT_CRC32;
+        *pDifference = difference + added;
+        if(unexplained >= 0)
+            m_plainDifference = std::max(m_plainDifference, PixelDifference(pFirst, pSecond, unexplained) + added);
         return true;
     }
 

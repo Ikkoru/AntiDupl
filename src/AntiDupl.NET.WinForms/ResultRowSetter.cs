@@ -96,9 +96,16 @@ namespace AntiDupl.NET.WinForms
         private string m_mirrorTurn_180_IconToolTipText;
         private string m_mirrorTurn_270_IconToolTipText;
 
+        /// <summary>
+        /// After a difference that is the pair's score with what saving a
+        /// copy does taken off; the tooltip gives both scores.
+        /// </summary>
+        public const string EXPLAINED_MARK = "*";
+
         private string m_hardLinkToolTipText;
         private string m_byteIdenticalToolTipText;
         private string m_pixelIdenticalToolTipText;
+        private string m_explainedToolTipFormat;
 
         public ResultRowSetter(AntiDupl.NET.WinForms.Options options, DataGridView dataGridView)
         {
@@ -200,6 +207,7 @@ namespace AntiDupl.NET.WinForms
             m_hardLinkToolTipText = s.ResultRowSetter_Difference_HardLink_ToolTip_Text;
             m_byteIdenticalToolTipText = s.ResultRowSetter_Difference_ByteIdentical_ToolTip_Text;
             m_pixelIdenticalToolTipText = s.ResultRowSetter_Difference_PixelIdentical_ToolTip_Text;
+            m_explainedToolTipFormat = s.ResultRowSetter_Difference_Explained_ToolTip_Format;
         }
 
         public void Set(CoreResult result, DataGridViewCustomRow row) 
@@ -371,7 +379,11 @@ namespace AntiDupl.NET.WinForms
             cells[(int)ResultsListView.ColumnsTypeHorizontal.GroupSize].Style.Alignment = DataGridViewContentAlignment.MiddleCenter;
 
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference] = new DataGridViewTextBoxCell();
-            cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference].Value = DifferenceFormat.ToString(result.difference);
+            // A score an explanation lowered carries a mark, so that it is
+            // never taken for one the pair has by itself.
+            bool explained = result.plainDifference > result.difference;
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference].Value =
+                DifferenceFormat.ToString(result.difference) + (explained ? EXPLAINED_MARK : "");
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference].Style.Font =
                 new Font(DataGridView.DefaultFont, DifferenceFormat.IsByteIdentical(result.difference) ? FontStyle.Bold : FontStyle.Regular);
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference].Style.ForeColor =
@@ -381,6 +393,8 @@ namespace AntiDupl.NET.WinForms
                 DifferenceFormat.IsHardLink(result.difference) ? m_hardLinkToolTipText :
                 DifferenceFormat.IsByteIdentical(result.difference) ? m_byteIdenticalToolTipText :
                 DifferenceFormat.IsIdentical(result.difference) ? m_pixelIdenticalToolTipText :
+                explained ? string.Format(m_explainedToolTipFormat, DifferenceFormat.ToExactString(result.difference),
+                    DifferenceFormat.ToExactString(result.plainDifference)) :
                 DifferenceFormat.ToExactString(result.difference);
 
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Defect] = new DataGridViewTextBoxCell();

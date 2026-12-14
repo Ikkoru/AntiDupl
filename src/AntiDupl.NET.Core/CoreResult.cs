@@ -39,6 +39,11 @@ namespace AntiDupl.NET.Core
         public int group;
         public int groupSize;
         public CoreDll.HintType hint;
+        /// <summary>
+        /// What the pair scores without the explanation that brought it
+        /// under the threshold; 0 when its difference is its plain score.
+        /// </summary>
+        public double plainDifference;
 
         public CoreResult(ref CoreDll.adResultW result)
         {
@@ -51,6 +56,7 @@ namespace AntiDupl.NET.Core
             group = result.group.ToInt32();
             groupSize = result.groupSize.ToInt32();
             hint = result.hint;
+            plainDifference = result.plainDifference;
         }
     }
 }

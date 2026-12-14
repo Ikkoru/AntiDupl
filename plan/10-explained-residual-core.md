@@ -1,22 +1,23 @@
 # The explained residual in the core (T73): design
 
-What the method is and what it gains is in [09 § Explained residual](09-research-audit.md#explained-residual); the research tool is `tools/explained_residual.py`. This page says how it goes into the Butteraugli search, and what is still to decide.
+What the method is and what it gains is in [09 § Explained residual](09-research-audit.md#explained-residual); the research tool is `tools/explained_residual.py`. This page says how it is in the Butteraugli search.
 
-**Built**: the score itself, on the branch `feat/butteraugli-explained` (`adExplain.h/.cpp`, `TButteraugliStore::Explained`, the hook in `TImageComparer_Butteraugli::IsDuplPair`), checked with `tools/explained_cases.py`. It is not merged into the personal branch. **Not built**: everything under *What the user sees* except that the Difference column holds the explained score (no mark, no plain score in the record, no option), the aligned search, the peak mark, the decision log's fields.
+**Built**: the score (`adExplain.h/.cpp`, `TButteraugliStore::Explained`, the hook in `TImageComparer_Butteraugli::IsDuplPair`) on the branch `feat/butteraugli-explained`; on the personal branch also the mark, the plain score in the pair's record, the option and the decision log's fields. **Not built**: the explanation of a pair the aligned search lays over each other, and the peak mark.
 
 ## What the user sees
 
 A pair whose Butteraugli score is over the threshold is scored again after one image has gone through what would have made the other from it (a resize filter, a blur or sharpening, a bounded colour change). If that explained score is at or under the threshold, the pair is in the results.
 
-* **The Difference column shows the explained score** (recommended; **the user's to decide**). The threshold applies to it, so sorting by difference and the threshold stay one scale. The plain score goes into the pair's record (`adResult`, a new field) and the difference's tooltip ("12.9 plain: 21.4"), and the cell gets a mark, so that an explained pair is never taken for one that scored low by itself. The alternative is to show the plain score with a mark: nothing changes meaning, but the list then holds pairs "over" the threshold, and sorting by difference puts explained copies among the worst pairs.
+* **The Difference column shows the explained score** (the user's choice). The threshold applies to it, so sorting by difference and the threshold stay one scale. The cell ends with `*` (`ResultRowSetter.EXPLAINED_MARK`) and its tooltip gives both scores, so that an explained pair is never taken for one that scored low by itself; the plain score is in the pair's record (`adResult::plainDifference`, 0 for a pair nothing was explained for). Showing the plain score with a mark instead would have left the list with pairs "over" the threshold, and sorting by difference would have put explained copies among the worst pairs.
 * A pair at or under the threshold by its plain score is not explained: the explanation can only lower a score, and it would cost time for nothing.
-* An option turns it off (on by default), next to the Butteraugli working size.
+* An option turns it off (`adCompareOptions::butteraugliExplained`, on by default), under the Butteraugli working size in the options' compare tab.
+* A pair with transparency is explained over each background it is scored over (white and black, or the fill colour), and the larger of the explained scores counts, as with the plain ones. The plain score in its record is the larger of the plain ones. A pair that is in the results by the comparison that ignores transparent areas has no plain score: that comparison explains nothing.
 
 ## Which pairs
 
 Those with a plain score over the threshold and up to `BUTTERAUGLI_EXPLAIN_CAP` = 3 times the threshold. From the tool's stored tables (`results\explained\runs.tsv`, `wide.tsv` and `study.tsv` in the workspace's `Research\`, the plain and explained scores as `explained_score.py` derives them, `core-high` and `ckc-high`): of the pairs the explained score brings under a threshold of 12, none of the real runs' and of the study's has a plain score over 3 times the threshold, and 4 of the wide set's 274 have (blown-up 25 % copies). On the real runs at threshold 12, 53 of the 321 pairs over the threshold are within the cap, and 12 of them come under it: all 12 are pairs the user acted on, none a kept one.
 
-Only the plain search (`TImageComparer_Butteraugli`) at first. The aligned search lays one image over the other by a fitted transform before scoring; the kernel fit assumes the same framing, so there it would follow `Overlay` and is a second step.
+The plain comparison only: in the aligned search too a pair is explained from its plain score, as the two files stand (the explained score is stored by the pair, so it must not depend on which search asked). A pair the aligned search lays over each other by a fitted transform is not explained: the kernel fit assumes the same framing, so there it would follow `Overlay`, a second step.
 
 ## Steps, as the tool does them, on the working images the store already holds
 
@@ -30,7 +31,7 @@ Each of *kernel* and *colour then kernel* is tried with either image as the sour
 
 ## Stored scores
 
-The plain score keeps its key. The explained score is stored under the same key with `0x80 | BUTTERAUGLI_EXPLAINED_VERSION` in the key's last field (the high bit keeps it apart from the personal branch's aligned-score versions, which share the field's low byte): a search with a higher threshold explains the pairs that were over the cap before and finds the rest stored. `BUTTERAUGLI_SCORE_VERSION` does not change.
+The plain score keeps its key. The explained score is stored under the same key, background included, with `0x80 | BUTTERAUGLI_EXPLAINED_VERSION` in the low byte of the key's last field (the high bit keeps it apart from the aligned-score versions, which share that byte): a search with a higher threshold explains the pairs that were over the cap before and finds the rest stored. `BUTTERAUGLI_SCORE_VERSION` does not change.
 
 ## The peak mark (T78)
 
@@ -38,16 +39,18 @@ The explained map is in hand at step 4: the ratio of its largest value to its 99
 
 ## Other interfaces
 
-* `adResult` gets the plain score and the peak ratio: `core_search.py`'s layouts, `CoreDll.cs`, `CoreResult`.
-* The decision log records both for a pair (`plain`, `peak`), so `DecisionLog.SCHEMA` goes up and the log's other reader is told (the workspace's CLAUDE.md, *Other projects that use AntiDupl*).
+* `adResult` ends with the plain score (`core_search.py`'s layouts, which tell a build with it by reading two results; `CoreDll.cs`; `CoreResult`), and the results file holds it from `FILE_VERSION` 12. The peak ratio is to follow it.
+* The decision log records `plain` for an explained pair and `butteraugliExplained` in the settings ([decision-log.md](decision-log.md), schema 7); `peak` is to follow, with another schema number, and the log's other reader is told each time (the workspace's CLAUDE.md, *Other projects that use AntiDupl*).
 
 ## Checks
 
-* `explained_cases.py`: one generated drawing with copies of it (six reductions, a blur, an unsharp mask, brighter, more saturated, sharpened and brighter) and edits at three strengths, plain and on a sharpened and a blurred copy. A copy must come under the threshold; an edit must not, unless the edit alone already scores near it: taking the processing off leaves about the edit's own score (a recoloured area that scores 10.23 alone scores 9.95 on a blurred copy once explained). It fails every copy on a build without the feature.
+* `explained_cases.py`: one generated drawing with copies of it (six reductions, a blur, an unsharp mask, brighter, more saturated, sharpened and brighter) and edits at three strengths, plain and on a sharpened and a blurred copy. A copy must come under the threshold; an edit must not, unless the edit alone already scores near it: taking the processing off leaves about the edit's own score (a recoloured area that scores 10.23 alone scores 9.95 on a blurred copy once explained). It fails every copy on a build without the feature. With `--record` it also wants the plain score in each explained copy's record, and none of the copies in a search with the option off.
 * The core against the tool, on the study set (the workspace's `Research\set`, 6,675 measured pairs) at a threshold of 12, the build with the explanation beside T74's build without it: without, 2,926 of the 3,280 copy pairs are in the results; with, 3,185, where the tool's columns read the way the core decides (no codec step) give 3,180. None of the 3,395 version pairs is in either build's results or under the threshold by the tool. The core and the tool decide 11 pairs differently, all copies whose explained score is within 0.7 of the threshold.
-* Still to do: the same on the real runs' pairs (kept against acted on; half of their files are in the archive, which a search by a dev build needs the user's go-ahead for) and on the wide set.
+* The core on the real runs' pairs (`tools/explained_core_pairs.py` on the workspace's `Research\results\explained\runs-pairs.tsv`, the files copied out for the search; its table and report are `runs-core.tsv` and `runs-core-report.txt` there), threshold 12: of the 388 pairs the user acted on, the build without the explanation shows 228 and the build with it 241; of the 274 kept pairs, both show the same 8. The 13 pairs the explanation adds have plain scores from 12.3 to 29.4 and explained ones from 6.0 to 9.6. The two searches took 37 s (to threshold 36, for the plain scores) and 48 s.
+* `tools/ui_explained_check.ps1`: the check box, the mark in the Difference cell and the log's fields, read from the running program.
+* Still to do: the wide set.
 * Time, the same two searches of that folder: 219 s without, 419 s with. A set where a third of the pairs over the threshold are within the cap is the costly case; a real folder is still to be timed.
 
 ## Branch
 
-`feat/butteraugli-explained`, from `feat/butteraugli-higher-direction` (it needs the two directions), for a PR after that one. The GUI mark and the decision log's fields are personal-branch work on top.
+`feat/butteraugli-explained`, from `feat/butteraugli-higher-direction` (it needs the two directions), for a PR after that one: the score alone, shown as the difference without a mark. The mark, the plain score in the record, the option and the decision log's fields are on the personal branch, whose store also keys the explained score by the background.

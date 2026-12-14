@@ -332,6 +332,7 @@ namespace AntiDupl.NET.Core.Original
             public int ignoreTransparent;
             public int alignedLevel;
             public int alignedTimeLimit;
+            public int butteraugliExplained;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -472,6 +473,7 @@ namespace AntiDupl.NET.Core.Original
             public IntPtr group;
             public IntPtr groupSize;
             public HintType hint;
+            public double plainDifference;
         }
 
         [StructLayout(LayoutKind.Sequential)]

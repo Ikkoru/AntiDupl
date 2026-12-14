@@ -82,6 +82,13 @@ namespace AntiDupl.NET.Core
         /// core's default in a profile saved before the option existed.
         /// </summary>
         public int alignedTimeLimit = ALIGNED_TIME_LIMIT_DEFAULT;
+        /// <summary>
+        /// Butteraugli: a pair over the threshold is scored again with one
+        /// image put through what saving a copy does (another resize
+        /// filter, sharpening or blur, a small colour change), and is in
+        /// the results when that score is within the threshold.
+        /// </summary>
+        public bool butteraugliExplained = true;
 
         public const int ALIGNED_LEVEL_AUTO = 0;
         /// <summary>The core's ALIGN_LEVEL_COUNT.</summary>
@@ -115,6 +122,7 @@ namespace AntiDupl.NET.Core
             ignoreTransparent = compareOptions.ignoreTransparent;
             alignedLevel = compareOptions.alignedLevel;
             alignedTimeLimit = compareOptions.alignedTimeLimit;
+            butteraugliExplained = compareOptions.butteraugliExplained;
         }
 
         public CoreCompareOptions(ref CoreDll.adCompareOptions compareOptions)
@@ -137,6 +145,7 @@ namespace AntiDupl.NET.Core
             ignoreTransparent = compareOptions.ignoreTransparent != CoreDll.FALSE;
             alignedLevel = compareOptions.alignedLevel;
             alignedTimeLimit = compareOptions.alignedTimeLimit;
+            butteraugliExplained = compareOptions.butteraugliExplained != CoreDll.FALSE;
         }
 
         public void ConvertTo(ref CoreDll.adCompareOptions compareOptions)
@@ -159,6 +168,7 @@ namespace AntiDupl.NET.Core
             compareOptions.ignoreTransparent = ignoreTransparent ? CoreDll.TRUE : CoreDll.FALSE;
             compareOptions.alignedLevel = alignedLevel;
             compareOptions.alignedTimeLimit = alignedTimeLimit;
+            compareOptions.butteraugliExplained = butteraugliExplained ? CoreDll.TRUE : CoreDll.FALSE;
         }
 
         public CoreCompareOptions Clone()
@@ -208,7 +218,8 @@ namespace AntiDupl.NET.Core
                 transparentAsShown == compareOptions.transparentAsShown &&
                 ignoreTransparent == compareOptions.ignoreTransparent &&
                 alignedLevel == compareOptions.alignedLevel &&
-                alignedTimeLimit == compareOptions.alignedTimeLimit;
+                alignedTimeLimit == compareOptions.alignedTimeLimit &&
+                butteraugliExplained == compareOptions.butteraugliExplained;
         }
 
         public bool CheckOnEquality
@@ -358,6 +369,16 @@ namespace AntiDupl.NET.Core
             {
                 alignedTimeLimit = value;
                 NotifyPropertyChanged("AlignedTimeLimit");
+            }
+        }
+
+        public bool ButteraugliExplained
+        {
+            get { return butteraugliExplained; }
+            set
+            {
+                butteraugliExplained = value;
+                NotifyPropertyChanged("ButteraugliExplained");
             }
         }
 

@@ -102,6 +102,7 @@ namespace AntiDupl.NET.WinForms
             s.CoreOptionsForm_ThresholdDifferenceLabeledComboBox_Text = "Пороговая разность";
             s.CoreOptionsForm_ThresholdHintLabel_Text = "{0:0.##}: только копии; {1:0.##}: и варианты";
             s.CoreOptionsForm_ButteraugliSizeLabeledComboBox_Text = "Размер для сравнения Butteraugli (длинная сторона)";
+            s.CoreOptionsForm_ButteraugliExplainedCheckBox_Text = "Butteraugli: пары выше порога оценивать повторно без учёта масштабирования, резкости и сдвига цвета";
             s.CoreOptionsForm_MinimalImageSizeLabeledIntegerEdit_Text = "Минимальная ширина/высота картинок";
             s.CoreOptionsForm_MaximalImageSizeLabeledIntegerEdit_Text = "Максимальная ширина/высота картинок";
             s.CoreOptionsForm_CompareInsideOneSearchPathCheckBox_Text = "Сравнивать картинки из одного пути поиска друг с другом";
@@ -279,6 +280,7 @@ namespace AntiDupl.NET.WinForms
             s.ResultCountsPanel_CurrentShort_Text = "Текущ.";
             s.ResultCountsPanel_SelectedShort_Text = "Выдел.";
             s.ResultRowSetter_Difference_PixelIdentical_ToolTip_Text = "Одинаковые изображения, файлы различаются";
+            s.ResultRowSetter_Difference_Explained_ToolTip_Format = "{0} без учёта масштабирования, резкости и сдвига цвета; {1} как есть";
 
             s.ResultsListView_Type_Column_Text = "Тип";
             s.ResultsListView_Group_Column_Text = "Группа";

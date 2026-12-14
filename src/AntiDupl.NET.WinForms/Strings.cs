@@ -105,6 +105,7 @@ namespace AntiDupl.NET.WinForms
         public string CoreOptionsForm_ThresholdDifferenceLabeledComboBox_Text;
         public string CoreOptionsForm_ThresholdHintLabel_Text;
         public string CoreOptionsForm_ButteraugliSizeLabeledComboBox_Text;
+        public string CoreOptionsForm_ButteraugliExplainedCheckBox_Text;
         public string CoreOptionsForm_MinimalImageSizeLabeledIntegerEdit_Text;
         public string CoreOptionsForm_MaximalImageSizeLabeledIntegerEdit_Text;
         public string CoreOptionsForm_CompareInsideOneFolderCheckBox_Text;
@@ -282,6 +283,7 @@ namespace AntiDupl.NET.WinForms
         public string ResultCountsPanel_CurrentShort_Text;
         public string ResultCountsPanel_SelectedShort_Text;
         public string ResultRowSetter_Difference_PixelIdentical_ToolTip_Text;
+        public string ResultRowSetter_Difference_Explained_ToolTip_Format;
 
         public string ResultsListView_Type_Column_Text;
         public string ResultsListView_Group_Column_Text;

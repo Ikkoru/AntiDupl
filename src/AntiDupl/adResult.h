@@ -50,6 +50,9 @@ namespace ad
         TSize group;
 		TSize groupSize;
         THintType hint;
+        // The pair's difference without the explanation that lowered it; 0
+        // when nothing was explained.
+        double plainDifference;
 		// Флаг значит, что файл удаляется по автоматической подсказке а не в ручную пользователем.
 		bool deleteByHint;
 
