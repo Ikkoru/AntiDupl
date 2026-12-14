@@ -291,7 +291,13 @@ namespace ad
 	// with a palette, lossy, or JPEG with its quality (adCompression.h), and
 	// the JPEG save its pixels show, for a lossless file or a JPEG (adJpegTrace.h);
 	// older records are read again for it.
-	const TUInt32 FILE_VERSION = 9;
+	// Version 10: the pixel hash of a file of several frames (an animation, a
+	// TIFF of several pages) covers every frame and the timing; older
+	// records of the formats that can hold several are decoded again.
+	// Upstream has the two in the other order (its 9 is this 10): when both
+	// are there, a database of this branch's version 9 must not be read as
+	// upstream's 9, which has no compression fields.
+	const TUInt32 FILE_VERSION = 10;
 	const size_t SIZE_CHECK_LIMIT = 2147483646; //string.max_size()
 
 	const size_t BLOCKINESS_SIZE = 8;
