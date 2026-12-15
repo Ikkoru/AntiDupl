@@ -30,6 +30,14 @@ read   pairs.tsv has id, a, b (paths; relative ones are joined to --root)
          box24       share of the picture their bounding box covers
          differing   share of the busy blocks' bounding box that the
                      differing busy blocks' bounding box covers
+         shift8, shift16, shift32   the largest difference between the
+                     two pictures' mean luma over one block of that many
+                     pixels a side: a re-save moves single pixels and
+                     leaves a block's mean, a faint change of shading
+                     moves the mean
+         shift16_p99, shift16_half  the 99th percentile and the median
+                     of that over the 16 px blocks (a change of the whole
+                     picture raises these too)
        --skip leaves out pairs with a path holding TEXT, --having those
        with an empty COLUMN.
 count  per value of the --by columns: the pairs, those with a reading,
@@ -61,8 +69,10 @@ NEAR = 2
 BUSY = 16
 BLOCK = 8
 TILE = 64
+SHIFTS = (8, 16, 32)
 READINGS = ["note", "width", "height", "exact", "near", "busy", "busy_exact", "tile_exact", "max", "p99",
-            "strong24", "strong64", "cluster24", "box24", "differing"]
+            "strong24", "strong64", "cluster24", "box24", "differing",
+            "shift8", "shift16", "shift32", "shift16_p99", "shift16_half"]
 LUMA = np.array([0.299, 0.587, 0.114], dtype=np.float32)
 RULE = "tile_exact>=0.5,max>=24"
 
@@ -109,6 +119,7 @@ def reading(a, b):
     th, tw = busy.shape[0] // k * k, busy.shape[1] // k * k
     tile_busy = busy[:th, :tw].reshape(th // k, k, tw // k, k).any(axis=(1, 3))
     tile_same = same[:th, :tw].reshape(th // k, k, tw // k, k).all(axis=(1, 3))
+    shift = {size: np.abs(blocks(luma_a - luma_b, size, np.mean)) for size in SHIFTS}
     strong = d >= 24
     group = 0
     if strong.any():
@@ -123,6 +134,11 @@ def reading(a, b):
         strong24=int(strong.sum()), strong64=int((d >= 64).sum()), cluster24=group,
         box24=round(area(box(strong)) / d.size, 6),
         differing=round(area(box(busy & ~same)) / max(1, area(box(busy))), 6) if busy.any() else "")
+    for size, moved in shift.items():
+        out[f"shift{size}"] = round(float(moved.max()), 2) if moved.size else ""
+    if shift[16].size:
+        out.update(shift16_p99=round(float(np.percentile(shift[16], 99)), 2),
+                   shift16_half=round(float(np.median(shift[16])), 2))
     return out
 
 
