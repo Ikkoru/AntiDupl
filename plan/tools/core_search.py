@@ -205,7 +205,7 @@ def image_info(extra):
                     ("blockiness", ctypes.c_double), ("blurring", ctypes.c_double)] + \
                    [("compression", ctypes.c_int32), ("jpegQuality", ctypes.c_int32),
                     ("jpegQualityStandard", ctypes.c_int32), ("jpegTrace", ctypes.c_int32),
-                    ("jpegChroma", ctypes.c_int32)][:extra] + \
+                    ("jpegChroma", ctypes.c_int32), ("lossyTrace", ctypes.c_int32)][:extra] + \
                    [("exifInfo", ExifInfoW)]
     return ImageInfoW
 
@@ -230,7 +230,10 @@ def result_layout(extra, tail):
 # is as large with it as without. The two are told apart by the EXIF's
 # isEmpty, 0 or 1: read with four fields, a build with five has its chroma
 # field there, which is never 0 or 1 (adCompression.cpp, NO_CHROMA). So
-# the layout with four is tried before the one with five.
+# the layout with four is tried before the one with five. Builds that look
+# for a lossy WebP or AVIF save in a lossless file's pixels have a sixth,
+# which makes an image's record longer: read with another layout, a pair's
+# second path is not where it is looked for.
 # Builds with the explained score (T73) end a result with the pair's plain
 # difference, and those with the peak reading (T78) with that after it,
 # which makes the structure longer: with one result any length reads it,
@@ -238,7 +241,7 @@ def result_layout(extra, tail):
 # with more, only the right length finds the second result where it is. So
 # the longer layouts are tried first, on two results.
 COMPRESSION = {1: "lossy?", 3: "palette", 4: "lossless"}
-RESULT_LAYOUTS = (result_layout(4, 2), result_layout(5, 2), result_layout(4, 1), result_layout(5, 1),
+RESULT_LAYOUTS = (result_layout(6, 2), result_layout(4, 2), result_layout(5, 2), result_layout(4, 1), result_layout(5, 1),
                   result_layout(4, 0), result_layout(5, 0), result_layout(0, 0))
 CHROMA = {11: "4:4:4", 21: "4:2:2", 12: "4:4:0", 22: "4:2:0", 41: "4:1:1", 42: "4:1:0"}
 
@@ -635,7 +638,7 @@ def main():
                     print(f"  {images[path]}")
             if a.images:
                 with open(a.images, "w", encoding="utf-8", newline="\n") as f:
-                    f.write("path\ttype\twidth\theight\tblockiness\tblurring\tquality\tchroma\n")
+                    f.write("path\ttype\twidth\theight\tblockiness\tblurring\tquality\tchroma\tlossy_trace\n")
                     for path in sorted(values):
                         i = values[path]
                         kind = IMAGE_TYPES[i.type] if 0 <= i.type < len(IMAGE_TYPES) else str(i.type)
@@ -645,11 +648,16 @@ def main():
                             else COMPRESSION.get(c, "")
                         if getattr(i, "jpegTrace", 0) > 0 and (c == 4 or i.jpegTrace <= i.jpegQuality - 5):
                             q = f"q{i.jpegTrace} in " + ("LL" if c == 4 else q)
+                        elif c == 4 and getattr(i, "lossyTrace", 0) > 0:
+                            q = "WebP in LL" if i.lossyTrace >= 316 else "WebP? in LL"
                         # A JPEG's chroma layout; empty for another file,
                         # a JPEG that states none, a build without the field.
                         chroma = getattr(i, "jpegChroma", -1)
                         chroma = CHROMA.get(chroma, str(chroma) if chroma > 10 else "")
-                        f.write(f"{path}\t{kind}\t{i.width}\t{i.height}\t{i.blockiness}\t{i.blurring}\t{q}\t{chroma}\n")
+                        # The lossy trace as the record holds it; empty for
+                        # a build without the field.
+                        lossy = getattr(i, "lossyTrace", "")
+                        f.write(f"{path}\t{kind}\t{i.width}\t{i.height}\t{i.blockiness}\t{i.blurring}\t{q}\t{chroma}\t{lossy}\n")
     finally:
         core.adRelease(h)
     return 0

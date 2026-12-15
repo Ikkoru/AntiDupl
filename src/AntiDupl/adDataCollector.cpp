@@ -38,6 +38,7 @@
 #include "adBlurringDetector.h"
 #include "adCompression.h"
 #include "adJpegTrace.h"
+#include "adLossyTrace.h"
 
 namespace ad
 {
@@ -340,6 +341,12 @@ namespace ad
 				(compression.type == AD_COMPRESSION_LOSSLESS || compression.type == AD_COMPRESSION_JPEG) ?
 				GetJpegTrace(gray.data, gray.width, gray.height, gray.stride,
 					compression.type == AD_COMPRESSION_JPEG ? compression.table : NULL) : -1;
+			// A lossy file says itself that it is one, and after a JPEG save
+			// little of the trace is left: only a lossless file is asked.
+			pImageData->lossyTrace = m_pOptions->defect.readJpegHistory == TRUE &&
+				compression.type == AD_COMPRESSION_LOSSLESS ?
+				GetLossyTrace(source.data, source.width, source.height, source.stride,
+					source.format == TView::Rgb24 ? 3 : 4, source.format == TView::Bgra32) : -1;
 
 			TPixelData & data = *pImageData->data;
 			data.asShown = asShown;

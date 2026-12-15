@@ -11,10 +11,10 @@ param([Parameter(Mandatory)][string]$Checkout)
 $ErrorActionPreference = 'Stop'
 Add-Type -Path (Join-Path $Checkout 'bin\Release\AntiDupl.NET.Core.dll')
 $T = [AntiDupl.NET.Core.Original.CoreDll+CompressionType]
-function Make($c, $q, $std, $trace, $chroma = -1) {
+function Make($c, $q, $std, $trace, $chroma = -1, $lossy = -1) {
     $s = New-Object 'AntiDupl.NET.Core.Original.CoreDll+adImageInfoW'
     $s.compression = $c; $s.jpegQuality = $q; $s.jpegQualityStandard = $std; $s.jpegTrace = $trace
-    $s.jpegChroma = $chroma
+    $s.jpegChroma = $chroma; $s.lossyTrace = $lossy
     $s.path = 'x'
     New-Object AntiDupl.NET.Core.CoreImageInfo -ArgumentList ([ref]$s)
 }
@@ -30,6 +30,22 @@ $labels = @(
     @('palette', $T::Palette, 0, 0, -1, 'palette'),
     @('lossy, quality unknown', $T::Lossy, 0, 0, -1, 'lossy?')
 )
+# A lossless file's lossy trace (100 times the detector's score): told as
+# sure from 316, as a guess under it; a JPEG trace is named before it.
+$lossyLabels = @(
+    @('lossless, no lossy trace', (Make $T::Lossless 0 0 0 -1 0), 'lossless'),
+    @('lossless, a lossy trace', (Make $T::Lossless 0 0 0 -1 400), 'WebP in LL'),
+    @('lossless, at the sure limit', (Make $T::Lossless 0 0 0 -1 316), 'WebP in LL'),
+    @('lossless, a guessed trace', (Make $T::Lossless 0 0 0 -1 315), 'WebP? in LL'),
+    @('lossless, both traces', (Make $T::Lossless 0 0 60 -1 400), 'q60 in LL'),
+    @('JPEG, the field set', (Make $T::Jpeg 85 1 0 -1 400), 'q85')
+)
+foreach ($c in $lossyLabels) {
+    $got = $c[1].GetQualityString()
+    $ok = $got -ceq $c[2]
+    '{0,-28} {1,-14} {2}' -f $c[0], $got, ($(if ($ok) { 'ok' } else { "WRONG, expected $($c[2])" }))
+    if (-not $ok) { $bad++ }
+}
 foreach ($c in $labels) {
     $got = (Make $c[1] $c[2] $c[3] $c[4]).GetQualityString()
     $ok = $got -ceq $c[5]
@@ -82,7 +98,16 @@ $pairs = @(
     @('palette vs q50', (Make $T::Palette 0 0 -1), (Make $T::Jpeg 50 1 0), 0),
     @('lossy? vs q50', (Make $T::Lossy 0 0 -1), (Make $T::Jpeg 50 1 0), 0),
     @('lossy? vs lossless', (Make $T::Lossy 0 0 -1), (Make $T::Lossless 0 0 0), 1),
-    @('q85 vs q85', (Make $T::Jpeg 85 1 0), (Make $T::Jpeg 85 1 0), 0)
+    @('q85 vs q85', (Make $T::Jpeg 85 1 0), (Make $T::Jpeg 85 1 0), 0),
+    # A lossless file with a sure lossy trace is neither the better nor the
+    # worse; a guessed trace leaves the file lossless.
+    @('WebP in LL vs q95', (Make $T::Lossless 0 0 0 -1 400), (Make $T::Jpeg 95 1 0), 0),
+    @('WebP in LL, at the limit, vs q95', (Make $T::Lossless 0 0 0 -1 316), (Make $T::Jpeg 95 1 0), 0),
+    @('WebP? in LL vs q95', (Make $T::Lossless 0 0 0 -1 315), (Make $T::Jpeg 95 1 0), 2),
+    @('WebP? in LL vs lossy?', (Make $T::Lossless 0 0 0 -1 200), (Make $T::Lossy 0 0 -1), 2),
+    @('WebP in LL vs lossless', (Make $T::Lossless 0 0 0 -1 400), (Make $T::Lossless 0 0 0 -1 0), 0),
+    @('WebP in LL vs lossy?', (Make $T::Lossless 0 0 0 -1 400), (Make $T::Lossy 0 0 -1), 0),
+    @('q60 in LL, a lossy trace too, vs q75', (Make $T::Lossless 0 0 60 -1 400), (Make $T::Jpeg 75 1 0), 1)
 )
 foreach ($p in $pairs) {
     $got = [AntiDupl.NET.Core.CoreImageInfo]::WorseQuality($p[1], $p[2])

@@ -103,12 +103,20 @@
             or not a JPEG.
             </summary>
         </member>
+        <member name="F:AntiDupl.NET.Core.CoreImageInfo.lossyTrace">
+            <summary>
+            How strongly a lossless file's pixels show a lossy WebP or AVIF save: 100 times a learned
+            detector's score where it is over the detector's limit; 0 when it is not, -1 when not looked for.
+            </summary>
+        </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.GetQualityString(AntiDupl.NET.Core.CoreImageInfo)">
             <summary>
             "lossless", "palette", a JPEG's "q85" ("~q85" when its table is not
             the IJG one) or "lossy?" for a lossy file whose quality it does not state;
             with an earlier JPEG save its pixels show, "q50 in q90" or "q60 in LL"
-            (a lossless file). Beside another JPEG with another chroma layout, the
+            (a lossless file); "WebP in LL" for a lossless file whose pixels show
+            a lossy WebP or AVIF save, "WebP? in LL" where the detector is less
+            sure. Beside another JPEG with another chroma layout, the
             layout follows ("q90 4:2:0"): it is then part of which file is worse.
             </summary>
         </member>
@@ -142,7 +150,12 @@
             JPEGs whose chroma layouts both say what the picture went through,
             each quality is lowered by what the layout costs (ChromaPenalty);
             not against a lossless file with a JPEG trace, whose trace says
-            nothing of the layout it was saved with.
+            nothing of the layout it was saved with. A lossless file whose pixels
+            surely show a WebP or AVIF save (lossyTrace from LOSSY_TRACE_SURE)
+            ranks against nothing: the detector's word is a hint, enough to
+            doubt that the file is the better one and not enough to call it the
+            worse. A guessed trace changes nothing here: a guess is wrong too
+            often to take a mark away, and the label's question mark is all it says.
             </summary>
         </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.EffectiveJpegQuality">

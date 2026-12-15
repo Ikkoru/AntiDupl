@@ -334,7 +334,10 @@ namespace ad
         // here, for every image, decoded again or not; turned on, unread
         // images are decoded again (PixelDataFillingNeed).
         if(m_pOptions->defect.readJpegHistory != TRUE)
+        {
             pImageData->jpegTrace = -1;
+            pImageData->lossyTrace = -1;
+        }
         const TButteraugliStore * pStore = m_pEngine->ButteraugliStore();
         if(pImageData->DefectCheckingNeed(m_pOptions) || pImageData->PixelDataFillingNeed(m_pOptions) || pImageData->crc32c == 0 ||
             pImageData->JpegChromaReadingNeed() ||

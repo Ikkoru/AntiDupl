@@ -114,7 +114,8 @@ namespace ad
 			(!data->filled || blockiness < 0 || blurring < 0 || !ShownAsOptionSays(pOptions) ||
 			compression == AD_COMPRESSION_UNDEFINED ||
 			(pOptions->defect.readJpegHistory == TRUE && jpegTrace < 0 &&
-				(compression == AD_COMPRESSION_LOSSLESS || compression == AD_COMPRESSION_JPEG))) &&
+				(compression == AD_COMPRESSION_LOSSLESS || compression == AD_COMPRESSION_JPEG)) ||
+			(pOptions->defect.readJpegHistory == TRUE && lossyTrace < 0 && compression == AD_COMPRESSION_LOSSLESS)) &&
 			type != AD_IMAGE_NONE;
 	}
 

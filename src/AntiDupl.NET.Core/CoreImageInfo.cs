@@ -54,6 +54,11 @@ namespace AntiDupl.NET.Core
         /// or not a JPEG.
         /// </summary>
         public int jpegChroma;
+        /// <summary>
+        /// How strongly a lossless file's pixels show a lossy WebP or AVIF save: 100 times a learned
+        /// detector's score where it is over the detector's limit; 0 when it is not, -1 when not looked for.
+        /// </summary>
+        public int lossyTrace;
         public CoreDll.adImageExifW exifInfo;
         //TODO: jpegPeaks -> New feature for Net.Core from WPF branch, not jet fully implemented
         public uint jpegPeaks;
@@ -74,6 +79,7 @@ namespace AntiDupl.NET.Core
             jpegQualityStandard = imageInfo.jpegQualityStandard != CoreDll.FALSE;
             jpegTrace = imageInfo.jpegTrace;
             jpegChroma = imageInfo.jpegChroma;
+            lossyTrace = imageInfo.lossyTrace;
             exifInfo = imageInfo.exifInfo;
         }
 
@@ -160,7 +166,9 @@ namespace AntiDupl.NET.Core
         /// "lossless", "palette", a JPEG's "q85" ("~q85" when its table is not
         /// the IJG one) or "lossy?" for a lossy file whose quality it does not state;
         /// with an earlier JPEG save its pixels show, "q50 in q90" or "q60 in LL"
-        /// (a lossless file). Beside another JPEG with another chroma layout, the
+        /// (a lossless file); "WebP in LL" for a lossless file whose pixels show
+        /// a lossy WebP or AVIF save, "WebP? in LL" where the detector is less
+        /// sure. Beside another JPEG with another chroma layout, the
         /// layout follows ("q90 4:2:0"): it is then part of which file is worse.
         /// </summary>
         public string GetQualityString(CoreImageInfo other = null)
@@ -168,7 +176,11 @@ namespace AntiDupl.NET.Core
             switch (compression)
             {
                 case CoreDll.CompressionType.Lossless:
-                    return jpegTrace > 0 ? "q" + jpegTrace.ToString() + " in LL" : "lossless";
+                    if (jpegTrace > 0)
+                        return "q" + jpegTrace.ToString() + " in LL";
+                    if (lossyTrace > 0)
+                        return lossyTrace >= LOSSY_TRACE_SURE ? "WebP in LL" : "WebP? in LL";
+                    return "lossless";
                 case CoreDll.CompressionType.Palette: return "palette";
                 case CoreDll.CompressionType.Jpeg:
                     string own = (jpegQualityStandard ? "q" : "~q") + jpegQuality.ToString();
@@ -234,7 +246,12 @@ namespace AntiDupl.NET.Core
         /// JPEGs whose chroma layouts both say what the picture went through,
         /// each quality is lowered by what the layout costs (ChromaPenalty);
         /// not against a lossless file with a JPEG trace, whose trace says
-        /// nothing of the layout it was saved with.
+        /// nothing of the layout it was saved with. A lossless file whose pixels
+        /// surely show a WebP or AVIF save (lossyTrace from LOSSY_TRACE_SURE)
+        /// ranks against nothing: the detector's word is a hint, enough to
+        /// doubt that the file is the better one and not enough to call it the
+        /// worse. A guessed trace changes nothing here: a guess is wrong too
+        /// often to take a mark away, and the label's question mark is all it says.
         /// </summary>
         public static int WorseQuality(CoreImageInfo first, CoreImageInfo second)
         {
@@ -247,8 +264,8 @@ namespace AntiDupl.NET.Core
             }
             bool lossy1 = q1 > 0 || first.compression == CoreDll.CompressionType.Lossy;
             bool lossy2 = q2 > 0 || second.compression == CoreDll.CompressionType.Lossy;
-            bool lossless1 = first.compression == CoreDll.CompressionType.Lossless && q1 == 0;
-            bool lossless2 = second.compression == CoreDll.CompressionType.Lossless && q2 == 0;
+            bool lossless1 = first.compression == CoreDll.CompressionType.Lossless && q1 == 0 && first.lossyTrace < LOSSY_TRACE_SURE;
+            bool lossless2 = second.compression == CoreDll.CompressionType.Lossless && q2 == 0 && second.lossyTrace < LOSSY_TRACE_SURE;
             if (lossy1 && lossless2)
                 return 1;
             if (lossy2 && lossless1)
@@ -275,6 +292,11 @@ namespace AntiDupl.NET.Core
         }
 
         private const int JPEG_TRACE_MARGIN = 5;
+
+        // The lossyTrace from which the trace is told without a question
+        // mark: the core's LOSSY_TRACE_SCORE_SURE (adLossyTrace.h), times 100
+        // and rounded as the core rounds the trace.
+        private const int LOSSY_TRACE_SURE = 316;
 
         public string GetFileTimeString()
         {

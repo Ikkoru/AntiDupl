@@ -241,7 +241,7 @@ On the Tumblr pairs the aligned search finds everything Butteraugli finds, and p
 
 | Candidate | What it might add | Needs |
 |---|---|---|
-| WebP history in the transform domain: VP8's 4×4 coefficients on its quantiser steps ([§ Which copy is worse](#which-copy-is-worse)) | the lossy steps the JPEG trace can't see | research: a first test finds the lattice and its step, with false lattices from strong JPEGs and upscales |
+| WebP history in the transform domain: VP8's 4×4 coefficients on its quantiser steps ([§ Which copy is worse](#which-copy-is-worse)) | the lossy steps the JPEG trace can't see | research: a first test finds the lattice and its step, with false lattices from strong JPEGs and upscales. A learned detector answers the question another way and is in the core as a hint ([09 § Learned detectors](09-research-audit.md#learned-detectors-for-a-lossy-history-and-for-upscales)) |
 | [resdet](https://github.com/0x09/resdet): the resolution a picture was resampled from, from zero crossings in its DCT spectrum; [getnative](https://github.com/Infiziert90/getnative) for anime, by undoing a resize | blown-up copies that `line_detail` doesn't see | a download. By their documentation they work on traditional resampling, not on AI upscalers, and JPEG gives resdet false hits at multiples of 1/8, which its `-f` filter removes |
 
 ## Limits and growing the set

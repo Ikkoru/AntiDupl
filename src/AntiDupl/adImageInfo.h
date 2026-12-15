@@ -55,6 +55,11 @@ namespace ad
 		// another file, and for a JPEG's record of an older database until
 		// it is read from the file's header.
 		TInt32 jpegChroma;
+		// How strongly a lossless file's pixels show a lossy WebP or AVIF
+		// save (adLossyTrace.h): 100 times the detector's score where that
+		// is over its limit, 0 where it is not, -1 when not looked for (the
+		// option is off, or the file is not lossless).
+		TInt32 lossyTrace;
 		TImageExif imageExif;
 
         size_t index;

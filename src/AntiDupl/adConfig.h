@@ -355,7 +355,10 @@ namespace ad
 	// place (TResult::peak). An older record of a TGA is decoded again (its
 	// pixels were read wrongly), and so is one of a file that could not be
 	// read (animated WebP and some TGA files could not).
-	const TUInt32 FILE_VERSION = 13;
+	// Version 14: a lossless file's record holds whether its pixels show a
+	// lossy WebP or AVIF save (TImageInfo::lossyTrace); older records of
+	// lossless files are decoded again for it.
+	const TUInt32 FILE_VERSION = 14;
 	const size_t SIZE_CHECK_LIMIT = 2147483646; //string.max_size()
 
 	const size_t BLOCKINESS_SIZE = 8;

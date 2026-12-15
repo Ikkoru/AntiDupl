@@ -493,7 +493,9 @@ extern "C"
         adBool checkOnBlurring;
         adInt32 blurringThreshold;
         // Read from the pixels the JPEG save a lossless file or a JPEG went
-        // through before (adJpegTrace.h); off, the readings are cleared.
+        // through before (adJpegTrace.h), and whether a lossless file's show
+        // a lossy WebP or AVIF save (adLossyTrace.h); off, the readings are
+        // cleared.
         adBool readJpegHistory;
     };
     typedef adDefectOptions* adDefectOptionsPtr;
@@ -594,6 +596,7 @@ extern "C"
 		adBool jpegQualityStandard;
 		adInt32 jpegTrace;
 		adInt32 jpegChroma;
+		adInt32 lossyTrace;
 		adExifInfoA exifInfo;
     };
     typedef adImageInfoA* adImageInfoPtrA;
@@ -616,6 +619,7 @@ extern "C"
 		adBool jpegQualityStandard;
 		adInt32 jpegTrace;
 		adInt32 jpegChroma;
+		adInt32 lossyTrace;
 		adExifInfoW exifInfo;
    };
     typedef adImageInfoW* adImageInfoPtrW;
