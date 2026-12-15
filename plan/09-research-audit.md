@@ -2,7 +2,7 @@
 
 A review of every piece of research behind the fork's algorithms and features ([02](02-comparison-modes.md), [07](07-settings-study.md), [08](08-lower-quality.md), the real runs of T14), asking of each: was the test set too narrow, was a method never considered, was a setting or variation left untried, or was the measurement itself at fault. Then the experiments those questions led to, with their results. The user's order of costs decides what counts as better ([`../CLAUDE.md`](../CLAUDE.md)): a variant taken for a copy is the worst outcome, a pair shown that is not a copy costs a look, machine time comes last.
 
-The raw tables are in the workspace's `Research\results\` (`explained\`, `local-colour\`, `chroma-layout\`, `alternatives\`, `crop-matchers\`, `learned-restore\`, `learned-detectors\`, `real-sets\`), the new test sets in `Research\set-wide\`, `Research\set-wide-kinds\`, `Research\set-layers\`, `Research\set-crops\` and `Research\set-real\`; the tools are listed at the end and in [tools/README.md](tools/README.md).
+The raw tables are in the workspace's `Research\results\` (`explained\`, `local-colour\`, `chroma-layout\`, `alternatives\`, `crop-matchers\`, `learned-restore\`, `learned-detectors\`, `real-sets\`, `frames\`, `exact-part\`), the new test sets in `Research\set-wide\`, `Research\set-wide-kinds\`, `Research\set-layers\`, `Research\set-crops\` and `Research\set-real\`; the tools are listed at the end and in [tools/README.md](tools/README.md).
 
 ## What to change, in order of what it buys
 
@@ -16,6 +16,7 @@ The raw tables are in the workspace's `Research\results\` (`explained\`, `local-
 | 6 | **Mark a pair whose difference sits in one place**: the explained map's largest value more than 2 above the map's own 99th percentile | no threshold catches the small real variants: 81 of 943 layer-switched variants score 12 or less. The mark is on 195 of the 228 such variant pairs and 2 of 378 copies of their bases, on 79 of 90 versions and 10 of 1,120 copies in five real folders; on made copies it fires for strong compression (383 of 4,111), so it is a mark and no filter | [Real folders](#real-folders-nobody-has-judged-yet), [Layer variants](#variants-from-the-artists-own-layers) |
 | 7 | **The pixel hash covers every frame of an animation** (T50) | 140 of 573 animated pairs with the same first frame in one real folder are different animations, 125 of them shown as 0.00 | [Real folders](#real-folders-nobody-has-judged-yet) |
 | 8 | **A WebP-history hint** beside the JPEG one: boosted trees on 68 statistics, no GPU | all 238 real lossy WebP files flagged at the 1 % threshold, 1 of 430 PNG files; AVIF only partly, upscales not | [Learned detectors](#learned-detectors-for-a-lossy-history-and-for-upscales) |
+| 9 | **Say when two files of one pixel size are the same picture but for a part** (T56): half or more of their 64 px tiles with detail identical bit for bit, and a pixel 24 levels apart | no score catches the smallest real variants: frames of one animation score down to 0.16, under any reading of the map. The rule marks 112 of the 114 layer variants Butteraugli shows at 15 and 4 of 6,578 copies; with the peak mark, all but 40 of the 764 frame variants shown, 21 of those 40 without a pixel 24 levels apart | [Animation frames](#animation-frames-and-what-two-files-share-exactly) |
 
 Not worth changing: the local colour measure itself (16 variations, none clearly better), and Butteraugli's maximum as the statistic of its map (a box mean and a high percentile both put versions among the copies; the peak's height above the map is a second reading beside the maximum, change 6, not a replacement).
 
@@ -36,7 +37,7 @@ Found while building the experiments; each changes how far earlier numbers can b
 | Area | Gap | Why it matters | Followed up in |
 |---|---|---|---|
 | Test set | Four illustrations by one artist; no photographs, line art, greyscale, pixel art, near-black or flat pictures, small old web art | the defaults (12 and 15 at 768 px) sit between a largest copy and a closest version measured on four pictures | [A wider set](#a-wider-set) |
-| Test set | Real variants for three illustrations only (24 files); the made edits are a white box, a bar, a mosaic, a smudge, a clone, a recolour | the dangerous variants are the small ones an artist publishes: an expression, a text, a censor, a signature | [Variants from the artists' own layers](#variants-from-the-artists-own-layers), [Real folders](#real-folders-nobody-has-judged-yet) |
+| Test set | Real variants for three illustrations only (24 files); the made edits are a white box, a bar, a mosaic, a smudge, a clone, a recolour | the dangerous variants are the small ones an artist publishes: an expression, a text, a censor, a signature | [Variants from the artists' own layers](#variants-from-the-artists-own-layers), [Real folders](#real-folders-nobody-has-judged-yet), [Animation frames](#animation-frames-and-what-two-files-share-exactly) |
 | Test set | Copies made by Pillow alone: one resampler (Lanczos) for the web copies, libjpeg's tables, no sharpening after a reduction, no colour-profile loss, no site pipelines | real copies combine differences; the Deviant rebuilds and T49's copies scoring 17–25 were the first sign | [Explained residual](#explained-residual), [A wider set](#a-wider-set) |
 | Test set | No JPEG pair differs in chroma layout at a like quality: 4:4:4 only at q95 and q100, 4:2:0 only below | the better-copy rule was never asked which of the two is better | [Chroma layout](#chroma-layout-in-the-better-copy-rule) |
 | Method | One score for everything that differs: the resize filter, the codec's rounding, a brightness shift and an edit all add into Butteraugli's maximum | a strongly compressed copy outscores a subtly edited version, so no threshold separates them | [Explained residual](#explained-residual) |
@@ -170,6 +171,47 @@ The study has real variants of three illustrations, and its made edits are a bar
 * **The explained residual does not lower them, and it separates them from their own picture's copies.** As built, 67 variants are at 12 or less by the plain score taken the worse way and 68 by the explained one. Against the base saved as a half-size JPEG, 14 of 943 variants score at or under their own base's plain copy by the plain score and 2 by the explained one; at full size 3 and 0. Under the largest such copy of the whole set (the lowest threshold that shows every one of them) fall 68 and 59 variants plain, 27 and 33 explained.
 * **The peak reading catches most of the rest** ([Real folders](#real-folders-nobody-has-judged-yet)): of the 228 variant pairs at 12 or less (all three ways of saving), 195 have a peak more than 2 above their map's 99th percentile, and 2 of the 378 base copies do. At 15: 270 of 303.
 * **What the set lacks**: no plausibility filter (a sketch layer, a perspective grid or a body part switched off are in it), nobody has looked through the pairs, text layers are nearly absent (their effects render unlike the embedded picture), and 606 layered files of other formats were not read. Which layers get rendered depends on a time budget, so a rebuild on a busier machine picks other variants.
+
+## Animation frames, and what two files share exactly
+
+The layer variants are made and the real folders' versions are guessed. The user named a set where neither is needed: the frames of 51 animations by one artist, kept as files. Each animation has a folder; a frame held for several ticks is the same file again, and by the user's word every other two files of a folder are variants of each other, "from tiny to medium", none a lower-quality copy of another. So every pair of one folder that a search shows, the same-bytes ones apart, is a variant shown as a copy. `frame_variants.py` runs the core on each folder by itself; the tables are in the workspace's `Research\results\frames\`.
+
+**Set**: 10,191 JPEG files, 9,397 of them different, of 2.4 to 6.1 megapixels, each animation at one size and one quality (by the core's label q75 4:2:0 to q99 4:4:4; most q91 4:4:4). 1,091,099 pairs of variants within a folder, 977 of one frame kept twice.
+
+| Search | Limit | Variant pairs shown | Share | Of them the next frame |
+|---|---|---|---|---|
+| Butteraugli (13 of the 51 folders, 327,391 pairs) | 12 | 462 | 0.14 % | 104 |
+| | 15 | 764 | 0.23 % | 182 |
+| Local colour | 4 % | 13,705 | 1.26 % | 3,107 |
+| | 10 % | 66,113 | 6.06 % | 6,775 |
+| SSIM 128 | 1 % | 97,169 | 8.91 % | 7,375 |
+| SSIM 32 | 5 % | 670,300 | 61.43 % | 10,097 |
+
+(Butteraugli searched to 15, so its count at 12 leaves out a pair that only a search at 12 would explain; every search shows all the same-bytes pairs of its folders.)
+
+* **Butteraugli shows one real variant in 430 as a copy, and the lowest scores 0.16.** 541 of the 764 are frames 6 or more apart: a loop coming back to nearly the frame it started from. The peak mark (T78) is on 709 of them. Of the 55 without it, 25 score 2 or less, where the core takes no reading: a difference so small that its peak cannot stand 2 above anything.
+* **What those are: the same file but for a few blocks.** A JPEG encodes each 8×8 block by itself, so two frames exported by one program at one setting are the same bit for bit wherever the drawing did not change, and a lossless pair is anyway. A re-save, a resize or another encoder changes every block that has detail. So what two files of one pixel size share *exactly* tells an edit from a copy with no score involved: an edit leaves most of the picture untouched, a copy leaves none of it (or all of it).
+* **The reading** (`exact_part.py`): the picture is cut into 64 px tiles from the top left corner; a tile counts when it holds detail in either file (an 8×8 block whose luma spans 16 levels or more), and the reading is the share of those tiles that are identical bit for bit. The rule: half of them or more identical, and somewhere a pixel 24 levels apart or more.
+
+| Pairs of one pixel size | Read | Marked by the rule |
+|---|---|---|
+| Copies: the wide set's (2,726), its pixel-art and manga kinds' (1,271), the study's (1,164), the layer bases as JPEG (189), the real folders' likely copies (634) | 5,984 | 4 |
+| Copies made to share blocks: a JPEG saved again at the same settings, at a higher or a lower quality, with reduced chroma (`exact_part.py resaves`, 119 pictures of the wide set) | 594 | 0 |
+| Layer variants as built, two lossless files | 943 | 920 |
+| of them shown by Butteraugli at 15 | 114 | 112 |
+| of them shown by local colour at 4 % | 320 | 317 |
+| The same variants saved as a JPEG of their own size | 943 | 0 |
+| The wide set's edits of a region (bar, blur, clone, mosaic, hue, text) | 704 | 687 |
+| Its hue shift of the whole picture | 110 | 1 |
+| The real folders' proven versions (lossless, one size) | 129 | 79 |
+| Frame variants Butteraugli shows at 15 | 764 | 374 |
+
+* **With the peak mark, 40 of the 764 frame variants shown stay unmarked, 19 of them with a difference one could see.** Both marks on 359, the peak alone on 350 (the figure moved a little everywhere, so few tiles are shared), the exact part alone on 15 (12 of them score 2 or less), neither on 40. Of those 40, 21 have no pixel 24 levels apart. The other 19 are in two animations whose frames share no block (at most 2.5 % of the blocks of any of these pairs: every frame carries noise of its own, so nothing is exact): repeats of a loop that score 2.1 to 4.4 with a peak of 0.8 to 2.0, just under the mark's limit. In 17 of them fewer than 140 pixels are 24 levels apart; in two, over 6,000. For frames like these there is no mark yet.
+* **The four copies it marks**: one made copy whose "+15 % saturation" changes only the coloured part of a nearly grey picture, and three AVIF q60 copies of manga and pixel art: AV1 gives back many black-and-white tiles exactly and changes others by up to 69 levels. A JPEG saved again at its own settings shares blocks too (in the median 84 % of its blocks and 45 % of its tiles), but nowhere does it differ by 24 levels while half its tiles are the same.
+* **The user's decisions** (the real runs' pairs of one size whose two files are in the workspace, 162): the rule marks 4 of the 6 linked pairs, 1 of the 2 kept ones, and 4 of the 154 deleted ones. Those four deleted pairs are for the user to look at: either the rule is wrong there, or a variant went as a copy.
+* **No search is needed for it.** `frame_variants.py tiles` hashes every tile of every frame: 12,280 of the 1,091,099 variant pairs share half their tiles or more (3,407 share 80 %), and none of 1,836 pairs of frames from different animations of one size. A table of tile hashes per image would find such pairs with no comparison at all, whatever they score: the ones whose changed part puts them over every threshold too (T56's case).
+* **What it cannot see**: a variant that was saved again or resized (none of the 943 layer variants saved as JPEG), which is the peak mark's case; a change that touches most of the detail (50 of the real folders' 129 proven versions: small pictures, or a fifth of the picture redrawn); and the frames in which everything moved a little. Local colour at 4 % shows 13,705 frame variants and only 3,111 of them share half their tiles; there is no mark for the rest, and SSIM shows far more.
+* **What this lacks**: one artist's animations, all JPEG; Butteraugli on 13 of the 51 folders so far (`frame_variants.py search` continues where it stopped); the rule's two limits were chosen on these sets and tested on no other; the 64 px tile is coarse for a picture a few hundred pixels wide; and nobody looked at the pairs.
 
 ## Local colour: the gate and its variations
 
@@ -312,4 +354,4 @@ Whether the aligned search (mode 5) misses crops because of its keypoints (FAST 
 
 ## Tools
 
-In [`tools/`](tools/README.md): `explained_residual.py` (the method), `explained_pairs.py` (its pair lists: the study's, the real runs', a made set's), `explained_score.py` (the judging: study, runs and wide modes, for its own measures or any table's columns), `wide_set.py` (the chooser of the wide set), `local_colour_variants.py`, `chroma_layout.py`, `other_resizers.py` (ImageMagick's copies), `pair_overlay_label.py` and `animation_pairs.py` (labels for a folder nobody has judged), `layer_pairs.py` and `layer_report.py` (a layer set as a pair list, and its judging), `explained_groups.py` and `explained_peak.py` (scores by any column; the peak reading); and the tools of the experiments run apart, named in their sections.
+In [`tools/`](tools/README.md): `explained_residual.py` (the method), `explained_pairs.py` (its pair lists: the study's, the real runs', a made set's), `explained_score.py` (the judging: study, runs and wide modes, for its own measures or any table's columns), `wide_set.py` (the chooser of the wide set), `local_colour_variants.py`, `chroma_layout.py`, `other_resizers.py` (ImageMagick's copies), `pair_overlay_label.py` and `animation_pairs.py` (labels for a folder nobody has judged), `layer_pairs.py` and `layer_report.py` (a layer set as a pair list, and its judging), `explained_groups.py` and `explained_peak.py` (scores by any column; the peak reading), `frame_variants.py` and `exact_part.py` (an animation's frames through the core, and what two files share exactly); and the tools of the experiments run apart, named in their sections.
