@@ -104,6 +104,8 @@ namespace AntiDupl.NET.WinForms
             s.CoreOptionsForm_ButteraugliSizeLabeledComboBox_Text = "Размер для сравнения Butteraugli (длинная сторона)";
             s.CoreOptionsForm_ButteraugliExplainedCheckBox_Text = "Butteraugli: пары выше порога оценивать повторно без учёта масштабирования, резкости и сдвига цвета";
             s.CoreOptionsForm_ButteraugliPeakCheckBox_Text = "Butteraugli: отмечать пары, у которых отличие сосредоточено в одном месте (!)";
+            s.CoreOptionsForm_TileMarksCheckBox_Text = "Отмечать пары, файлы которых совпадают местами, но не везде (# =)";
+            s.CoreOptionsForm_TilePairsCheckBox_Text = "Показывать такие пары и выше порога (больше вариантов)";
             s.CoreOptionsForm_MinimalImageSizeLabeledIntegerEdit_Text = "Минимальная ширина/высота картинок";
             s.CoreOptionsForm_MaximalImageSizeLabeledIntegerEdit_Text = "Максимальная ширина/высота картинок";
             s.CoreOptionsForm_CompareInsideOneSearchPathCheckBox_Text = "Сравнивать картинки из одного пути поиска друг с другом";
@@ -283,6 +285,15 @@ namespace AntiDupl.NET.WinForms
             s.ResultRowSetter_Difference_PixelIdentical_ToolTip_Text = "Одинаковые изображения, файлы различаются";
             s.ResultRowSetter_Difference_Explained_ToolTip_Format = "{0} без учёта масштабирования, резкости и сдвига цвета; {1} как есть";
             s.ResultRowSetter_Difference_Peak_ToolTip_Format = "{0}\n! Отличие сосредоточено в одном месте (на {1} выше остальных отличий изображения): возможна небольшая правка";
+            s.ResultRowSetter_Difference_Part_ToolTip_Format = "{0}\n# {1} % изображения совпадает в обоих файлах, а остальное нет: изменена часть";
+            s.ResultRowSetter_Difference_Shared_ToolTip_Format = "{0}\n= {1} % изображения совпадает в обоих файлах: остальное изменено или файл пересохранён с теми же настройками";
+
+            s.ResultsFilter_Title_Text = "Показывать пары";
+            s.ResultsFilter_ToolTip_Text = "Показывать пары: все, без отметки варианта (! # =) или с ней";
+            s.ResultsFilter_All_Text = "Все";
+            s.ResultsFilter_Unmarked_Text = "Без отметки";
+            s.ResultsFilter_Marked_Text = "С отметкой";
+            s.ResultsFilter_Count_Format = "{0}: {1} из {2}";
 
             s.ResultsListView_Type_Column_Text = "Тип";
             s.ResultsListView_Group_Column_Text = "Группа";
@@ -348,6 +359,7 @@ namespace AntiDupl.NET.WinForms
             s.ResultsListViewContextMenu_PerformHintItem_Text = "Автоматически обработать выделенные результаты";
 
             s.MainStatusStrip_TotalLabel_Text = "Всего: ";
+            s.MainStatusStrip_Shown_Format = "{0} из {1}";
             s.MainStatusStrip_CurrentLabel_Text = "Текущий: ";
             s.MainStatusStrip_SelectedLabel_Text = "Выделено: ";
             s.MainStatusStrip_ScaleMarksLabel_Text = "Метки масштаба: ";

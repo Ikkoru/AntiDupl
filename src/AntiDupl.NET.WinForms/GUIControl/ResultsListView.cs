@@ -96,7 +96,12 @@ namespace AntiDupl.NET.WinForms
         private AntiDupl.NET.WinForms.Options m_options;
         public CoreOptions CoreOptions { get { return m_coreOptions; } } 
         private CoreOptions m_coreOptions;
+        // The results the list shows, one a row, and all the core has; the
+        // core's index of each row's result, null while the two are one.
         private CoreResult[] m_results;
+        private CoreResult[] m_allResults;
+        private int[] m_coreIndexes;
+        private ResultsFilter m_filter = ResultsFilter.All;
         private ResultsOptions.ViewMode m_viewMode = ResultsOptions.ViewMode.VerticalPairTable;
 
         private int m_firstSelectedRowIndex = -1;
@@ -143,7 +148,7 @@ namespace AntiDupl.NET.WinForms
             m_options = options;
             m_coreOptions = coreOptions;
             m_mainSplitContainer = mainSplitContainer;
-            m_results = new CoreResult[0];
+            SetResults(new CoreResult[0]);
             ScaleMarks = new ScaleMarks(m_core, m_options.resultsOptions, this);
             DecisionLog.ScaleMarks = ScaleMarks;
             ScaleMarks.Measured += OnScaleMarksMeasured;
@@ -266,9 +271,81 @@ namespace AntiDupl.NET.WinForms
             m_updateColumnOrder = true;
         }
 
+        public delegate void FilterChangeHandler();
+        public event FilterChangeHandler OnFilterChange;
+
+        /// <summary>
+        /// Which results the list shows. Not kept between starts: a list
+        /// that opened with pairs left out would look complete.
+        /// </summary>
+        public ResultsFilter Filter
+        {
+            get { return m_filter; }
+            set
+            {
+                if (m_filter == value)
+                    return;
+                m_filter = value;
+                m_firstSelectedRowIndex = -1;
+                if (OnFilterChange != null)
+                    OnFilterChange();
+                m_mainSplitContainer.UpdateResults();
+            }
+        }
+
+        /// <summary>How many results the list shows.</summary>
         public int GetTotalResultCount()
         {
             return m_results.Length;
+        }
+
+        /// <summary>How many results there are, with those the filter leaves out.</summary>
+        public int GetAllResultCount()
+        {
+            return m_allResults.Length;
+        }
+
+        /// <summary>How many results the list would show with this filter.</summary>
+        public int GetResultCount(ResultsFilter filter)
+        {
+            int count = 0;
+            foreach (CoreResult result in m_allResults)
+                if (ResultMarks.Shown(result, filter))
+                    count++;
+            return count;
+        }
+
+        private void SetResults(CoreResult[] results)
+        {
+            m_allResults = results;
+            m_results = results;
+            m_coreIndexes = null;
+            if (m_filter != ResultsFilter.All)
+            {
+                List<int> indexes = new List<int>();
+                for (int i = 0; i < results.Length; i++)
+                    if (ResultMarks.Shown(results[i], m_filter))
+                        indexes.Add(i);
+                m_coreIndexes = indexes.ToArray();
+                m_results = Array.ConvertAll(m_coreIndexes, i => results[i]);
+            }
+            DecisionLog.Filter = m_filter;
+            DecisionLog.AllRows = m_allResults.Length;
+        }
+
+        private int CoreIndex(int row)
+        {
+            return m_coreIndexes == null ? row : m_coreIndexes[row];
+        }
+
+        // The row of the core's result, or of the next one the list shows,
+        // or the last row.
+        private int RowOf(int coreIndex)
+        {
+            if (m_coreIndexes == null)
+                return coreIndex;
+            int row = Array.BinarySearch(m_coreIndexes, coreIndex);
+            return Math.Min(row >= 0 ? row : ~row, m_coreIndexes.Length - 1);
         }
 
         public int GetCurrentRowIndex()
@@ -318,13 +395,14 @@ namespace AntiDupl.NET.WinForms
             return results;
         }
 
-        // The pairs of the current result's group, which the group actions apply to.
+        // The pairs of the current result's group, which the group actions
+        // apply to: those the filter leaves out as well.
         private List<CoreResult> CurrentGroupResults()
         {
             List<CoreResult> results = new List<CoreResult>();
             CoreResult current = GetCurrentResult();
             if (current != null)
-                foreach (CoreResult result in m_results)
+                foreach (CoreResult result in m_allResults)
                     if (result.group == current.group)
                         results.Add(result);
             return results;
@@ -465,7 +543,7 @@ namespace AntiDupl.NET.WinForms
 
         private void RefreshScaleMarks()
         {
-            ScaleMarks.Queue(m_results);
+            ScaleMarks.Queue(m_allResults);
             for (int i = 0; i < Rows.Count; i++)
                 ((DataGridViewCustomRow)Rows[i]).updated = false;
             Invalidate();
@@ -474,14 +552,14 @@ namespace AntiDupl.NET.WinForms
         public void UpdateResults()
         {
             GetResults();
-            ScaleMarks.Queue(m_results);
+            ScaleMarks.Queue(m_allResults);
             UpdateRows();
             Invalidate();
         }
 
         public void ClearResults()
         {
-            m_results = new CoreResult[0];
+            SetResults(new CoreResult[0]);
             ScaleMarks.Queue(m_results);
             Rows.Clear();
             RowCount = 1;
@@ -491,12 +569,7 @@ namespace AntiDupl.NET.WinForms
         private void GetResults()
         {
             uint resultSize = m_core.GetResultSize();
-            if (resultSize == 0)
-            {
-                m_results = new CoreResult[0];
-                return;
-            }
-            m_results = m_core.GetResult(0, resultSize);
+            SetResults(resultSize == 0 ? new CoreResult[0] : m_core.GetResult(0, resultSize));
         }
 
         private void UpdateRows()
@@ -505,6 +578,9 @@ namespace AntiDupl.NET.WinForms
             {
                 Rows.Clear();
                 RowCount = 1;
+                // An action must not reach a result that isn't shown.
+                if (m_allResults.Length > 0)
+                    m_core.SetSelection(0, (uint)m_allResults.Length, false);
                 SetCurrentRow(0);
             }
             else
@@ -513,19 +589,34 @@ namespace AntiDupl.NET.WinForms
                     Rows.Clear();
                 RowCount = m_results.Length;
 
-                bool[] selection = m_core.GetSelection(0, (uint)m_results.Length);
+                bool[] selection = m_core.GetSelection(0, (uint)m_allResults.Length);
 
+                bool anySelected = false;
                 for (int i = 0; i < Rows.Count; i++)
                 {
                     DataGridViewCustomRow row = (DataGridViewCustomRow)Rows[i];
                     row.updated = false;
                     if (selection != null)
-                        row.selected = selection[i];
+                    {
+                        row.selected = selection[CoreIndex(i)];
+                        selection[CoreIndex(i)] = false;
+                        anySelected |= row.selected;
+                    }
                 }
+                // What is still selected here isn't shown: an action on the
+                // selected results must not reach it.
+                for (int i = 0; selection != null && m_coreIndexes != null && i < selection.Length; i++)
+                    if (selection[i])
+                        m_core.SetSelection((uint)i, 1, false);
                 int current = m_core.GetCurrent();
                 if (current != -1)
                 {
-                    SetCurrentRow(current);
+                    int row = RowOf(current);
+                    SetCurrentRow(row);
+                    // The core selects the result it goes on to; where that
+                    // one isn't shown, the row taken in its place.
+                    if (!anySelected && CoreIndex(row) != current)
+                        SetRowSelection(row, row + 1, true);
                 }
                 else
                 {
@@ -917,7 +1008,7 @@ namespace AntiDupl.NET.WinForms
                 if (m_results.Length > 0)
                 {
                     ((DataGridViewCustomRow)Rows[index]).current = true;
-                    m_core.SetCurrent(index);
+                    m_core.SetCurrent(CoreIndex(index));
                 }
                 else
                 {
@@ -988,7 +1079,18 @@ namespace AntiDupl.NET.WinForms
                 DataGridViewCustomRow row = (DataGridViewCustomRow)Rows[i];
                 row.selected = value;
             }
-            m_core.SetSelection((UInt32)beginRowIndex, (UInt32)(endRowIndex - beginRowIndex), value);
+            if (m_results.Length == 0 || endRowIndex <= beginRowIndex)
+                return;
+            // The results between the rows' own aren't shown and never
+            // selected: taking the selection off may run over them.
+            int begin = CoreIndex(beginRowIndex), last = CoreIndex(endRowIndex - 1);
+            if (!value || last - begin == endRowIndex - 1 - beginRowIndex)
+            {
+                m_core.SetSelection((uint)begin, (uint)(last + 1 - begin), value);
+                return;
+            }
+            for (int i = beginRowIndex; i < endRowIndex; i++)
+                m_core.SetSelection((uint)CoreIndex(i), 1, true);
         }
 
         protected override void OnVisibleChanged(EventArgs e)
@@ -1043,6 +1145,10 @@ namespace AntiDupl.NET.WinForms
                 Rows[0].Cells[0] = new DataGridViewTextBoxCell();
                 Rows[0].Cells[0].Value = "0";
             }
+            // A two-digit difference with the marks a pair can have, whatever
+            // width the profile holds: cut off, it would lose its digits.
+            Columns[(int)ColumnsTypeVertical.Difference].MinimumWidth =
+                TextRenderer.MeasureText(ResultMarks.PEAK + ResultMarks.PART + " 00.00" + ResultMarks.EXPLAINED, Font).Width + 4;
             RowTemplate = new DataGridViewCustomRow();
             RowTemplate.Height = Rows[0].Cells[0].PreferredSize.Height;
             Rows.Clear();

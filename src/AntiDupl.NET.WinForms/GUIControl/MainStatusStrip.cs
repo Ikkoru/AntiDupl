@@ -120,7 +120,9 @@ namespace AntiDupl.NET.WinForms
             {
                 StringBuilder builder = new StringBuilder();
                 builder.Append(m_totalText);
-                builder.Append(m_mainSplitContainer.resultsListView.GetTotalResultCount());
+                int shown = m_mainSplitContainer.resultsListView.GetTotalResultCount();
+                int all = m_mainSplitContainer.resultsListView.GetAllResultCount();
+                builder.Append(shown == all ? all.ToString() : string.Format(Resources.Strings.Current.MainStatusStrip_Shown_Format, shown, all));
                 m_totalLabel.Text = builder.ToString();
             }
 

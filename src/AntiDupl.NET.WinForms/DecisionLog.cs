@@ -48,10 +48,17 @@ namespace AntiDupl.NET.WinForms
     static public class DecisionLog
     {
         // Written on every line; lines without it are version 1.
-        public const int SCHEMA = 9;
+        public const int SCHEMA = 10;
 
         /// <summary>The results list's scale marks, for each pair's record (ResultsListView sets it).</summary>
         static public ScaleMarks ScaleMarks;
+
+        /// <summary>
+        /// Which pairs the results list shows and how many there are with
+        /// the others, for the rows of each record (ResultsListView sets them).
+        /// </summary>
+        static public ResultsFilter Filter;
+        static public int AllRows;
 
         static private string m_lastViewed;
 
@@ -70,8 +77,7 @@ namespace AntiDupl.NET.WinForms
                 w.WriteString("target", target);
                 if (detail != null)
                     w.WriteString("detail", detail);
-                w.WriteNumber("row", row);
-                w.WriteNumber("rows", rows);
+                WriteRows(w, row, rows);
                 WriteSettings(w, coreOptions);
                 w.WriteStartArray("pairs");
                 foreach (CoreResult result in results)
@@ -95,10 +101,17 @@ namespace AntiDupl.NET.WinForms
             Write(w =>
             {
                 w.WriteString("event", "view");
-                w.WriteNumber("row", row);
-                w.WriteNumber("rows", rows);
+                WriteRows(w, row, rows);
                 WritePair(w, result);
             });
+        }
+
+        static private void WriteRows(Utf8JsonWriter w, int row, int rows)
+        {
+            w.WriteNumber("row", row);
+            w.WriteNumber("rows", rows);
+            w.WriteString("filter", Filter.ToString());
+            w.WriteNumber("rowsAll", AllRows);
         }
 
         static public void Event(string name)
@@ -246,6 +259,8 @@ namespace AntiDupl.NET.WinForms
                 w.WriteBoolean("butteraugliExplained", compare.butteraugliExplained);
                 w.WriteBoolean("butteraugliPeak", compare.butteraugliPeak);
             }
+            w.WriteBoolean("tileMarks", compare.tileMarks);
+            w.WriteBoolean("tilePairs", compare.tilePairs);
             if (full)
             {
                 w.WriteBoolean("checkOnEquality", compare.checkOnEquality);
@@ -273,6 +288,10 @@ namespace AntiDupl.NET.WinForms
                 w.WriteNumber("plain", result.plainDifference);
             if (result.peak > 0)
                 w.WriteNumber("peak", result.peak);
+            if (result.sharedTiles > 0)
+                w.WriteNumber("sharedTiles", result.sharedTiles);
+            if (result.largestDifference > 0)
+                w.WriteNumber("largestDifference", result.largestDifference);
             w.WriteString("transform", result.transform.ToString());
             w.WriteString("hint", result.hint.ToString());
             WriteImage(w, "first", result.first);

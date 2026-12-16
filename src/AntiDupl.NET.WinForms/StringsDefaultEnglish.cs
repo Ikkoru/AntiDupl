@@ -104,6 +104,8 @@ namespace AntiDupl.NET.WinForms
             s.CoreOptionsForm_ButteraugliSizeLabeledComboBox_Text = "Size Butteraugli compares at (longest side)";
             s.CoreOptionsForm_ButteraugliExplainedCheckBox_Text = "Butteraugli: score a pair over the threshold again without resizing, sharpening and colour shifts";
             s.CoreOptionsForm_ButteraugliPeakCheckBox_Text = "Butteraugli: mark a pair whose difference sits in one place (!)";
+            s.CoreOptionsForm_TileMarksCheckBox_Text = "Mark a pair whose files are identical in places but not all over (# =)";
+            s.CoreOptionsForm_TilePairsCheckBox_Text = "Show such pairs over the threshold too (more variants)";
             s.CoreOptionsForm_MinimalImageSizeLabeledIntegerEdit_Text = "Minimal image width/height";
             s.CoreOptionsForm_MaximalImageSizeLabeledIntegerEdit_Text = "Maximal image width/height";
             s.CoreOptionsForm_CompareInsideOneSearchPathCheckBox_Text = "Compare images from one path of search with one another";
@@ -283,6 +285,15 @@ namespace AntiDupl.NET.WinForms
             s.ResultRowSetter_Difference_PixelIdentical_ToolTip_Text = "Identical images, the files differ";
             s.ResultRowSetter_Difference_Explained_ToolTip_Format = "{0} without resizing, sharpening and colour shifts; {1} as the files are";
             s.ResultRowSetter_Difference_Peak_ToolTip_Format = "{0}\n! The difference sits in one place ({1} above the rest of the picture's differences): look for a small edit";
+            s.ResultRowSetter_Difference_Part_ToolTip_Format = "{0}\n# {1} % of the picture is identical in both files and the rest is not: a part was edited";
+            s.ResultRowSetter_Difference_Shared_ToolTip_Format = "{0}\n= {1} % of the picture is identical in both files: the rest was edited, or the file was saved again with the same settings";
+
+            s.ResultsFilter_Title_Text = "Pairs shown";
+            s.ResultsFilter_ToolTip_Text = "Pairs shown: all, those without a variant mark (! # =), or those with one";
+            s.ResultsFilter_All_Text = "All";
+            s.ResultsFilter_Unmarked_Text = "Unmarked";
+            s.ResultsFilter_Marked_Text = "Marked";
+            s.ResultsFilter_Count_Format = "{0}: {1} of {2}";
 
             s.ResultsListView_Type_Column_Text = "Type";
             s.ResultsListView_Group_Column_Text = "Group";
@@ -348,6 +359,7 @@ namespace AntiDupl.NET.WinForms
             s.ResultsListViewContextMenu_PerformHintItem_Text = "Process selected results automatically";
 
             s.MainStatusStrip_TotalLabel_Text = "Total: ";
+            s.MainStatusStrip_Shown_Format = "{0} of {1}";
             s.MainStatusStrip_CurrentLabel_Text = "Current: ";
             s.MainStatusStrip_SelectedLabel_Text = "Selected: ";
             s.MainStatusStrip_ScaleMarksLabel_Text = "Scale marks: ";

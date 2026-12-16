@@ -107,6 +107,8 @@ namespace AntiDupl.NET.WinForms
         public string CoreOptionsForm_ButteraugliSizeLabeledComboBox_Text;
         public string CoreOptionsForm_ButteraugliExplainedCheckBox_Text;
         public string CoreOptionsForm_ButteraugliPeakCheckBox_Text;
+        public string CoreOptionsForm_TileMarksCheckBox_Text;
+        public string CoreOptionsForm_TilePairsCheckBox_Text;
         public string CoreOptionsForm_MinimalImageSizeLabeledIntegerEdit_Text;
         public string CoreOptionsForm_MaximalImageSizeLabeledIntegerEdit_Text;
         public string CoreOptionsForm_CompareInsideOneFolderCheckBox_Text;
@@ -286,6 +288,15 @@ namespace AntiDupl.NET.WinForms
         public string ResultRowSetter_Difference_PixelIdentical_ToolTip_Text;
         public string ResultRowSetter_Difference_Explained_ToolTip_Format;
         public string ResultRowSetter_Difference_Peak_ToolTip_Format;
+        public string ResultRowSetter_Difference_Part_ToolTip_Format;
+        public string ResultRowSetter_Difference_Shared_ToolTip_Format;
+
+        public string ResultsFilter_Title_Text;
+        public string ResultsFilter_ToolTip_Text;
+        public string ResultsFilter_All_Text;
+        public string ResultsFilter_Unmarked_Text;
+        public string ResultsFilter_Marked_Text;
+        public string ResultsFilter_Count_Format;
 
         public string ResultsListView_Type_Column_Text;
         public string ResultsListView_Group_Column_Text;
@@ -351,6 +362,7 @@ namespace AntiDupl.NET.WinForms
         public string ResultsListViewContextMenu_PerformHintItem_Text;
 
         public string MainStatusStrip_TotalLabel_Text;
+        public string MainStatusStrip_Shown_Format;
         public string MainStatusStrip_CurrentLabel_Text;
         public string MainStatusStrip_SelectedLabel_Text;
         public string MainStatusStrip_ScaleMarksLabel_Text;

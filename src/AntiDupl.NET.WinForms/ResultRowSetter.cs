@@ -96,30 +96,13 @@ namespace AntiDupl.NET.WinForms
         private string m_mirrorTurn_180_IconToolTipText;
         private string m_mirrorTurn_270_IconToolTipText;
 
-        /// <summary>
-        /// After a difference that is the pair's score with what saving a
-        /// copy does taken off; the tooltip gives both scores.
-        /// </summary>
-        public const string EXPLAINED_MARK = "*";
-
-        /// <summary>
-        /// After the difference of a pair whose difference sits in one
-        /// place (CoreResult.peak over PEAK_LIMIT), as a small edit does:
-        /// a copy to look at twice, whatever its score.
-        /// </summary>
-        public const string PEAK_MARK = "!";
-        /// <summary>
-        /// Measured on copies and versions that score alike: over it are
-        /// most versions and few copies, mostly strongly compressed or
-        /// small ones.
-        /// </summary>
-        public const double PEAK_LIMIT = 2.0;
-
         private string m_hardLinkToolTipText;
         private string m_byteIdenticalToolTipText;
         private string m_pixelIdenticalToolTipText;
         private string m_explainedToolTipFormat;
         private string m_peakToolTipFormat;
+        private string m_partToolTipFormat;
+        private string m_sharedToolTipFormat;
 
         public ResultRowSetter(AntiDupl.NET.WinForms.Options options, DataGridView dataGridView)
         {
@@ -223,6 +206,8 @@ namespace AntiDupl.NET.WinForms
             m_pixelIdenticalToolTipText = s.ResultRowSetter_Difference_PixelIdentical_ToolTip_Text;
             m_explainedToolTipFormat = s.ResultRowSetter_Difference_Explained_ToolTip_Format;
             m_peakToolTipFormat = s.ResultRowSetter_Difference_Peak_ToolTip_Format;
+            m_partToolTipFormat = s.ResultRowSetter_Difference_Part_ToolTip_Format;
+            m_sharedToolTipFormat = s.ResultRowSetter_Difference_Shared_ToolTip_Format;
         }
 
         public void Set(CoreResult result, DataGridViewCustomRow row) 
@@ -395,11 +380,13 @@ namespace AntiDupl.NET.WinForms
 
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference] = new DataGridViewTextBoxCell();
             // A score an explanation lowered carries a mark, so that it is
-            // never taken for one the pair has by itself.
-            bool explained = result.plainDifference > result.difference;
-            bool peak = result.peak > PEAK_LIMIT;
-            cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference].Value =
-                DifferenceFormat.ToString(result.difference) + (explained ? EXPLAINED_MARK : "") + (peak ? PEAK_MARK : "");
+            // never taken for one the pair has by itself. The variant marks
+            // go first, where a narrow column can't cut them off as it cuts
+            // the end of a text.
+            bool explained = ResultMarks.Explained(result);
+            string variant = ResultMarks.Variant(result);
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference].Value = variant + (variant.Length > 0 ? " " : "") +
+                DifferenceFormat.ToString(result.difference) + (explained ? ResultMarks.EXPLAINED : "");
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference].Style.Font =
                 new Font(DataGridView.DefaultFont, DifferenceFormat.IsByteIdentical(result.difference) ? FontStyle.Bold : FontStyle.Regular);
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference].Style.ForeColor =
@@ -412,8 +399,13 @@ namespace AntiDupl.NET.WinForms
                 explained ? string.Format(m_explainedToolTipFormat, DifferenceFormat.ToExactString(result.difference),
                     DifferenceFormat.ToExactString(result.plainDifference)) :
                 DifferenceFormat.ToExactString(result.difference);
-            cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference].ToolTipText =
-                peak ? string.Format(m_peakToolTipFormat, differenceToolTip, result.peak.ToString("F2")) : differenceToolTip;
+            if (ResultMarks.Peak(result))
+                differenceToolTip = string.Format(m_peakToolTipFormat, differenceToolTip, result.peak.ToString("F2"));
+            // Whole percents, and never 100: something differs.
+            if (ResultMarks.Part(result) || ResultMarks.Shared(result))
+                differenceToolTip = string.Format(ResultMarks.Part(result) ? m_partToolTipFormat : m_sharedToolTipFormat,
+                    differenceToolTip, Math.Floor(result.sharedTiles * 100).ToString("F0"));
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference].ToolTipText = differenceToolTip;
 
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Defect] = new DataGridViewTextBoxCell();
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Defect].Value = "";

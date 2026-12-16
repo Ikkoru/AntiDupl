@@ -74,6 +74,8 @@ namespace AntiDupl.NET.WinForms
         private ToolStripButton m_deleteBothButton;
         private ToolStripButton m_deleteDefectButton;
 
+        // Which pairs the results list shows, in the order of ResultsFilter.
+        private ToolStripComboBox m_filterComboBox;
         private ToolStripButton m_highlightButton;
         private ToolStripButton m_helpButton;
 
@@ -142,6 +144,14 @@ namespace AntiDupl.NET.WinForms
 
             m_deleteDefectButton = InitFactory.ToolButton.Create("DeleteDefectsVerticalButton", CoreDll.LocalActionType.DeleteDefect, MakeAction);
 
+            m_filterComboBox = new ToolStripComboBox();
+            m_filterComboBox.AutoSize = false;
+            m_filterComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            m_filterComboBox.FlatStyle = FlatStyle.Popup;
+            m_filterComboBox.SelectedIndexChanged += new EventHandler(OnFilterSelected);
+            m_filterComboBox.DropDownClosed += new EventHandler(OnListDropDownClosed);
+            m_mainSplitContainer.resultsListView.OnFilterChange += FillFilters;
+
             m_highlightButton = InitFactory.ToolButton.Create("HighlightButton.png", null, OnHighlightButtonClicked);
             m_highlightButton.CheckOnClick = true;
             renderer.LitWhenChecked = m_highlightButton;
@@ -185,8 +195,51 @@ namespace AntiDupl.NET.WinForms
             m_deleteBothButton.ToolTipText = s.ResultsListViewContextMenu_DeleteBothItem_Text;
             m_deleteDefectButton.ToolTipText = s.ResultsListViewContextMenu_DeleteDefectItem_Text;
 
+            m_filterComboBox.ToolTipText = s.ResultsFilter_ToolTip_Text;
+            FillFilters();
+            // As wide as counts of five digits need, whatever they are: the
+            // buttons after it must not move with every action.
+            int width = 0;
+            foreach (ResultsFilter filter in Enum.GetValues(typeof(ResultsFilter)))
+                width = Math.Max(width, TextRenderer.MeasureText(FilterText(filter, 99999, 99999), m_filterComboBox.Font).Width);
+            m_filterComboBox.Size = new System.Drawing.Size(width + SystemInformation.VerticalScrollBarWidth + 8, 20);
+
             m_highlightButton.ToolTipText = s.CoreOptionsForm_HighlightDifferenceCheckBox_Text;
             m_helpButton.ToolTipText = s.MainMenu_Help_HelpMenuItem_Text;
+        }
+
+        private static string FilterText(ResultsFilter filter, int count, int all)
+        {
+            string name = ResultsFilterMenuItem.Name(filter);
+            return filter == ResultsFilter.All ? string.Format("{0}: {1}", name, all) :
+                string.Format(Resources.Strings.Current.ResultsFilter_Count_Format, name, count, all);
+        }
+
+        // The list of filters with how many pairs each shows.
+        private void FillFilters()
+        {
+            ResultsListView view = m_mainSplitContainer.resultsListView;
+            ComboBox list = m_filterComboBox.ComboBox;
+            List<string> texts = new List<string>();
+            foreach (ResultsFilter filter in Enum.GetValues(typeof(ResultsFilter)))
+                texts.Add(FilterText(filter, view.GetResultCount(filter), view.GetAllResultCount()));
+            bool same = list.Items.Count == texts.Count && list.SelectedIndex == (int)view.Filter;
+            for (int i = 0; i < texts.Count && same; i++)
+                same = (string)list.Items[i] == texts[i];
+            if (same)
+                return;
+            m_settingItems = true;
+            list.Items.Clear();
+            list.Items.AddRange(texts.ToArray());
+            list.SelectedIndex = (int)view.Filter;
+            m_settingItems = false;
+        }
+
+        private void OnFilterSelected(object sender, EventArgs e)
+        {
+            if (m_settingItems || m_filterComboBox.SelectedIndex < 0)
+                return;
+            m_mainSplitContainer.resultsListView.Filter = (ResultsFilter)m_filterComboBox.SelectedIndex;
         }
 
         // The algorithm list in the current language, as wide as its longest name.
@@ -215,6 +268,7 @@ namespace AntiDupl.NET.WinForms
 
         private void UpdateResults()
         {
+            FillFilters();
             OnSelectedResultsChanged();
         }
 
@@ -297,6 +351,8 @@ namespace AntiDupl.NET.WinForms
                 Items.Add(m_deleteBothButton);
                 Items.Add(new ToolStripSeparator());
                 Items.Add(m_deleteDefectButton);
+                Items.Add(new ToolStripSeparator());
+                Items.Add(m_filterComboBox);
             }
             Items.Add(new ToolStripSeparator());
             Items.Add(m_highlightButton);
