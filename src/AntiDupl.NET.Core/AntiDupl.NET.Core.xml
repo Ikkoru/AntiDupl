@@ -186,7 +186,7 @@
             The quality of the 4:4:4 JPEG about as far from its original as this
             file: a JPEG's own, less what its chroma layout costs; for a WebP, an
             AVIF or an HEIC the median over many pictures, which single pictures
-            miss by several points either way. 0 when the file does not say.
+            miss by ten points and more either way. 0 when the file does not say.
             </summary>
         </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.Along(System.Int32[],System.Int32)">

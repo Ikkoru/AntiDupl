@@ -119,18 +119,19 @@ $pairs = @(
     @('WebP q75 vs WebP q90', (Codec Webp 75), (Codec Webp 90), 1),
     @('WebP q82 vs WebP q80', (Codec Webp 82), (Codec Webp 80), 0),
     @('AVIF q63 vs AVIF q60', (Codec Avif 63), (Codec Avif 60), 2),
-    # Two formats by the JPEG quality each equals, 10 or more apart:
-    # AVIF q60 looks like a better file than WebP q75 and JPEG q60.
-    @('WebP q75 vs AVIF q60', (Codec Webp 75), (Codec Avif 60), 1),
+    # Two formats by the JPEG quality each equals, 15 or more apart:
+    # AVIF q60 is about JPEG q75, WebP q75 about q63, WebP q70 about q59.
+    @('WebP q70 vs AVIF q60', (Codec Webp 70), (Codec Avif 60), 1),
+    @('WebP q75 vs AVIF q60', (Codec Webp 75), (Codec Avif 60), 0),
     @('WebP q75 vs q90', (Codec Webp 75), (Make $T::Jpeg 90 1 0 11), 1),
     @('WebP q75 vs q60', (Codec Webp 75), (Make $T::Jpeg 60 1 0 11), 0),
     @('AVIF q60 vs q60', (Codec Avif 60), (Make $T::Jpeg 60 1 0 11), 2),
     @('AVIF q80 vs q95', (Codec Avif 80), (Make $T::Jpeg 95 1 0 11), 0),
     @('HEIC q40 vs q90', (Codec Heif 40), (Make $T::Jpeg 90 1 0 11), 1),
     @('HEIC q60 vs AVIF q60', (Codec Heif 60), (Codec Avif 60), 0),
-    # The JPEG's chroma layout counts here too: q71 4:2:0 as 65.
-    @('AVIF q60 vs q71 4:2:0', (Codec Avif 60), (Make $T::Jpeg 71 1 0 22), 2),
-    @('AVIF q60 vs q71 4:4:4', (Codec Avif 60), (Make $T::Jpeg 71 1 0 11), 0),
+    # The JPEG's chroma layout counts here too: q66 4:2:0 as 60.
+    @('AVIF q60 vs q66 4:2:0', (Codec Avif 60), (Make $T::Jpeg 66 1 0 22), 2),
+    @('AVIF q60 vs q66 4:4:4', (Codec Avif 60), (Make $T::Jpeg 66 1 0 11), 0),
     @('WebP q50 vs q80 in LL', (Codec Webp 50), (Make $T::Lossless 0 0 80), 1),
     @('WebP q90 vs lossless', (Codec Webp 90), (Make $T::Lossless 0 0 0), 1),
     @('WebP q90 vs palette', (Codec Webp 90), (Make $T::Palette 0 0 -1), 0),

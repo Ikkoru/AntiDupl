@@ -302,7 +302,7 @@ namespace AntiDupl.NET.Core
         private const int OWN_QUALITY_MARGIN = 3;
         // How far apart the estimates must be for their order to be right in
         // nearly every picture.
-        private const int JPEG_EQUIVALENT_MARGIN = 10;
+        private const int JPEG_EQUIVALENT_MARGIN = 15;
 
         /// <summary>A WebP's, an AVIF's or an HEIC's quality on its own format's scale; 0 for another file.</summary>
         private int OwnQuality()
@@ -314,7 +314,7 @@ namespace AntiDupl.NET.Core
         /// The quality of the 4:4:4 JPEG about as far from its original as this
         /// file: a JPEG's own, less what its chroma layout costs; for a WebP, an
         /// AVIF or an HEIC the median over many pictures, which single pictures
-        /// miss by several points either way. 0 when the file does not say.
+        /// miss by ten points and more either way. 0 when the file does not say.
         /// </summary>
         public double JpegEquivalent()
         {
@@ -335,10 +335,10 @@ namespace AntiDupl.NET.Core
 
         // Own quality and the JPEG quality it equals, measured by
         // plan/tools/codec_quality.py (SSIMULACRA2 against the original). An
-        // AVIF's are for 4:2:0; a 4:4:4 one is a point or two better.
-        private static readonly int[] WEBP_AS_JPEG = { 20, 26, 30, 32, 40, 38, 50, 45, 60, 50, 70, 58, 75, 62, 80, 71, 85, 76, 90, 83, 95, 89, 100, 91 };
-        private static readonly int[] AVIF_AS_JPEG = { 20, 26, 30, 33, 40, 47, 50, 67, 60, 77, 70, 83, 75, 85, 80, 88, 85, 89, 90, 91, 95, 93, 100, 95 };
-        private static readonly int[] HEIC_AS_JPEG = { 20, 20, 28, 28, 34, 38, 40, 54, 44, 64, 48, 71, 52, 77, 56, 82, 60, 86, 64, 88, 68, 90, 76, 93, 84, 94 };
+        // AVIF's are for 4:2:0; a 4:4:4 one is a few points better.
+        private static readonly int[] WEBP_AS_JPEG = { 20, 25, 30, 32, 41, 39, 50, 46, 60, 52, 70, 59, 75, 63, 80, 71, 85, 76, 90, 83, 95, 88, 100, 91 };
+        private static readonly int[] AVIF_AS_JPEG = { 20, 23, 30, 31, 40, 45, 50, 64, 60, 75, 70, 82, 75, 84, 80, 87, 85, 88, 90, 91, 95, 92, 100, 94 };
+        private static readonly int[] HEIC_AS_JPEG = { 20, 19, 28, 29, 34, 39, 40, 57, 44, 65, 48, 72, 52, 78, 56, 82, 60, 85, 64, 88, 68, 90, 76, 93, 84, 94 };
 
         /// <summary>Along the points (x, y, x, y...) in order of x, level beyond their ends.</summary>
         private static double Along(int[] points, int x)
