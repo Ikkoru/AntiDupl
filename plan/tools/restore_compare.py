@@ -2,7 +2,7 @@
 (T89, T40b): for AntiDupl's external compare key, or Send To.
 
     <torch python> -I -B restore_compare.py <left> [<right>]
-        --with fbcnn|jpegqs --jpegcoef EXE [--jpegqs EXE] [--models DIR]
+        --with fbcnn|swinir|jpegqs [--hold auto|encoder|file|none] --jpegcoef EXE [--jpegqs EXE] [--models DIR]
         [--pylib DIR] [--winmerge EXE] [--out DIR] [--keep-days 1]
         [--no-launch] [--timing]
 
@@ -20,12 +20,29 @@ What is restored, told by the content, not the name:
 Any other picture, and a JPEG in other colours than YCbCr or grey, is
 opened as it is, read-only.
 
---with fbcnn runs the neural restorer and puts its picture back inside
-what the JPEG stores (jpeg_learned_restore.py); --with jpegqs runs
-jpegQS with "-q 3 -n 3". Both give pictures that would be saved as the
-very same JPEG again. FBCNN reads the models on every start and wants a
-GPU: a tile that finds no room there is tried again for a while, then
-done by the processor, which is far slower.
+--with fbcnn and --with swinir run a neural restorer
+(jpeg_learned_restore.py); --with jpegqs runs jpegQS with "-q 3 -n 3".
+SwinIR has no model above q40 and is told nothing: its model is chosen by
+the quality FBCNN reads from the picture. --hold says how far a network's
+picture is put back inside what the JPEG stores:
+
+    encoder  every stored value is respected as an encoder would see it:
+             the colour stays at full resolution, only its averages move
+    file     the same with the colour at the half resolution most files
+             keep it in: a file that any decoder shows so
+    none     the network's picture as it is
+    auto     encoder, or none for a JPEG that was saved before at a lower
+             quality on the same blocks
+
+What the hold protects is right only if the last save made the damage.
+Saved twice, the file stores the first save's blocks as if they were
+picture, and the hold (jpegQS's too) puts them back. Such a file shows
+more damage than its own tables can do, so its sign is a quality read
+from the picture well below the tables'. A wrong "none" costs little: the
+networks leave the stored intervals only slightly on a file saved once.
+The networks read their models on every start and want a GPU: a tile that
+finds no room there is tried again for a while, then done by the
+processor, which is far slower.
 
 The pictures go to --out (default: restore-compare in the temporary
 folder) as PNG, named after a hash of the source's path, size and time,
@@ -55,11 +72,40 @@ import jpegcoef  # noqa: E402
 Image.MAX_IMAGE_PIXELS = None
 LOSSLESS = {"PNG", "BMP", "TIFF", "GIF", "WEBP", "TGA"}
 QS = ("-o", "-q", "3", "-n", "3")
+SWINIR = (10, 20, 30, 40)  # the qualities it has models for
+STD_LUMA = np.array([
+    16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56,
+    14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92,
+    49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99])
+
+
+SAVED_BEFORE = 10  # how far below its tables' quality a picture reads
+
+
+def table_quality(j):
+    """The IJG quality whose luma table is nearest to the file's."""
+    table = jlr.steps(j, j["components"][0]).reshape(64)
+    ijg = {q: np.clip((STD_LUMA * (5000 // q if q < 50 else 200 - 2 * q) + 50) // 100, 1, 255) for q in range(1, 101)}
+    return min(ijg, key=lambda q: np.abs(np.log(ijg[q] / table)).mean())
+
+
+def swinir_model(read):
+    return 20 if read < 20 else 30 if read < 35 else 40
 
 
 class Restorer:
     def __init__(self, a):
-        self.a, self.net = a, None
+        self.a, self.nets = a, {}
+
+    def network(self, model):
+        """SwinIR's model for a quality, or FBCNN for 0."""
+        a = self.a
+        if model not in self.nets:
+            import torch
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+            space = types.SimpleNamespace(models=a.models, pylib=a.pylib, device=device, tile=a.tile, overlap=64)
+            self.nets[model] = jlr.Swinir(space, model) if model else jlr.Fbcnn(space, 3)
+        return self.nets[model]
 
     def __call__(self, jpeg, work):
         """The restored picture of a JPEG file, 8-bit RGB."""
@@ -68,15 +114,26 @@ class Restorer:
             out = os.path.join(work, "qs.jpg")
             subprocess.run([a.jpegqs, *QS, "-i", "0", jpeg, out], check=True, capture_output=True)
             return np.asarray(Image.open(out).convert("RGB"))
-        if self.net is None:
-            import torch
-            device = "cuda" if torch.cuda.is_available() else "cpu"
-            self.net = jlr.Fbcnn(types.SimpleNamespace(models=a.models, pylib=a.pylib, device=device, tile=a.tile,
-                                                       overlap=64), 3)
         j = jpegcoef.read_jpeg(jpeg, a.jpegcoef)
         rgb = np.asarray(Image.open(jpeg).convert("RGB"))
-        free, _ = self.net(rgb.astype(np.float32) / 255)
-        coefs, _ = jlr.project(free.astype(np.float64) * 255, j)
+        picture = rgb.astype(np.float32) / 255
+        if a.method == "fbcnn":
+            free, read = self.network(0)(picture)
+        else:
+            read = self.network(0).quality(picture)
+            free, _ = self.network(a.model or swinir_model(read))(picture)
+        hold = a.hold
+        if hold == "auto":
+            before = read < table_quality(j) - SAVED_BEFORE
+            hold = "none" if before else "encoder"
+            if before:
+                print(f"  looks like quality {read:.0f}, saved at {table_quality(j)}: saved before, so not held to the file")
+        free = free.astype(np.float64) * 255
+        if hold == "none":
+            return jlr.to8(free)
+        if hold == "encoder":
+            return jlr.to8(jlr.project_encoder(free, j))
+        coefs, _ = jlr.project(free, j)
         out = os.path.join(work, "projected.jpg")
         jpegcoef.write_jpeg(jlr.unit_jpeg(j, coefs), out, a.jpegcoef)
         return np.asarray(Image.open(out).convert("RGB"))
@@ -114,16 +171,16 @@ def restored(path, restore, work, clock):
     return out, f"JPEG {name} rebuilt, restored"
 
 
-def key(path, method):
+def key(path, a):
     s = os.stat(path)
-    text = f"{os.path.abspath(path).lower()}|{s.st_size}|{s.st_mtime_ns}|{method}"
+    text = f"{os.path.abspath(path).lower()}|{s.st_size}|{s.st_mtime_ns}|{a.method}|{a.hold}|{a.model}"
     return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:16]
 
 
 def pane(path, a, restore, clock):
     """(file to show, label) of one side."""
     name = os.path.basename(path)
-    stem = os.path.join(a.out, f"{a.method}__{key(path, a.method)}")
+    stem = os.path.join(a.out, f"{a.method}__{key(path, a)}")
     if os.path.exists(stem + ".txt"):
         with open(stem + ".txt", encoding="utf-8") as f:
             done = f.read()
@@ -140,23 +197,29 @@ def pane(path, a, restore, clock):
 
 def prune(folder, days):
     for e in os.scandir(folder):
-        if e.is_file() and e.name.startswith(("fbcnn__", "jpegqs__")) and time.time() - e.stat().st_mtime > days * 86400:
+        if e.is_file() and e.name.startswith(("fbcnn__", "swinir__", "jpegqs__")) and time.time() - e.stat().st_mtime > days * 86400:
             try:
                 os.remove(e.path)
             except OSError:  # still open in a viewer
                 pass
 
 
-def main():
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    ap = argparse.ArgumentParser()
-    ap.add_argument("files", nargs="+")
-    ap.add_argument("--with", dest="method", choices=("fbcnn", "jpegqs"), default="fbcnn")
+def add_restorer_options(ap):
+    ap.add_argument("--with", dest="method", choices=("fbcnn", "swinir", "jpegqs"), default="fbcnn")
+    ap.add_argument("--hold", choices=("auto", "encoder", "file", "none"), default="auto")
+    ap.add_argument("--model", type=int, choices=SWINIR, help="SwinIR's model, whatever the picture's quality")
     ap.add_argument("--jpegcoef", required=True)
     ap.add_argument("--jpegqs")
     ap.add_argument("--models")
     ap.add_argument("--pylib")
     ap.add_argument("--tile", type=int, default=320)
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("files", nargs="+")
+    add_restorer_options(ap)
     ap.add_argument("--winmerge", default=r"C:\Program Files\WinMerge\WinMergeU.exe")
     ap.add_argument("--out")
     ap.add_argument("--keep-days", type=float, default=1)

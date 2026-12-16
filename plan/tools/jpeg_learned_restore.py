@@ -528,12 +528,18 @@ class Fbcnn:
         return statistics.median(float(self.tiles.call(encoder, x[..., y:y + tile, x0:x0 + tile]))
                                  for y, x0 in {boxes[0], boxes[len(boxes) // 2], boxes[-1]})
 
+    def tensor(self, img):
+        x = self.torch.from_numpy(np.ascontiguousarray(img, dtype=np.float32))
+        return x[None, None] if x.ndim == 2 else x.permute(2, 0, 1)[None]
+
+    def quality(self, img):
+        """The quality read from the picture, 1-100, without restoring it."""
+        return 100 * (1 - self.read_quality(self.tensor(img)))
+
     def __call__(self, img, quality=None):
         """-> the restored picture (float, clipped to 0-1) and the quality
         used, 1-100. FBCNN's own scale runs the other way (0 = best)."""
-        torch = self.torch
-        x = torch.from_numpy(np.ascontiguousarray(img, dtype=np.float32))
-        x = (x[None, None] if x.ndim == 2 else x.permute(2, 0, 1)[None])
+        torch, x = self.torch, self.tensor(img)
         qf = self.read_quality(x) if quality is None else 1 - quality / 100
         out = self.tiles.run(lambda m, t: m(t, torch.tensor([[qf]], dtype=torch.float32, device=t.device))[0], x)
         out = out.clamp(0, 1)[0].numpy()
