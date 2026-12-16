@@ -334,6 +334,8 @@ namespace AntiDupl.NET.Core.Original
             public int alignedTimeLimit;
             public int butteraugliExplained;
             public int butteraugliPeak;
+            public int tileMarks;
+            public int tilePairs;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -477,6 +479,8 @@ namespace AntiDupl.NET.Core.Original
             public HintType hint;
             public double plainDifference;
             public double peak;
+            public double sharedTiles;
+            public int largestDifference;
         }
 
         [StructLayout(LayoutKind.Sequential)]

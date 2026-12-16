@@ -56,6 +56,10 @@ namespace ad
         // How far the pair's difference sits in one place
         // (TButteraugliStore::Peak); 0 without a reading.
         double peak;
+        // What the two files share bit for bit (TTileReading); 0 without a
+        // reading.
+        double sharedTiles;
+        TInt32 largestDifference;
 		// Флаг значит, что файл удаляется по автоматической подсказке а не в ручную пользователем.
 		bool deleteByHint;
 

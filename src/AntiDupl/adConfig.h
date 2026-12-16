@@ -275,6 +275,19 @@ namespace ad
     // explained score's; both stay under 0x40, the bits over it tell the
     // kinds apart.
     const TInt32 BUTTERAUGLI_PEAK_VERSION = 2;
+    // What two images of one size share bit for bit (adTiles.h): the tile's
+    // side; its blocks' side, and the levels of brightness one of them spans
+    // in a tile that counts, as a plain area is the same in any two files.
+    const size_t TILE_SIZE = 64;
+    const size_t TILE_BLOCK_SIZE = 8;
+    const int TILE_DETAIL_RANGE = 16;
+    // From this share of their tiles on, a pair in the results also gets
+    // its largest difference read, which takes decoding both files: half the
+    // picture untouched and a pixel clearly changed is an edit of a part.
+    const double TILE_LARGEST_SHARE_MIN = 0.5;
+    // Images that share this much of their tiles are a pair whatever their
+    // difference (adCompareOptions::tilePairs).
+    const double TILE_PAIR_SHARE_MIN = 0.2;
     // The filter fitted between two images: its side, the pixels it is
     // fitted on at most, the share of them left out of its second fit, and
     // what keeps the fit defined on a flat picture.
@@ -358,7 +371,11 @@ namespace ad
 	// Version 14: a lossless file's record holds whether its pixels show a
 	// lossy WebP or AVIF save (TImageInfo::lossyTrace); older records of
 	// lossless files are decoded again for it.
-	const TUInt32 FILE_VERSION = 14;
+	// Version 15: an image's record holds the hashes of its tiles
+	// (TImageData::tiles); an older one is decoded again for them. A result
+	// holds how much of them the pair shares and its largest difference
+	// (TResult::sharedTiles, largestDifference).
+	const TUInt32 FILE_VERSION = 15;
 	const size_t SIZE_CHECK_LIMIT = 2147483646; //string.max_size()
 
 	const size_t BLOCKINESS_SIZE = 8;

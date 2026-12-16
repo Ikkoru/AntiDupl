@@ -54,6 +54,7 @@ namespace ad
 		defect = AD_DEFECT_UNDEFINE;
 		crc32c = 0;
 		data = NULL;
+		tiled = false;
 		m_owner = false;
 		hGlobal = NULL;
 	}
@@ -90,6 +91,8 @@ namespace ad
 		defect = imageData.defect;
 		crc32c = imageData.crc32c;
 		index = imageData.index;
+		tiled = imageData.tiled;
+		tiles = imageData.tiles;
 		if(m_owner && imageData.data->side != data->side)
 		{
 			delete data;
@@ -133,6 +136,14 @@ namespace ad
 	bool TImageData::JpegChromaReadingNeed() const
 	{
 		return compression == AD_COMPRESSION_JPEG && jpegChroma < 0;
+	}
+
+	// A record from a database without the tiles: the image is decoded again
+	// for them alone.
+	bool TImageData::TilesFillingNeed(const TOptions * pOptions) const
+	{
+		return pOptions->compare.checkOnEquality == TRUE && pOptions->compare.tileMarks == TRUE &&
+			!tiled && data->filled && type != AD_IMAGE_NONE;
 	}
 
 	bool TImageData::DefectCheckingNeed(const TOptions * pOptions) const

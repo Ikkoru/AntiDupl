@@ -26,10 +26,12 @@
 
 #include <list>
 #include <map>
+#include <set>
 #include <vector>
 
 #include "adConfig.h"
 #include "adPixelData.h"
+#include "adTiles.h"
 
 namespace ad
 {
@@ -39,6 +41,7 @@ namespace ad
     class TResultStorage;
 	class TImageDataStorage;
     class TButteraugliStore;
+    class TStatus;
     typedef TImageData* TImageDataPtr;
     //-------------------------------------------------------------------------
 	// Общий класс движка
@@ -56,6 +59,7 @@ namespace ad
 
         TOptions *m_pOptions;
         TResultStorage *m_pResult;
+        TStatus *m_pStatus;
     public:
         TImageComparer(TEngine *pEngine);
         virtual ~TImageComparer();
@@ -108,6 +112,28 @@ namespace ad
         // of the pair being judged had (Butteraugli); 0 without one.
         double m_peak;
 
+        // Puts a pair in the results, with what its files share bit for bit
+        // (adCompareOptions::tileMarks) when neither is turned.
+        void AddPair(TImageDataPtr pFirst, TImageDataPtr pSecond, double difference, adTransformType transform,
+            double plainDifference = 0, double peak = 0);
+
+        // Pairs that share tiles (adCompareOptions::tilePairs): an image is
+        // also compared by its tiles with every image of its size in this
+        // comparer, whatever index keeps the two apart, and a pair that
+        // shares TILE_PAIR_SHARE_MIN is in the results with the difference
+        // it has, over the threshold or not. TilePair gets the ones Compare
+        // has not put there.
+        bool m_tilePairs;
+        virtual void TilePair(TImageDataPtr pFirst, TImageDataPtr pSecond) { AddTilePair(pFirst, pSecond); }
+        void AddTilePair(TImageDataPtr pFirst, TImageDataPtr pSecond);
+        // The pair's difference however large, over white and over black
+        // when an image has transparency, the larger counting.
+        virtual double WholeDifference(TImageDataPtr pFirst, TImageDataPtr pSecond);
+        // The metric on two images' reduced pictures, main and colour, in
+        // the percents of the comparer's threshold.
+        virtual double ThumbnailDifference(const TUInt8 *pFirstMain, const TUInt8 *pFirstColor,
+            const TUInt8 *pSecondMain, const TUInt8 *pSecondColor) const;
+
         // Transparent areas ignored (adCompareOptions::ignoreTransparent,
         // with transparency shown): a pair with transparency is also
         // compared only where each image with it is opaque, and is a
@@ -153,6 +179,13 @@ namespace ad
         void MakeFilled(TImageData *pFilled, TImageDataPtr pImageData, TImageDataPtr pBlack, const TUInt8 *bgr);
         void CopyInfo(TImageData *pTo, TImageDataPtr pFrom);
         void MakeOpaquePart(TOpaquePart &part, TImageDataPtr pImageData, TImageDataPtr pBlack);
+        void CompareTiles(TImageDataPtr pImageData);
+
+        TTileReader m_tileReader;
+        // The images of this comparer by width and height, and those Compare
+        // has paired with the image it last got (both with m_tilePairs only).
+        std::map<std::pair<TUInt32, TUInt32>, std::vector<TImageDataPtr> > m_tiled;
+        std::set<TImageDataPtr> m_paired;
 
         TImageData *m_pTransformedImageData;
         TUInt8* m_pBuffer;
@@ -235,6 +268,8 @@ namespace ad
         virtual bool ShiftedDifference(TImageDataPtr pFirst, TImageDataPtr pSecond, double *pDifference);
         virtual bool MaskedDifference(TImageDataPtr pFirst, const TOpaquePart *pFirstPart,
             TImageDataPtr pSecond, const TOpaquePart *pSecondPart, double *pDifference);
+        virtual double ThumbnailDifference(const TUInt8 *pFirstMain, const TUInt8 *pFirstColor,
+            const TUInt8 *pSecondMain, const TUInt8 *pSecondColor) const;
 
     private:
 		double C1;
@@ -273,6 +308,8 @@ namespace ad
         // The pair's local colour difference in percent, or a negative value
         // when the options' filters leave it out or it is over the threshold.
         double LocalColorDifference(TImageDataPtr pFirst, TImageDataPtr pSecond) const;
+        virtual double ThumbnailDifference(const TUInt8 *pFirstMain, const TUInt8 *pFirstColor,
+            const TUInt8 *pSecondMain, const TUInt8 *pSecondColor) const;
 
     private:
         void Init(double threshold);
@@ -306,6 +343,8 @@ namespace ad
         // (TButteraugliStore::MaskedScore).
         virtual bool MaskedDifference(TImageDataPtr pFirst, const TOpaquePart *pFirstPart,
             TImageDataPtr pSecond, const TOpaquePart *pSecondPart, double *pDifference);
+        // Butteraugli's score, with the reading of where the difference sits.
+        virtual double WholeDifference(TImageDataPtr pFirst, TImageDataPtr pSecond);
 
         TButteraugliStore *m_pStore;
         // The image being compared and its turn: IsDuplPair gets the turned
@@ -343,12 +382,15 @@ namespace ad
         // queued for the keypoint index, and kept as this thread's own.
         virtual void Add(TImageDataPtr pImageData);
         virtual double Score(TImageDataPtr pSecond);
+        // Kept until Finish: the pair may align.
+        virtual void TilePair(TImageDataPtr pFirst, TImageDataPtr pSecond) { m_tilePairsLater.push_back(std::make_pair(pFirst, pSecond)); }
 
     private:
         bool IsAlignedPair(TImageDataPtr pFirst, TImageDataPtr pSecond, double *pDifference);
 
         std::vector<TImageDataPtr> m_candidates;
         std::vector<TImageDataPtr> m_own;
+        std::vector<std::pair<TImageDataPtr, TImageDataPtr> > m_tilePairsLater;
     };
     //-------------------------------------------------------------------------
     TImageComparer* CreateImageComparer(TEngine *pEngine);

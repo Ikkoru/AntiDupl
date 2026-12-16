@@ -95,6 +95,16 @@ namespace AntiDupl.NET.Core
         /// comparisons of the pair.
         /// </summary>
         public bool butteraugliPeak = true;
+        /// <summary>
+        /// A pair of one size in the results gets a reading of how much the
+        /// two files share bit for bit (CoreResult.sharedTiles).
+        /// </summary>
+        public bool tileMarks = true;
+        /// <summary>
+        /// With tileMarks: two images that share a fifth of their tiles are
+        /// a pair in the results whatever their difference.
+        /// </summary>
+        public bool tilePairs = false;
 
         public const int ALIGNED_LEVEL_AUTO = 0;
         /// <summary>The core's ALIGN_LEVEL_COUNT.</summary>
@@ -130,6 +140,8 @@ namespace AntiDupl.NET.Core
             alignedTimeLimit = compareOptions.alignedTimeLimit;
             butteraugliExplained = compareOptions.butteraugliExplained;
             butteraugliPeak = compareOptions.butteraugliPeak;
+            tileMarks = compareOptions.tileMarks;
+            tilePairs = compareOptions.tilePairs;
         }
 
         public CoreCompareOptions(ref CoreDll.adCompareOptions compareOptions)
@@ -154,6 +166,8 @@ namespace AntiDupl.NET.Core
             alignedTimeLimit = compareOptions.alignedTimeLimit;
             butteraugliExplained = compareOptions.butteraugliExplained != CoreDll.FALSE;
             butteraugliPeak = compareOptions.butteraugliPeak != CoreDll.FALSE;
+            tileMarks = compareOptions.tileMarks != CoreDll.FALSE;
+            tilePairs = compareOptions.tilePairs != CoreDll.FALSE;
         }
 
         public void ConvertTo(ref CoreDll.adCompareOptions compareOptions)
@@ -178,6 +192,8 @@ namespace AntiDupl.NET.Core
             compareOptions.alignedTimeLimit = alignedTimeLimit;
             compareOptions.butteraugliExplained = butteraugliExplained ? CoreDll.TRUE : CoreDll.FALSE;
             compareOptions.butteraugliPeak = butteraugliPeak ? CoreDll.TRUE : CoreDll.FALSE;
+            compareOptions.tileMarks = tileMarks ? CoreDll.TRUE : CoreDll.FALSE;
+            compareOptions.tilePairs = tilePairs ? CoreDll.TRUE : CoreDll.FALSE;
         }
 
         public CoreCompareOptions Clone()
@@ -229,7 +245,9 @@ namespace AntiDupl.NET.Core
                 alignedLevel == compareOptions.alignedLevel &&
                 alignedTimeLimit == compareOptions.alignedTimeLimit &&
                 butteraugliExplained == compareOptions.butteraugliExplained &&
-                butteraugliPeak == compareOptions.butteraugliPeak;
+                butteraugliPeak == compareOptions.butteraugliPeak &&
+                tileMarks == compareOptions.tileMarks &&
+                tilePairs == compareOptions.tilePairs;
         }
 
         public bool CheckOnEquality
@@ -399,6 +417,26 @@ namespace AntiDupl.NET.Core
             {
                 butteraugliPeak = value;
                 NotifyPropertyChanged("ButteraugliPeak");
+            }
+        }
+
+        public bool TileMarks
+        {
+            get { return tileMarks; }
+            set
+            {
+                tileMarks = value;
+                NotifyPropertyChanged("TileMarks");
+            }
+        }
+
+        public bool TilePairs
+        {
+            get { return tilePairs; }
+            set
+            {
+                tilePairs = value;
+                NotifyPropertyChanged("TilePairs");
             }
         }
 

@@ -74,7 +74,9 @@ namespace ad
         double difference, 
         TTransformType transform,
         double plainDifference,
-        double peak)
+        double peak,
+        double sharedTiles,
+        TInt32 largestDifference)
     {
         // Before the lock, as it opens both files. Hard links have one size,
         // so that spares nearly every other pair the opening.
@@ -85,6 +87,8 @@ namespace ad
             difference = HARD_LINK_DIFFERENCE;
             plainDifference = 0;
             peak = 0;
+            sharedTiles = 0;
+            largestDifference = 0;
             transform = AD_TRANSFORM_TURN_0;
         }
 
@@ -103,6 +107,8 @@ namespace ad
         pResult->difference = difference;
         pResult->plainDifference = plainDifference;
         pResult->peak = peak;
+        pResult->sharedTiles = sharedTiles;
+        pResult->largestDifference = largestDifference;
         pResult->transform = transform;
         if((m_pOptions->advanced.mistakeDataBase == TRUE && m_pMistakeStorage->IsHas(pResult->first, pResult->second)) ||
            (m_pOptions->compare.transformedImage == TRUE && m_pDuplResultFilter->AlreadyHas(pResult)))
@@ -117,6 +123,12 @@ namespace ad
         pResult->second->links++;
         m_pStatus->AddDuplImagePair();
         return true;
+    }
+
+    bool TResultStorage::HalfFull()
+    {
+        TCriticalSection::TLocker locker(m_pCriticalSection);
+        return m_pUndoRedoEngine->Current()->results.size() >= (size_t)m_pOptions->advanced.resultCountMax/2;
     }
 
     bool TResultStorage::AddDefectImage(const TImageInfoPtr info, 

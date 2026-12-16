@@ -44,6 +44,9 @@ namespace ad
     TImageComparer::TImageComparer(TEngine *pEngine)
         :m_pOptions(pEngine->Options()),
         m_pResult(pEngine->Result()),
+        m_pStatus(pEngine->Status()),
+        m_tilePairs(pEngine->Options()->compare.tileMarks == TRUE && pEngine->Options()->compare.tilePairs == TRUE),
+        m_tileReader(pEngine->Options()),
         m_pTransformedImageData(NULL),
         m_pBuffer(NULL),
         m_pMask(NULL),
@@ -128,6 +131,7 @@ namespace ad
             if(m_ignoreTransparent)
                 MakeOpaquePart(m_incomingPart, pImageData, m_pIncomingBlack);
         }
+        m_paired.clear();
         Compare(pImageData, pImageData, AD_TRANSFORM_TURN_0);
         if(m_pOptions->compare.transformedImage == TRUE)
         {
@@ -146,8 +150,78 @@ namespace ad
                 Compare(pImageData, m_pTransformedImageData, (adTransformType)i_transform);
             }
         }
+        if(m_tilePairs && pImageData->tiled && !pImageData->tiles.empty())
+            CompareTiles(pImageData);
         if(add)
+        {
             Add(pImageData);
+            if(m_tilePairs && pImageData->tiled && !pImageData->tiles.empty())
+                m_tiled[std::make_pair(pImageData->width, pImageData->height)].push_back(pImageData);
+        }
+    }
+
+    void TImageComparer::AddPair(TImageDataPtr pFirst, TImageDataPtr pSecond, double difference, adTransformType transform,
+        double plainDifference, double peak)
+    {
+        TTileReading tiles;
+        if(m_pOptions->compare.tileMarks == TRUE && transform == AD_TRANSFORM_TURN_0)
+            tiles = m_tileReader.Read(pFirst, pSecond);
+        m_pResult->AddDuplImagePair(pFirst, pSecond, difference, transform, plainDifference, peak, tiles.shared, tiles.largest);
+        if(m_tilePairs)
+            m_paired.insert(pSecond);
+    }
+
+    void TImageComparer::CompareTiles(TImageDataPtr pImageData)
+    {
+        auto same = m_tiled.find(std::make_pair(pImageData->width, pImageData->height));
+        if(same == m_tiled.end())
+            return;
+        for(TImageDataPtr pOther : same->second)
+        {
+            if(m_pStatus->Stopped())
+                return;
+            if((pImageData->valid && pOther->valid) || m_paired.count(pOther) || !PassControls(pImageData, pOther))
+                continue;
+            if(SharedTiles(pImageData->tiles, pOther->tiles) >= TILE_PAIR_SHARE_MIN)
+                TilePair(pImageData, pOther);
+        }
+    }
+
+    void TImageComparer::AddTilePair(TImageDataPtr pFirst, TImageDataPtr pSecond)
+    {
+        // A folder of frames or of pages on one background can hold far more
+        // such pairs than the results may, and a full list stops the search:
+        // the other half of it is left to the pairs under the threshold.
+        if(m_pResult->HalfFull())
+            return;
+        m_peak = 0;
+        double difference = PixelDifference(pFirst, pSecond, WholeDifference(pFirst, pSecond));
+        if(pFirst->crc32c != pSecond->crc32c)
+            difference += ADDITIONAL_DIFFERENCE_FOR_DIFFERENT_CRC32;
+        AddPair(pFirst, pSecond, difference, AD_TRANSFORM_TURN_0, 0, m_peak);
+    }
+
+    double TImageComparer::WholeDifference(TImageDataPtr pFirst, TImageDataPtr pSecond)
+    {
+        const TPixelData & first = *pFirst->data, & second = *pSecond->data;
+        double difference = ThumbnailDifference(first.main, first.color, second.main, second.color);
+        if(m_asShown && (first.alpha || second.alpha))
+            difference = std::max(difference, ThumbnailDifference(
+                first.alpha ? first.mainBlack : first.main, first.alpha ? first.colorBlack : first.color,
+                second.alpha ? second.mainBlack : second.main, second.alpha ? second.colorBlack : second.color));
+        return difference;
+    }
+
+    double TImageComparer::ThumbnailDifference(const TUInt8 *pFirstMain, const TUInt8 *pFirstColor,
+        const TUInt8 *pSecondMain, const TUInt8 *pSecondColor) const
+    {
+        uint64_t difference = 0;
+        if(m_pMask)
+            SimdSquaredDifferenceSumMasked(pFirstMain, m_mainSize, pSecondMain, m_mainSize,
+                m_pMask, m_mainSize, FRAME_MASK_INDEX, m_mainSize, 1, &difference);
+        else
+            SimdSquaredDifferenceSum(pFirstMain, m_mainSize, pSecondMain, m_mainSize, m_mainSize, 1, &difference);
+        return sqrt(double(difference)/m_maxDifference)*100;
     }
 
 	// Переданное изображение свравнивается с набором проверенных и остальных.
@@ -163,14 +237,14 @@ namespace ad
             for(TImageDataPtrList::const_iterator i = set.valid.begin(); i != set.valid.end(); ++i)
             {
                 if(IsDuplPairShown(pTransformed, m_pIncomingBlack, *i, &difference))
-                    m_pResult->AddDuplImagePair(pOriginal, *i, difference, transform, PlainDifference(difference), m_peak);
+                    AddPair(pOriginal, *i, difference, transform, PlainDifference(difference), m_peak);
             }
         }
 		// Сравниваем с набором остальных
 		for(TImageDataPtrList::const_iterator i = set.other.begin(); i != set.other.end(); ++i)
 		{
 			if(IsDuplPairShown(pTransformed, m_pIncomingBlack, *i, &difference))
-				m_pResult->AddDuplImagePair(pOriginal, *i, difference, transform, PlainDifference(difference), m_peak);
+				AddPair(pOriginal, *i, difference, transform, PlainDifference(difference), m_peak);
 		}
 	}
 
@@ -935,6 +1009,25 @@ namespace ad
         return true;
     }
 
+    double TImageComparer_SSIM::ThumbnailDifference(const TUInt8 *pFirstMain, const TUInt8 *pFirstColor,
+        const TUInt8 *pSecondMain, const TUInt8 *pSecondColor) const
+    {
+        const size_t side = m_pOptions->advanced.reducedImageSize;
+        const double n = double(side*side);
+        uint64_t sum1 = 0, sum2 = 0, square1 = 0, square2 = 0, correlation = 0;
+        SimdValueSum(pFirstMain, side, side, side, &sum1);
+        SimdValueSum(pSecondMain, side, side, side, &sum2);
+        SimdSquareSum(pFirstMain, side, side, side, &square1);
+        SimdSquareSum(pSecondMain, side, side, side, &square2);
+        SimdCorrelationSum(pFirstMain, side, pSecondMain, side, side, side, &correlation);
+        const double average1 = double(sum1)/n, average2 = double(sum2)/n;
+        const double variance1 = double(square1)/n - average1*average1, variance2 = double(square2)/n - average2*average2;
+        const double covariance = double(correlation)/n - average1*average2;
+        const double ssim = (2*average1*average2 + C1)*(2*covariance + C2)/
+            ((average1*average1 + average2*average2 + C1)*(variance1 + variance2 + C2));
+        return std::max(0.0, 100*(1 - ssim));
+    }
+
     // SSIM's global form, as IsDuplPair, over the pixels compared.
     bool TImageComparer_SSIM::MaskedDifference(TImageDataPtr pFirst, const TOpaquePart *pFirstPart,
         TImageDataPtr pSecond, const TOpaquePart *pSecondPart, double *pDifference)
@@ -1222,6 +1315,25 @@ namespace ad
         const double rms = sqrt(double(worst)/(COLOR_BLOCK_SIZE*COLOR_BLOCK_SIZE*3));
         return rms*DENOMINATOR/PIXEL_MAX_DIFFERENCE;
     }
+
+    double TImageComparer_LocalColor::ThumbnailDifference(const TUInt8 *pFirstMain, const TUInt8 *pFirstColor,
+        const TUInt8 *pSecondMain, const TUInt8 *pSecondColor) const
+    {
+        const size_t blocks = COLOR_IMAGE_SIZE/COLOR_BLOCK_SIZE, width = COLOR_BLOCK_SIZE*3;
+        uint64_t worst = 0;
+        for(size_t by = m_frameBlocks; by < blocks - m_frameBlocks; ++by)
+        {
+            for(size_t bx = m_frameBlocks; bx < blocks - m_frameBlocks; ++bx)
+            {
+                const size_t start = by*COLOR_BLOCK_SIZE*COLOR_IMAGE_SIZE*3 + bx*width;
+                uint64_t sum = 0;
+                SimdSquaredDifferenceSum(pFirstColor + start, COLOR_IMAGE_SIZE*3, pSecondColor + start, COLOR_IMAGE_SIZE*3,
+                    width, COLOR_BLOCK_SIZE, &sum);
+                worst = std::max(worst, sum);
+            }
+        }
+        return sqrt(double(worst)/(COLOR_BLOCK_SIZE*COLOR_BLOCK_SIZE*3))*DENOMINATOR/PIXEL_MAX_DIFFERENCE;
+    }
     //-------------------------------------------------------------------------
     TImageComparer_Butteraugli::TImageComparer_Butteraugli(TEngine *pEngine)
         :TImageComparer_LocalColor(pEngine, BUTTERAUGLI_CANDIDATE_THRESHOLD),
@@ -1326,6 +1438,26 @@ namespace ad
         return true;
     }
 
+    double TImageComparer_Butteraugli::WholeDifference(TImageDataPtr pFirst, TImageDataPtr pSecond)
+    {
+        TBackground background;
+        const bool shown = m_asShown && (pFirst->data->alpha || pSecond->data->alpha);
+        double difference = -1;
+        for(int kind = shown ? TBackground::WHITE : TBackground::AS_STORED; kind <= (shown ? TBackground::BLACK : TBackground::AS_STORED); ++kind)
+        {
+            background.kind = TBackground::TKind(kind);
+            const double score = m_pStore->Score(pFirst, pSecond, AD_TRANSFORM_TURN_0, background);
+            // A file gone or changed since its tiles were made: the reduced
+            // pictures still say how far the two are apart.
+            if(score < 0)
+                return TImageComparer::WholeDifference(pFirst, pSecond);
+            difference = std::max(difference, score);
+            if(m_pOptions->compare.butteraugliPeak == TRUE)
+                m_peak = std::max(m_peak, m_pStore->Peak(pFirst, pSecond, AD_TRANSFORM_TURN_0, background, score));
+        }
+        return difference;
+    }
+
     bool TImageComparer_Butteraugli::MaskedDifference(TImageDataPtr pFirst, const TOpaquePart *pFirstPart,
         TImageDataPtr pSecond, const TOpaquePart *pSecondPart, double *pDifference)
     {
@@ -1365,7 +1497,27 @@ namespace ad
 
     void TImageComparer_ButteraugliAligned::Finish()
     {
-        if(!m_pStore->Gather())
+        const bool gathered = m_pStore->Gather();
+        if(m_pStatus->Stopped())
+            return;
+        // First the pairs that share tiles, with the difference an alignment
+        // gives them where it is one for the results: the pair is then one
+        // of the candidates too, on this thread or another, and whoever
+        // claims it adds it.
+        for(const std::pair<TImageDataPtr, TImageDataPtr> & pair : m_tilePairsLater)
+        {
+            double difference;
+            if(m_pStatus->Stopped())
+                return;
+            if(gathered && IsAlignedPair(pair.first, pair.second, &difference))
+            {
+                if(m_pStore->Claim(pair.first, pair.second))
+                    AddPair(pair.first, pair.second, difference, AD_TRANSFORM_TURN_0);
+            }
+            else
+                AddTilePair(pair.first, pair.second);
+        }
+        if(!gathered)
             return;
         for(TImageDataPtr pImageData : m_own)
         {
@@ -1378,7 +1530,7 @@ namespace ad
                 if(!m_pStore->Claim(pImageData, pOther))
                     continue;
                 if(IsAlignedPair(pImageData, pOther, &difference))
-                    m_pResult->AddDuplImagePair(pImageData, pOther, difference, AD_TRANSFORM_TURN_0);
+                    AddPair(pImageData, pOther, difference, AD_TRANSFORM_TURN_0);
             }
             m_pStore->Aligned();
         }

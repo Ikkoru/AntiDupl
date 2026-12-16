@@ -72,11 +72,17 @@ SEARCH_DIR  folders to search (subfolders included), with compare-inside-one-
 --tsv FILE  also writes the pairs to FILE in UTF-8: difference, transform,
             first and second path (the printed names lose what isn't ASCII),
             for a pair an explanation brought under the threshold its
-            plain difference, and the pair's peak reading where it has one
+            plain difference, the pair's peak reading where it has one, and
+            the share of its tiles that are the same in both files and
+            their largest difference where those were read
 --no-explain  turns off the explained score of Butteraugli pairs over the
             threshold (builds with it only)
 --no-peak   turns off the reading of where a Butteraugli pair's difference
             sits (builds with it only)
+--no-tiles  turns off the reading of what a pair's files share bit for bit
+            (builds with it only)
+--tile-pairs  turns on the pairs that share tiles whatever their difference
+            (off in a fresh engine; builds with it only)
 --drop-same-name  takes the pairs whose two files have the same name,
             extension aside, out of the results (printed, written and saved);
             a DeviantArt download name counts as the archive's (name_key)
@@ -94,13 +100,13 @@ SEARCH_DIR  folders to search (subfolders included), with compare-inside-one-
             scratch settings folder, a build started with -s on that folder
             shows it. The file is read back at once, and the run fails
             unless it gives the same pairs, differences, plain
-            differences and peak readings
+            differences, peak and tile readings
 
 Prints one line per pair: difference with full precision, the 2-decimal value
 the UI shows, and the two file names; for a pair found as a rotated or mirrored
 copy, the transform's number (AD_TRANSFORM_*) after them, for a pair an
 explanation brought under the threshold its plain difference, and a peak
-reading over 0. Output is ASCII-only.
+reading or a share of equal tiles over 0. Output is ASCII-only.
 """
 import argparse
 import ctypes
@@ -211,14 +217,16 @@ def image_info(extra):
 
 
 def result_layout(extra, tail):
-    """tail: how many of the fields a result ends with the build has, the
-    plain difference and the peak."""
+    """tail: how many of the fields a result ends with the build has: the
+    plain difference, the peak, the shared tiles and the largest
+    difference."""
     class ResultW(ctypes.Structure):
         _fields_ = [("type", ctypes.c_int32), ("first", image_info(extra)),
                     ("second", image_info(extra)),
                     ("defect", ctypes.c_int32), ("difference", ctypes.c_double), ("transform", ctypes.c_int32),
                     ("group", ctypes.c_size_t), ("groupSize", ctypes.c_size_t), ("hint", ctypes.c_int32)] + \
-                   [("plainDifference", ctypes.c_double), ("peak", ctypes.c_double)][:tail]
+                   [("plainDifference", ctypes.c_double), ("peak", ctypes.c_double),
+                    ("sharedTiles", ctypes.c_double), ("largestDifference", ctypes.c_int32)][:tail]
     return ResultW
 
 
@@ -235,13 +243,14 @@ def result_layout(extra, tail):
 # which makes an image's record longer: read with another layout, a pair's
 # second path is not where it is looked for.
 # Builds with the explained score (T73) end a result with the pair's plain
-# difference, and those with the peak reading (T78) with that after it,
-# which makes the structure longer: with one result any length reads it,
+# difference, those with the peak reading (T78) with that after it, and
+# those with the tiles' reading (T56) with two more fields, each of which
+# makes the structure longer: with one result any length reads it,
 # and a longer one's last fields are then whatever the buffer held (zeros);
 # with more, only the right length finds the second result where it is. So
 # the longer layouts are tried first, on two results.
 COMPRESSION = {1: "lossy?", 3: "palette", 4: "lossless"}
-RESULT_LAYOUTS = (result_layout(6, 2), result_layout(4, 2), result_layout(5, 2), result_layout(4, 1), result_layout(5, 1),
+RESULT_LAYOUTS = (result_layout(6, 4), result_layout(6, 2), result_layout(4, 2), result_layout(5, 2), result_layout(4, 1), result_layout(5, 1),
                   result_layout(4, 0), result_layout(5, 0), result_layout(0, 0))
 CHROMA = {11: "4:4:4", 21: "4:2:2", 12: "4:4:0", 22: "4:2:0", 41: "4:1:1", 42: "4:1:0"}
 
@@ -376,6 +385,8 @@ def main():
     ap.add_argument("--tsv")
     ap.add_argument("--no-explain", action="store_true")
     ap.add_argument("--no-peak", action="store_true")
+    ap.add_argument("--no-tiles", action="store_true")
+    ap.add_argument("--tile-pairs", action="store_true")
     ap.add_argument("--max-size", type=int)
     ap.add_argument("--alpha-ignored", action="store_true")
     ap.add_argument("--ignore-transparent", action="store_true")
@@ -474,6 +485,13 @@ def main():
             if flag.value != 1:
                 sys.exit("this build has no peak reading")
             flag.value = 0
+        if a.no_tiles or a.tile_pairs:
+            # On in a fresh engine, and so the sign of a build that has both.
+            flag = ctypes.c_int32.from_buffer(cmp_buf, hardlinks + 28)
+            if flag.value != 1:
+                sys.exit("this build has no tile reading")
+            flag.value = 0 if a.no_tiles else 1
+            ctypes.c_int32.from_buffer(cmp_buf, hardlinks + 32).value = 1 if a.tile_pairs else 0
         if a.butteraugli_size is not None:
             size = ctypes.c_int32.from_buffer(cmp_buf, BUTTERAUGLI_SIZE_OFFSET)
             if not isinstance(cmp_, DOUBLE_LAYOUTS) or size.value not in BUTTERAUGLI_SIZES:
@@ -596,7 +614,7 @@ def main():
 
                 def saved(r):
                     return (r.type, r.first.path, r.second.path, r.difference, getattr(r, "plainDifference", 0),
-                            getattr(r, "peak", 0))
+                            getattr(r, "peak", 0), getattr(r, "sharedTiles", 0), getattr(r, "largestDifference", 0))
                 if sorted(map(saved, get_results(core, h))) != sorted(map(saved, results)):
                     sys.exit("the saved results, read back, are not the list that was saved")
             if a.runs > 1:
@@ -605,13 +623,15 @@ def main():
             values = {}
             if a.tsv:
                 with open(a.tsv, "w", encoding="utf-8", newline="\n") as f:
-                    f.write("difference\ttransform\tfirst\tsecond\tplain\tpeak\n")
+                    f.write("difference\ttransform\tfirst\tsecond\tplain\tpeak\ttiles\tlargest\n")
                     for r in results:
                         if r.type == AD_RESULT_DUPL_IMAGE_PAIR:
                             plain, peak = getattr(r, "plainDifference", 0), getattr(r, "peak", 0)
+                            tiles, largest = getattr(r, "sharedTiles", 0), getattr(r, "largestDifference", 0)
                             f.write(f"{r.difference:.9f}\t{r.transform}\t{r.first.path}\t{r.second.path}\t"
                                     f"{f'{plain:.9f}' if plain > r.difference else ''}\t"
-                                    f"{f'{peak:.9f}' if peak > 0 else ''}\n")
+                                    f"{f'{peak:.9f}' if peak > 0 else ''}\t"
+                                    f"{f'{tiles:.9f}' if tiles > 0 else ''}\t{largest or ''}\n")
             for r in results:
                 values[r.first.path] = r.first
                 if r.type == AD_RESULT_DEFECT_IMAGE:
@@ -632,7 +652,9 @@ def main():
                 explained = f"  plain {plain:.9f}" if plain > r.difference else ""
                 peak = getattr(r, "peak", 0)
                 peak = f"  peak {peak:.9f}" if peak > 0 else ""
-                print(f"{r.difference:.9f}  shows {r.difference:.2f}  {ascii(n1)} | {ascii(n2)}{transform}{explained}{peak}")
+                tiles = getattr(r, "sharedTiles", 0)
+                tiles = f"  tiles {tiles:.6f} largest {r.largestDifference}" if tiles > 0 else ""
+                print(f"{r.difference:.9f}  shows {r.difference:.2f}  {ascii(n1)} | {ascii(n2)}{transform}{explained}{peak}{tiles}")
             if a.details:
                 for path in sorted(images):
                     print(f"  {images[path]}")

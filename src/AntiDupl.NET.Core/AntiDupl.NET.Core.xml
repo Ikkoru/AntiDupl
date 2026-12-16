@@ -63,6 +63,18 @@
             comparisons of the pair.
             </summary>
         </member>
+        <member name="F:AntiDupl.NET.Core.CoreCompareOptions.tileMarks">
+            <summary>
+            A pair of one size in the results gets a reading of how much the
+            two files share bit for bit (CoreResult.sharedTiles).
+            </summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreCompareOptions.tilePairs">
+            <summary>
+            With tileMarks: two images that share a fifth of their tiles are
+            a pair in the results whatever their difference.
+            </summary>
+        </member>
         <member name="F:AntiDupl.NET.Core.CoreCompareOptions.ALIGNED_LEVEL_COUNT">
             <summary>The core's ALIGN_LEVEL_COUNT.</summary>
         </member>
@@ -346,6 +358,20 @@
             How far the largest value of the pair's difference map stands
             above the rest of the map (Butteraugli): high for a difference
             in one place, as a small edit is; 0 without a reading.
+            </summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreResult.sharedTiles">
+            <summary>
+            Of the square tiles with detail in either image, the share that
+            is the same bit for bit in both; 0 for images of two sizes, for
+            one turned or mirrored, for two with the same pixels, and
+            without a reading.
+            </summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreResult.largestDifference">
+            <summary>
+            The largest difference of one colour channel in one pixel, read
+            when half the tiles are shared; 0 without a reading.
             </summary>
         </member>
         <member name="F:AntiDupl.NET.Core.Enums.AlgorithmComparing.LocalColor">

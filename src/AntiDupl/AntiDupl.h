@@ -458,6 +458,8 @@ extern "C"
         adInt32 alignedTimeLimit; // minutes the aligned search's Auto aims to finish in; 0: no limit
         adBool butteraugliExplained; // a Butteraugli pair over the threshold is scored again without what saving a copy does
         adBool butteraugliPeak; // a Butteraugli pair in the results gets a reading of how far its difference sits in one place
+        adBool tileMarks; // a pair of one size in the results gets a reading of how much the two files share bit for bit
+        adBool tilePairs; // with tileMarks: a pair that shares enough is in the results whatever its difference
     };
     typedef adCompareOptions* adCompareOptionsPtr;
 
@@ -645,6 +647,15 @@ extern "C"
         // low for one spread over the picture, as saving a copy leaves; 0
         // without a reading.
         double peak;
+        // Of the square tiles with detail in either image, the share that is
+        // the same bit for bit in both (adCompareOptions::tileMarks): two
+        // pictures of one export that differ in a part share the rest, a
+        // copy saved again shares nothing. 0 for images of two sizes, for
+        // one turned or mirrored, and for two with the same pixels.
+        double sharedTiles;
+        // The largest difference of one colour channel in one pixel, read
+        // when half the tiles are shared; 0 without a reading.
+        adInt32 largestDifference;
     };
     typedef adResultA* adResultPtrA;
 
@@ -669,6 +680,15 @@ extern "C"
         // low for one spread over the picture, as saving a copy leaves; 0
         // without a reading.
         double peak;
+        // Of the square tiles with detail in either image, the share that is
+        // the same bit for bit in both (adCompareOptions::tileMarks): two
+        // pictures of one export that differ in a part share the rest, a
+        // copy saved again shares nothing. 0 for images of two sizes, for
+        // one turned or mirrored, and for two with the same pixels.
+        double sharedTiles;
+        // The largest difference of one colour channel in one pixel, read
+        // when half the tiles are shared; 0 without a reading.
+        adInt32 largestDifference;
     };
     typedef adResultW* adResultPtrW;
 

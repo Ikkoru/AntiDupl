@@ -50,6 +50,18 @@ namespace AntiDupl.NET.Core
         /// in one place, as a small edit is; 0 without a reading.
         /// </summary>
         public double peak;
+        /// <summary>
+        /// Of the square tiles with detail in either image, the share that
+        /// is the same bit for bit in both; 0 for images of two sizes, for
+        /// one turned or mirrored, for two with the same pixels, and
+        /// without a reading.
+        /// </summary>
+        public double sharedTiles;
+        /// <summary>
+        /// The largest difference of one colour channel in one pixel, read
+        /// when half the tiles are shared; 0 without a reading.
+        /// </summary>
+        public int largestDifference;
 
         public CoreResult(ref CoreDll.adResultW result)
         {
@@ -64,6 +76,8 @@ namespace AntiDupl.NET.Core
             hint = result.hint;
             plainDifference = result.plainDifference;
             peak = result.peak;
+            sharedTiles = result.sharedTiles;
+            largestDifference = result.largestDifference;
         }
     }
 }

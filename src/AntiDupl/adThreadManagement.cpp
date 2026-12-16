@@ -25,6 +25,7 @@
 #include "adButteraugli.h"
 #include "adEngine.h"
 #include "adImageData.h"
+#include "adImageDataStorage.h"
 #include "adOptions.h"
 #include "adStatus.h"
 #include "adImageComparer.h"
@@ -339,7 +340,13 @@ namespace ad
             pImageData->lossyTrace = -1;
         }
         const TButteraugliStore * pStore = m_pEngine->ButteraugliStore();
-        if(pImageData->DefectCheckingNeed(m_pOptions) || pImageData->PixelDataFillingNeed(m_pOptions) || pImageData->crc32c == 0 ||
+        // The image database is saved for a new image or an older version,
+        // and this record can be neither: one kept without its tiles while
+        // the option was off.
+        const bool tiles = pImageData->TilesFillingNeed(m_pOptions);
+        if(tiles)
+            m_pEngine->ImageDataStorage()->SetSaveState(true);
+        if(tiles || pImageData->DefectCheckingNeed(m_pOptions) || pImageData->PixelDataFillingNeed(m_pOptions) || pImageData->crc32c == 0 ||
             pImageData->JpegChromaReadingNeed() ||
             (pStore && pStore->NeedsKeypoints()))
         {

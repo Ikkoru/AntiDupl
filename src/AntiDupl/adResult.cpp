@@ -41,6 +41,8 @@ namespace ad
         hint(AD_HINT_NONE),
         plainDifference(0),
         peak(0),
+        sharedTiles(0),
+        largestDifference(0),
 		deleteByHint(false)
     {
     }
@@ -60,6 +62,8 @@ namespace ad
         hint(result.hint),
         plainDifference(result.plainDifference),
         peak(result.peak),
+        sharedTiles(result.sharedTiles),
+        largestDifference(result.largestDifference),
 		deleteByHint(result.deleteByHint)
     {
     }
@@ -230,6 +234,8 @@ namespace ad
         pResult->hint = hint;
         pResult->plainDifference = plainDifference;
         pResult->peak = peak;
+        pResult->sharedTiles = sharedTiles;
+        pResult->largestDifference = largestDifference;
 
         return result;
     }
@@ -252,6 +258,8 @@ namespace ad
         pResult->hint = hint;
         pResult->plainDifference = plainDifference;
         pResult->peak = peak;
+        pResult->sharedTiles = sharedTiles;
+        pResult->largestDifference = largestDifference;
 
         return result;
     }

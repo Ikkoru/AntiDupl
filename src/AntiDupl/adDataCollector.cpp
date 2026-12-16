@@ -22,6 +22,7 @@
 * SOFTWARE.
 */
 #include <algorithm>
+#include <memory>
 #include <vector>
 
 #include "adPerformance.h"
@@ -276,6 +277,8 @@ namespace ad
                 FillKeypoints(pImageData);
             if(pImageData->JpegChromaReadingNeed())
                 FillJpegChroma(pImageData);
+            if(pImageData->TilesFillingNeed(m_pOptions))
+                FillTileTable(pImageData);
         }
         if(pImageData->DefectCheckingNeed(m_pOptions))
             CheckOnDefect(pImageData);
@@ -372,6 +375,8 @@ namespace ad
 				FillColor(black, data.colorBlack);
 			}
             data.filled = true;
+            FillTiles(source, pImageData->tiles);
+            pImageData->tiled = true;
 
 			delete pImage;
         }
@@ -397,6 +402,23 @@ namespace ad
             pImageData->jpegChroma = std::max(10, GetCompression(pImageData->type, bytes, ::GlobalSize(pImageData->hGlobal)).chroma);
             ::GlobalUnlock(pImageData->hGlobal);
         }
+    }
+
+    // The tiles alone, for a record that has everything else.
+    void TDataCollector::FillTileTable(TImageData* pImageData)
+    {
+        AD_FUNCTION_PERFORMANCE_TEST
+        std::unique_ptr<TImage> pImage(TImage::Load(pImageData->hGlobal, m_pOptions));
+        if(!pImage || pImage->View()->width != pImageData->width || pImage->View()->height != pImageData->height)
+            return;
+        // From the picture as shown over white, as FillPixelData.
+        const TView & view = *pImage->View();
+        TView white;
+        const bool alpha = m_pOptions->compare.transparentAsShown == TRUE && HasTransparency(view);
+        if(alpha)
+            LayOver(view, 0xFF, white);
+        FillTiles(alpha ? white : view, pImageData->tiles);
+        pImageData->tiled = true;
     }
 
     void TDataCollector::FillKeypoints(TImageData* pImageData)

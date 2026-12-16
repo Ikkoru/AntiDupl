@@ -27,6 +27,7 @@
 #include "adConfig.h"
 #include "adImageInfo.h"
 #include "adPixelData.h"
+#include "adTiles.h"
 
 namespace ad
 {
@@ -40,6 +41,10 @@ namespace ad
 		TDefectType defect;
 		TUInt32 crc32c;
 		TPixelDataPtr data;
+		// The image's tiles (FillTiles), once tiled: an image smaller than a
+		// tile has none.
+		bool tiled;
+		TTiles tiles;
 		HGLOBAL hGlobal; 
 
 		TImageData(size_t reducedImageSize);
@@ -53,6 +58,7 @@ namespace ad
 		bool ShownAsOptionSays(const TOptions *pOptions) const;
 		bool DefectCheckingNeed(const TOptions *pOptions) const;
 		bool JpegChromaReadingNeed() const;
+		bool TilesFillingNeed(const TOptions *pOptions) const;
 
 		void FillOther(TOptions *pOptions);
 

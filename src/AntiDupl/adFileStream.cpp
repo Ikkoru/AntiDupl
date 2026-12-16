@@ -192,6 +192,21 @@ namespace ad
 		imageData.data->pixelHash = 0;
 		if(imageData.data->filled)
 			Load(*imageData.data);
+		imageData.tiled = false;
+		imageData.tiles.clear();
+		if(m_version > 14)
+		{
+			Load(imageData.tiled);
+			if(imageData.tiled)
+			{
+				const size_t count = LoadSize();
+				if(count != TileCount(imageData.width, imageData.height))
+					throw TException(AD_ERROR_INVALID_FILE_FORMAT);
+				imageData.tiles.resize(count);
+				if(count > 0)
+					Load(imageData.tiles.data(), count*sizeof(TUInt64));
+			}
+		}
 		if(m_version < 5)
 		{
 			// Before version 5 TurboJPEG decoded with red and blue swapped:
@@ -254,6 +269,11 @@ namespace ad
 			Load(result.plainDifference);
 		if(m_version > 12)
 			Load(result.peak);
+		if(m_version > 14)
+		{
+			Load(result.sharedTiles);
+			Load(result.largestDifference);
+		}
 	}
 
 	// Загружаем Exif
@@ -378,6 +398,13 @@ namespace ad
 		Save(imageData.data->filled);
 		if(imageData.data->filled)
 			Save(*imageData.data);
+		Save(imageData.tiled);
+		if(imageData.tiled)
+		{
+			SaveSize(imageData.tiles.size());
+			if(!imageData.tiles.empty())
+				Save(imageData.tiles.data(), imageData.tiles.size()*sizeof(TUInt64));
+		}
 	}
 
 	void TOutputFileStream::Save(const TResult & result) const
@@ -393,5 +420,7 @@ namespace ad
 		Save(result.hint);
 		Save(result.plainDifference);
 		Save(result.peak);
+		Save(result.sharedTiles);
+		Save(result.largestDifference);
 	}
 }

@@ -21,6 +21,7 @@
     <ClCompile Include="adCompression.cpp" />
     <ClCompile Include="adJpegTrace.cpp" />
     <ClCompile Include="adLossyTrace.cpp" />
+    <ClCompile Include="adTiles.cpp" />
     <ClCompile Include="adLineDetail.cpp" />
     <ClCompile Include="adInit.cpp" />
     <ClCompile Include="adLogger.cpp" />
@@ -108,6 +109,7 @@
     <ClInclude Include="adCompression.h" />
     <ClInclude Include="adJpegTrace.h" />
     <ClInclude Include="adLossyTrace.h" />
+    <ClInclude Include="adTiles.h" />
     <ClInclude Include="adLineDetail.h" />
     <ClInclude Include="adInit.h" />
     <ClInclude Include="adLogger.h" />

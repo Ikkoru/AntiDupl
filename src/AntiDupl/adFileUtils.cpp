@@ -362,7 +362,10 @@ namespace ad
     {
         AD_FUNCTION_PERFORMANCE_TEST
         HGLOBAL hGlobal = NULL;
-        HANDLE hFile = ::CreateFile(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+        // Two threads may read one file at a time, and a program that shows
+        // the image may have it open: without sharing, the file would count
+        // as one that can't be read.
+        HANDLE hFile = ::CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
         if (hFile != INVALID_HANDLE_VALUE)
         {
             DWORD bytesRead = 0, fileSize = ::GetFileSize(hFile, NULL);

@@ -141,6 +141,8 @@ namespace ad
         m_options.push_back(TOption(&compare.alignedTimeLimit, TEXT("CompareOptions"), TEXT("AlignedTimeLimit"), ALIGN_TIME_LIMIT_MINUTES, 0, 1000000));
         m_options.push_back(TOption(&compare.butteraugliExplained, TEXT("CompareOptions"), TEXT("ButteraugliExplained"), TRUE, FALSE, TRUE));
         m_options.push_back(TOption(&compare.butteraugliPeak, TEXT("CompareOptions"), TEXT("ButteraugliPeak"), TRUE, FALSE, TRUE));
+        m_options.push_back(TOption(&compare.tileMarks, TEXT("CompareOptions"), TEXT("TileMarks"), TRUE, FALSE, TRUE));
+        m_options.push_back(TOption(&compare.tilePairs, TEXT("CompareOptions"), TEXT("TilePairs"), FALSE, FALSE, TRUE));
 
         m_options.push_back(TOption(&defect.checkOnDefect, TEXT("DefectOptions"), TEXT("CheckOnDefect"), TRUE, FALSE, TRUE));
         m_options.push_back(TOption(&defect.checkOnBlockiness, TEXT("DefectOptions"), TEXT("CheckOnBlockiness"), FALSE, FALSE, TRUE));
