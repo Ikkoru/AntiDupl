@@ -112,9 +112,40 @@ No tool restores WebP, AVIF, HEIC or JPEG XL within the file's own quantisation,
 
 Palette images (GIF, PNG8) have a constraint of their own: each pixel's colour before quantising lay nearer its palette entry than any other. `palette_smooth.py` smooths a quantised crop (edge-preserving, OpenCV's bilateral filter) while keeping each pixel in its entry's cell: on two illustrations at 256, 64 and 16 colours it gains 0.1–1.7 SSIMULACRA2 points, against 0.0–0.9 for the same smoothing unconstrained; a dithered file has no per-pixel cell (its error went to the neighbours), and free smoothing gains it at most 0.6. A restorer built for it, as jpegQS is for JPEG, could do more; at these gains it is not worth a feature.
 
+## The quality of WebP, AVIF and HEIC files (T69)
+
+The Quality column names each format's own number, `WebP q75`, `AVIF q60`, `HEIC q70`, read from the file's headers in microseconds (`adCodecQuality.cpp`; `plan/tools/codec_header.py` is the same reader in Python). Nothing is decoded and no other database field is needed: a lossy record keeps the number in `jpegQuality` and 10 in `jpegChroma`, and one without it is read again from the file's header.
+
+* **WebP**: the VP8 frame's quantiser index, of the coarsest of its segments, through cwebp's own curve back to its `-q`. The encoder gives the segments of one frame different quantisers around the one it was set to, and the coarsest one is the nearest to it: over 1,684 made files the number is exact on 1,597, within 1 on 1,638, and at worst 13 off (small flat pictures). An animation is read by its first frame.
+* **AVIF**: the AV1 frame's `base_q_idx`, through libavif's table of quality 0 to 100. Files of other encoders get the libavif quality of the same quantiser.
+* **HEIC**: the HEVC slice's quantiser (QP), as 100 − 2·QP: no encoder's scale is common enough to name, so this one is only a ruler of the program's own. A picture stored as a grid of tiles gets their mean.
+* **Not read, `lossy?`**: JPEG XL (its distance is not stored; there is no such file in the user's archive to make it worth reading the frame header's quantiser), irreversible JPEG 2000, block-compressed DDS.
+* Checked on 457 real files, where the program's reader and the Python one agree on every one, and on made files at known qualities (`compression_test\`).
+
+**Across formats** the numbers do not compare: a WebP q75 looks like a JPEG q63, an AVIF q60 like a q75. `codec_quality.py` saved 123 originals (drawings, photographs, old and small pictures) at 12 to 13 quantisers in each format and found, for each file, the 4:4:4 JPEG quality whose SSIMULACRA2 against the original is the same. The medians, with the 10th to 90th percentile of the pictures:
+
+| Own number | WebP | AVIF 4:2:0 | HEIC |
+|---|---|---|---|
+| 90 | 83 (77–90) | 91 (85–94) | |
+| 80 | 71 (62–81) | 87 (80–92) | 94 at 84 (87–97) |
+| 75 | 63 (50–79) | 84 (77–90) | 93 at 76 (87–96) |
+| 70 | 59 (46–77) | 82 (74–88) | 90 at 68 (84–94) |
+| 60 | 52 (40–72) | 75 (64–83) | 85 (78–91) |
+| 50 | 46 (35–68) | 64 (43–75) | 78 at 52 (68–88) |
+| 40 | 39 at 41 (30–61) | 45 (26–64) | 57 (38–76) |
+
+A 4:4:4 AVIF reads 2 to 5 points higher. The estimate is SSIMULACRA2's alone: Butteraugli rates the AVIF and HEVC files near JPEG q80 even where the codec loses nothing, because those encoders' conversion to YCbCr shifts the whole picture by up to a level.
+
+**The red mark** compares two files of one format by their own numbers, from 3 apart, and two formats by these medians, from 15 apart (`CoreImageInfo.WorseQuality`). The margin is set by how often the estimate ranks two files of one picture the wrong way round, counted on pairs where SSIMULACRA2 and Butteraugli's 3-norm agree which file is the closer one:
+
+| Least distance | 0 | 4 | 8 | 10 | 12 | 15 | 20 |
+|---|---|---|---|---|---|---|---|
+| Two formats, wrong | 6.1 % | 3.2 % | 1.7 % | 1.3 % | 1.0 % | 0.8 % | 0.5 % |
+| One format, wrong | 1.8 % | 0.7 % | 0.5 % | 0.4 % | 0.4 % | 0.3 % | 0.2 % |
+
 ## A JPEG saved as a lossless file (T40b)
 
-`jpeg_from_pixels.py` rebuilds the JPEG a lossless file was decoded from, so that jpegQS works on a PNG as on the JPEG: the decoder's own 8-bit planes recovered from the RGB, the block grid and the chroma's 16 px phase, the chroma layout and the IJG quality each tried by rebuilding a window, decoding it again exactly as libjpeg does and counting the pixels missed (its docstring has the details). `jpegcoef\` reads and writes a JPEG's coefficients, so the rebuilt file can be compared coefficient by coefficient. `jpeg_rebuild_check.py` checks it on the illustrations' JPEGs decoded by Pillow (libjpeg-turbo, fancy chroma upsampling) and by `djpeg -nosmooth` (chroma repeated), on the grid and 3 and 5 px off it.
+`jpeg_from_pixels.py` rebuilds the JPEG a lossless file was decoded from, so that jpegQS works on a PNG as on the JPEG: the decoder's own 8-bit planes recovered from the RGB, the block grid and the chroma's 16 px phase, the chroma layout and the tables each tried by rebuilding a window, decoding it again exactly as libjpeg does and counting the pixels missed (its docstring has the details). `jpegcoef\` reads and writes a JPEG's coefficients, so the rebuilt file can be compared coefficient by coefficient. `jpeg_rebuild_check.py` checks it on the illustrations' JPEGs decoded by Pillow (libjpeg-turbo, fancy chroma upsampling) and by `djpeg -nosmooth` (chroma repeated), on the grid and 3 and 5 px off it.
 
 Per quality, 32 files each: four pictures, 4:2:0 and 4:4:4, two decoders, on and off the grid. "Read right": the layout, the 16 px phase and both tables' quality; the share of non-zero coefficients rebuilt exactly, over the files read right; and SSIMULACRA2's gain over the PNG of jpegQS (`-q 3`) on the real JPEG and on the rebuilt one.
 
@@ -132,10 +163,14 @@ The six misreadings up to q85 were all one case, a 4:2:0 picture decoded with fa
 
 What it doesn't rebuild:
 
-* Tables other than libjpeg's scaled standard ones (9 % of the real JPEGs above): it would need each step read on its own, which the rounding makes unreliable below a step of about 8 (a flat block's 64 pixels all round the same way, moving its DC by up to 4).
+* Tables that are neither libjpeg's scaled standard ones nor in `jpeg_tables.tsv` (*Other tables*, below).
 * Other decoders' IDCTs: libjpeg's fast integer IDCT misreads the quality. Windows' GDI+ gave the same pixels as Pillow on every test file. Photoshop's, ffmpeg's and browsers' other than libjpeg-turbo's were not tried.
 * A picture changed after decoding, or decoded elsewhere. The real runs' saved pairs hold three distinct PNGs with a JPEG trace (`jpeg_history`): the Tumblr run's pair 154 (q75, 4:2:0) is rebuilt exactly; its pair 143 (trace about q60, off the grid by 6 and 5 px) converts as libjpeg's output does but fits no table short of q100's steps of 1, which fit anything, so it was most likely changed after decoding; the 2026-11 run's pair 1521 (trace q85) fits none either.
 * WebP, AVIF and the others saved as PNG: their prediction and loop filters make the coefficients unrecoverable from pixels.
+
+**Other tables.** Cameras, Photoshop and some sites write tables of their own: 284 of the 2,016 colour JPEGs sampled from the user's archive and real runs, in 57 different pairs of tables, the two commonest in 65 and 37 files. `jpeg_tables.py` collects such pairs into `jpeg_tables.tsv` (numbers only), and `jpeg_from_pixels.py` tries them as it tries libjpeg's qualities, taking the one that misses the fewest pixels. On 89 real JPEGs, two per table and 16 with libjpeg's, decoded and read back from their pixels (`jpeg_real_rebuild_check.py`), 76 come out with the layout, the grid and every step in use right; most of the other 13 are fine tables (about q95 and up), where nothing is lost that a restorer could bring back, or pictures so plain that several tables fit every pixel.
+
+A table that is in neither list is read step by step from the spacing of its coefficients, and that mostly fails: with the saved tables withheld, 1 of 73 such files comes out wholly right. At 4:4:4 the luma is often nearly right and the chroma not; at 4:2:0 nothing usable is read. Such a file is then left as it is (`rebuild` with `only_read`). To teach the tool a new table, run `jpeg_tables.py` on a folder that holds JPEGs of that program or site.
 
 ## What the PR could hold
 
@@ -145,7 +180,7 @@ Each is a property of one image, computed once and kept with its record, or of a
 2. **The JPEG quality, as the file has it and as the pixels show it.** The IJG quality of the file's table; for any file, the strongest JPEG save its pixels show (`jpeg_history`), so a PNG made from a q50 JPEG shows as such. `better_copy`'s effective quality is the lower of the two.
 3. **Restorable to, on two axes.** For a JPEG, and for a lossless file that rebuilds into its JPEG: what jpegQS (`-q 3 -n 3`) leaves of each kind of loss (the table above). The blocks go, whatever the quality; the fine detail stays at about the file's own quality. So the file's quality still ranks copies by detail, and "restorable" says the blocks of the lower one need not count against it: a q50 JPEG of a picture with little fine detail is worth more than its number. How to show that in one place is the design's question.
 
-Costs, as measured here: the file's table is read from its header; `jpeg_history` takes about 0.4 s per image on a 1536 px crop ([07](07-settings-study.md#which-copy-is-worse)); resdet about 0.9 s on a 1536 × 1018 picture, only for the larger image of a pair of different sizes; `line_detail` works on the pair's overlap at the smaller's size. Rebuilding a JPEG from a PNG takes 10-20 s per picture in Python, nearly all of it trying 100 qualities in 9 chroma layouts on one window, and is needed only for a lossless file with a JPEG trace.
+Costs, as measured here: the file's table is read from its header; `jpeg_history` takes about 0.4 s per image on a 1536 px crop ([07](07-settings-study.md#which-copy-is-worse)); resdet about 0.9 s on a 1536 × 1018 picture, only for the larger image of a pair of different sizes; `line_detail` works on the pair's overlap at the smaller's size. Rebuilding a JPEG from a PNG takes tens of seconds per picture in Python, nearly all of it trying 100 qualities and the saved tables in 9 chroma layouts on one window, and is needed only for a lossless file with a JPEG trace.
 
 ### Design draft
 
@@ -155,11 +190,11 @@ Where it goes: the pair preview already shows, per image, file size, image size,
 
 1. **Quality label**, per image: the JPEG quality as `q85`, from the file's table when it is a JPEG, else from the pixels' JPEG trace (`jpeg_history`), shown then as `PNG ← q60`; nothing for a file without either. A file whose table is not libjpeg's shows the nearest IJG quality with `≈`. Red on the lower of the pair, as the other labels.
 2. **Upscale mark**, per pair: on the larger image's size label, `↑ from 1024×768` (the smaller's size) when `line_detail`, on the overlap the transform gives, is under its threshold; red like the other worse values. Built as scale marks (T68 step 4, T70): ▲ on the larger, ▼ on the smaller of a genuine pair, and resdet's question asked through libresdet linked into the core (`adScaleCheck`), beside a search for a blown-up JPEG's grown 8-pixel blocks (`adResdet.h`, `TUpscaleEvidence`): ● on the smaller when its size is named on both axes in the larger (resdet at 0.6, at 0.75 on a larger JPEG's own block traces, or the grid at 5), or on one axis in each of two larger copies; `~` for one axis in one copy. A pair with transparency is measured over white and over black, the result that marks less kept.
-3. **Restorable**: no mark per file, after all (the user's choice): every JPEG saved once can have its blocks removed to about a q100's while its detail stays at its quality (*A detail measure that sees faint lines*), so a mark would say the same of every JPEG; the one case it would tell apart, a JPEG re-saved from a stronger one, already shows as `q50 in q90`, and jpegQS removes only about a quarter of the earlier save's blocks there (on four illustrations, the blocks axis 1.11-2.07 before, 0.84-1.45 after, against 0.00-0.03 for the q50 JPEG itself). The help and the tooltip say it instead: a JPEG's quality is not to be weighed against another lossy format's without comparing the pictures. Not restorable at all: WebP, AVIF, HEIC and lossy JPEG XL (no restorer works in their quantisation).
+3. **Restorable**: no mark per file, after all (the user's choice): every JPEG saved once can have its blocks removed to about a q100's while its detail stays at its quality (*A detail measure that sees faint lines*), so a mark would say the same of every JPEG; the one case it would tell apart, a JPEG re-saved from a stronger one, already shows as `q50 in q90`, and jpegQS removes only about a quarter of the earlier save's blocks there (on four illustrations, the blocks axis 1.11-2.07 before, 0.84-1.45 after, against 0.00-0.03 for the q50 JPEG itself). The help and the tooltip say it instead: where a JPEG stands beside another lossy format, compare the pictures themselves. Not restorable at all: WebP, AVIF, HEIC and lossy JPEG XL (no restorer works in their quantisation).
 4. **Not in the PR**: running jpegQS or rebuilding a PNG's JPEG (T40b) as an action, AI-upscale detection (no method exists), the detail measure itself (`detail_kept.py` judges restorers, not copies of a picture).
 
 Costs: the table is read from the header; `jpeg_history` about 0.4 s per image on a 1536 px crop, run only for lossless files; `line_detail` only on pairs of different sizes, on the overlap at the smaller's size.
 
 ## Tools
 
-`qs_gain.py` (with `--axes`, `--jpeg2png`), `upscale_grid.py` (with `--ai`), `upscale_check.py --resdet`, `ird_check.py`, `jpeg_rebuild_check.py`, `jpeg_from_pixels.py`, `jpegcoef\` and `palette_smooth.py`; see [tools/README.md](tools/README.md).
+`qs_gain.py` (with `--axes`, `--jpeg2png`), `upscale_grid.py` (with `--ai`), `upscale_check.py --resdet`, `ird_check.py`, `jpeg_rebuild_check.py`, `jpeg_real_rebuild_check.py`, `jpeg_tables.py`, `jpeg_from_pixels.py`, `codec_header.py`, `codec_quality.py`, `restore_compare.py`, `jpegcoef\` and `palette_smooth.py`; see [tools/README.md](tools/README.md).

@@ -81,6 +81,11 @@ Each on its own branch from `upstream/master`, merged into the personal branch; 
 
 ## P2 — Stretch goals
 
+- [x] **T69 The quality of WebP, AVIF and HEIC files** (user's request; personal branch): the Quality column names each format's own number (`WebP q75`), read from the file's headers, and the red mark compares two files of one format by it and two formats by the JPEG quality each equals, where those are 15 points or more apart. → [08](plan/08-lower-quality.md#the-quality-of-webp-avif-and-heic-files-t69), with what is not read (JPEG XL, JPEG 2000, DDS) and why.
+  * In the core `adCodecQuality.cpp`; the record's layout is unchanged, and a lossy record of an older database is read again from its header. In the program `CoreImageInfo.GetQualityString`, `JpegEquivalent` and `WorseQuality`.
+  * Checked: `compression_test\run.cmd` on made files at known qualities and on 457 real ones against the Python reader; `quality_labels.ps1`, which reports the rows concerned on a build with another table and margin; a database written by the build before, whose `lossy?` records come out with their numbers.
+- [x] **T40b Restoring a JPEG saved as a lossless file** (user's request): `plan/tools/jpeg_from_pixels.py` rebuilds the JPEG from the pixels, with libjpeg's tables or those of `jpeg_tables.tsv`, so a restorer works on the PNG as on the JPEG; the compare script of T89 uses it. The program goes on saying `q60 in LL`; an action in it is S11. → [08](plan/08-lower-quality.md#a-jpeg-saved-as-a-lossless-file-t40b)
+  * Checked: `jpeg_rebuild_check.py` (made JPEGs, four pictures at q30, q60, q85 and q95: all 48 up to q85 read right, 12 of 16 at q95) and `jpeg_real_rebuild_check.py` (real ones: 76 of 89 with the saved tables; without them hardly any, so a new program's or site's table has to be collected first with `jpeg_tables.py`).
 - [x] **S3 Research better comparison engines for my purposes** — done: Butteraugli best, cheap colour block metric second; hashes/DSSIM/SSIM variants unsuitable; size study. → [02](plan/02-comparison-modes.md)
 
 ## Canceled
