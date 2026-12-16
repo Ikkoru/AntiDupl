@@ -116,7 +116,6 @@ try {
 
     $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"", '-search', "`"$images`"", '-start' -PassThru
     $script:AdStarted.Add($p)
-    $byPid = New-AdCondition $AE::ProcessIdProperty $p.Id
     for ($i = 0; $i -lt 120; $i++) {
         Start-Sleep -Seconds 1
         $search = @(Read-Log | Where-Object { $_.event -eq 'search' })
@@ -124,7 +123,7 @@ try {
     }
     if (-not $search.Count) { throw 'the search did not finish' }
     Start-Sleep -Seconds 3
-    $main = @($AE::RootElement.FindAll($TS::Children, $byPid)) | Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
+    $main = @(Get-AdWindows $p) | Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
     Expand-AdWindow $main
     $grid = $main.FindFirst($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::DataGrid))
     $h = [IntPtr]$grid.Current.NativeWindowHandle

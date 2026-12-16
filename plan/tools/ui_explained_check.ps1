@@ -1,7 +1,9 @@
 # The explained score (T73) or, with -Reading peak, the mark for a
 # difference that sits in one place (T78), in the running program, in a
 # new scratch settings folder (PowerShell 7). The profile asks for
-# Butteraugli at -Threshold; -Search holds one pair: for the explained
+# Butteraugli, or the aligned search with -Algorithm ButteraugliAligned
+# (the pair is then one of the folder cut that peak_cases.py makes), at
+# -Threshold; -Search holds one pair: for the explained
 # score, one that scores over the threshold and that the explanation
 # brings under it (a case folder of explained_cases.py, such as
 # cases\copy-sharpened); for the peak, an edit that scores under it (one
@@ -15,9 +17,10 @@
 #     its difference, or its peak, over the mark's limit.
 # A search started from the command line keeps no results file, so the
 # file's round trip is explained_cases.py --record's to check.
-#   ui_explained_check.ps1 -Exe <exe> -s <new scratch folder> -Search <folder> [-Threshold 8] [-Reading peak]
+#   ui_explained_check.ps1 -Exe <exe> -s <new scratch folder> -Search <folder> [-Threshold 8] [-Reading peak] [-Algorithm ButteraugliAligned]
 param([string]$Exe, [string]$s, [string]$Search, [string]$Threshold = '8',
-    [ValidateSet('explained', 'peak')][string]$Reading = 'explained')
+    [ValidateSet('explained', 'peak')][string]$Reading = 'explained',
+    [ValidateSet('Butteraugli', 'ButteraugliAligned')][string]$Algorithm = 'Butteraugli')
 . (Join-Path $PSScriptRoot 'ui_automation.ps1')
 $peak = $Reading -eq 'peak'
 $boxText = if ($peak) { '*difference sits in one place*' } else { '*score a pair over the threshold again*' }
@@ -49,7 +52,9 @@ try {
     $profile = Get-ChildItem -LiteralPath $s -Recurse -Filter default.xml | Select-Object -First 1
     $x = [xml](Get-Content -LiteralPath $profile.FullName -Raw -Encoding utf8)
     # The profile holds each setting twice (field and property); both.
-    foreach ($name in 'algorithmComparing', 'AlgorithmComparing') { $x.SelectSingleNode("//compareOptions/$name").InnerText = 'Butteraugli' }
+    foreach ($name in 'algorithmComparing', 'AlgorithmComparing') { $x.SelectSingleNode("//compareOptions/$name").InnerText = $Algorithm }
+    # A crop seldom has the whole picture's proportions.
+    if ($Algorithm -eq 'ButteraugliAligned') { foreach ($name in 'ratioControl', 'RatioControl') { $x.SelectSingleNode("//compareOptions/$name").InnerText = 'false' } }
     foreach ($name in 'thresholdDifference', 'ThresholdDifference') { $x.SelectSingleNode("//compareOptions/$name").InnerText = $Threshold }
     $x.Save($profile.FullName)
     $logFile = Join-Path $s 'decisions.jsonl'
@@ -57,7 +62,6 @@ try {
 
     $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"", '-search', "`"$Search`"", '-start' -PassThru
     $script:AdStarted.Add($p)
-    $byPid = New-AdCondition $AE::ProcessIdProperty $p.Id
     # The search is over once its line is in the log.
     for ($i = 0; $i -lt 300; $i++) {
         Start-Sleep -Seconds 1
@@ -69,7 +73,7 @@ try {
     $main = $null
     for ($i = 0; $i -lt 30 -and -not $main; $i++) {
         try {
-            $main = @($AE::RootElement.FindAll($TS::Children, $byPid)) | Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
+            $main = @(Get-AdWindows $p) | Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
         } catch { Start-Sleep -Seconds 1 }
     }
     $grid = $main.FindFirst($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::DataGrid))

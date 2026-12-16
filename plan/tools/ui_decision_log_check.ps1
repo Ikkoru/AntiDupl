@@ -34,7 +34,6 @@ try {
 
     $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"", '-search', "`"$Search`"", '-start' -PassThru
     $script:AdStarted.Add($p)
-    $byPid = New-AdCondition $AE::ProcessIdProperty $p.Id
     # The search is over once its line is in the log (the search thread
     # writes it just before the list fills).
     for ($i = 0; $i -lt 600; $i++) {
@@ -47,7 +46,7 @@ try {
     $main = $null
     for ($i = 0; $i -lt 30 -and -not $main; $i++) {
         try {
-            $main = @($AE::RootElement.FindAll($TS::Children, $byPid)) | Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
+            $main = @(Get-AdWindows $p) | Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
         } catch { Start-Sleep -Seconds 1 }
     }
     $grid = $main.FindFirst($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::DataGrid))

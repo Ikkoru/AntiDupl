@@ -14,7 +14,7 @@ try {
     $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"", '-search', "`"$gone`"" -PassThru
     $script:AdStarted.Add($p)
     Start-Sleep -Seconds 6
-    $main = @($AE::RootElement.FindAll($TS::Children, (New-AdCondition $AE::ProcessIdProperty $p.Id))) |
+    $main = @(Get-AdWindows $p) |
         Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
     $toolbar = $main.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar))
     Send-AdClick @($toolbar.FindAll($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::Button)))[4] $toolbar

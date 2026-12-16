@@ -47,11 +47,10 @@ function Set-AdAligned([string]$field, [int]$value) {
 # another (dialogs owned by the main window are in UI Automation's tree
 # there); null when none shows within the seconds given.
 function Wait-AdWindow($p, [string]$title, [int]$seconds) {
-    $byPid = New-AdCondition $AE::ProcessIdProperty $p.Id
     $isWindow = New-AdCondition $AE::ControlTypeProperty $CT::Window
     for ($i = 0; $i -lt $seconds; $i++) {
         try {
-            foreach ($top in @($AE::RootElement.FindAll($TS::Children, $byPid))) {
+            foreach ($top in @(Get-AdWindows $p)) {
                 if ($top.Current.Name -eq $title) { return $top }
                 $inner = @($top.FindAll($TS::Children, $isWindow)) | Where-Object { $_.Current.Name -eq $title } | Select-Object -First 1
                 if ($inner) { return $inner }
@@ -86,12 +85,11 @@ function Push-AdButton($warning, [string]$name) {
 function Test-AdSearching($p) {
     # The progress window's title starts so while the search runs; a window
     # closing as it is read makes UI Automation throw, and is read again.
-    $byPid = New-AdCondition $AE::ProcessIdProperty $p.Id
     $isWindow = New-AdCondition $AE::ControlTypeProperty $CT::Window
     for ($try = 0; $try -lt 5; $try++) {
         try {
             $names = @()
-            foreach ($top in @($AE::RootElement.FindAll($TS::Children, $byPid))) {
+            foreach ($top in @(Get-AdWindows $p)) {
                 $names += $top.Current.Name
                 $names += @($top.FindAll($TS::Children, $isWindow) | ForEach-Object { $_.Current.Name })
             }
@@ -104,8 +102,7 @@ function Test-AdSearching($p) {
 
 # The main window of a build started from the command line.
 function Get-AdMain($p) {
-    $byPid = New-AdCondition $AE::ProcessIdProperty $p.Id
-    @($AE::RootElement.FindAll($TS::Children, $byPid)) |
+    @(Get-AdWindows $p) |
         Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
 }
 

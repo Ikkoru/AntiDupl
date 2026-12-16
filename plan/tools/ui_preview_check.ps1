@@ -26,12 +26,11 @@ function Set-Xml([string]$file, [hashtable]$values) {
 function Start-Search() {
     $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"", '-search', "`"$Folder`"", '-start' -PassThru
     $script:AdStarted.Add($p)
-    $byPid = New-AdCondition $AE::ProcessIdProperty $p.Id
     $deadline = (Get-Date).AddSeconds(40); $main = $null
     while (-not $main -and (Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 1
         try {
-            $main = @($AE::RootElement.FindAll($TS::Children, $byPid)) |
+            $main = @(Get-AdWindows $p) |
                 Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
         } catch {}
     }
@@ -72,7 +71,7 @@ try {
             [AdUiNative]::PostMessage($h, 0x204, [IntPtr]2, (Lp 50 $y)) | Out-Null   # WM_RBUTTONDOWN
             [AdUiNative]::PostMessage($h, 0x205, [IntPtr]0, (Lp 50 $y)) | Out-Null   # WM_RBUTTONUP
             Start-Sleep -Seconds 1
-            $copy = @($AE::RootElement.FindAll($TS::Children, (New-AdCondition $AE::ProcessIdProperty $p.Id))) | ForEach-Object {
+            $copy = @(Get-AdWindows $p) | ForEach-Object {
                 $_.FindFirst($TS::Descendants, (New-Object Windows.Automation.AndCondition(
                     (New-AdCondition $AE::NameProperty 'Copy'), (New-AdCondition $AE::ControlTypeProperty $CT::MenuItem))))
             } | Where-Object { $_ } | Select-Object -First 1

@@ -26,11 +26,10 @@ function Invoke-AdSearch([string]$Exe, [string]$s, [string]$Search, [switch]$Kee
     }
     if ($lines.Count -le $before) { throw 'the search did not finish' }
     Start-Sleep -Seconds 3
-    $byPid = New-AdCondition $AE::ProcessIdProperty $p.Id
     $main = $null
     for ($i = 0; $i -lt 30 -and -not $main; $i++) {
         try {
-            $main = @($AE::RootElement.FindAll($TS::Children, $byPid)) | Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
+            $main = @(Get-AdWindows $p) | Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
         } catch { Start-Sleep -Seconds 1 }
     }
     return @($p, $main, ($lines[-1] | ConvertFrom-Json))

@@ -12,6 +12,9 @@
 #   window's own handle.
 # * The Options dialog's lists offer neither SelectionPattern's selection
 #   nor a useful Name: Get-AdListValue reads ValuePattern first.
+# * A search of the desktop's windows asks every program on it, and waits
+#   for good on one that Windows has suspended (a Settings window left
+#   open). Get-AdWindows finds the build's own windows by their handles.
 # * The build is always started with -s and a scratch settings folder,
 #   never on the user's real settings.
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
@@ -23,6 +26,20 @@ public static class AdUiNative {
     [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+    private delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc f, IntPtr l);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint id);
+    public static IntPtr[] WindowsOf(int process) {
+        var found = new System.Collections.Generic.List<IntPtr>();
+        EnumWindows((h, l) => {
+            uint id;
+            GetWindowThreadProcessId(h, out id);
+            if (id == process && IsWindowVisible(h)) found.Add(h);
+            return true;
+        }, IntPtr.Zero);
+        return found.ToArray();
+    }
     [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
 }
@@ -32,6 +49,11 @@ $script:CT = [Windows.Automation.ControlType]
 $script:TS = [Windows.Automation.TreeScope]
 
 function New-AdCondition($property, $value) { New-Object Windows.Automation.PropertyCondition($property, $value) }
+
+# The visible top-level windows of a process.
+function Get-AdWindows($p) {
+    foreach ($h in [AdUiNative]::WindowsOf($p.Id)) { try { $AE::FromHandle($h) } catch {} }
+}
 
 # Every program Start-AdBuild started, for Stop-AdStrays.
 $script:AdStarted = New-Object System.Collections.Generic.List[System.Diagnostics.Process]
@@ -48,13 +70,12 @@ function Start-AdBuild([string]$Exe, [string]$s, [int]$TimeoutSeconds = 40) {
     if (-not (Test-Path -LiteralPath $s -PathType Container)) { throw "no settings folder: $s" }
     $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"" -PassThru
     $script:AdStarted.Add($p)
-    $byPid = New-AdCondition $AE::ProcessIdProperty $p.Id
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $main = $null
     while (-not $main -and (Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 700
         try {
-            $main = @($AE::RootElement.FindAll($TS::Children, $byPid)) |
+            $main = @(Get-AdWindows $p) |
                 Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } |
                 Select-Object -First 1
         } catch {}

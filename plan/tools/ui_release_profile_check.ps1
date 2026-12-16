@@ -31,13 +31,12 @@ try {
     $script:AdStarted.Add($p)
     # The message shows while the main window starts, over it or before it:
     # look for it the whole while rather than stopping at the main window.
-    $byPid = New-AdCondition $AE::ProcessIdProperty $p.Id
     $message = $null
     $deadline = (Get-Date).AddSeconds(25)
     while (-not $message -and (Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 700
         try {
-            $message = @($AE::RootElement.FindAll($TS::Descendants, $byPid)) |
+            $message = @(Get-AdWindows $p) |
                 Where-Object { $_.Current.ControlType -eq $CT::Window } | Where-Object {
                     @($_.FindAll($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::Text)) |
                         Where-Object { $_.Current.Name -like '*belongs to the AntiDupl*' }).Count -gt 0
@@ -51,7 +50,7 @@ try {
     while (-not $main -and (Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 700
         try {
-            $main = @($AE::RootElement.FindAll($TS::Children, $byPid)) |
+            $main = @(Get-AdWindows $p) |
                 Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } |
                 Select-Object -First 1
         } catch {}
