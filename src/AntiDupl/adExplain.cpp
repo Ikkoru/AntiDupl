@@ -561,7 +561,8 @@ namespace ad
 
     double FitFilters(const TView & src, const TView & dst, TView * pFiltered)
     {
-        const size_t w = src.width, h = src.height, planes = pFiltered ? 3 : 1;
+        const size_t w = dst.width, h = dst.height, planes = pFiltered ? 3 : 1;
+        const bool rim = src.width == w + 2 * RADIUS && src.height == h + 2 * RADIUS;
         std::vector<float> from[3], to[3], filtered[3];
         ToYcc(src, from, planes);
         ToYcc(dst, to, planes);
@@ -570,7 +571,13 @@ namespace ad
         for (size_t c = 0; c < planes; ++c)
         {
             TPadded padded;
-            Pad(from[c], w, h, padded);
+            if (rim)
+            {
+                padded.stride = src.width;
+                padded.data.swap(from[c]);
+            }
+            else
+                Pad(from[c], w, h, padded);
             float kernel[TAPS];
             const double planeError = FitKernel(padded, to[c], w, h, random, kernel);
             if (c == 0)

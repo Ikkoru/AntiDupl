@@ -64,6 +64,9 @@ namespace ad
     // one EXPLAIN_KERNEL square kernel of sum 1 for each of the luma and
     // the two chroma planes, fitted by least squares. Returns the luma
     // fit's error in levels; with pFiltered NULL only that is computed.
+    // src may hold EXPLAIN_RIM more pixels than dst on every side, what the
+    // picture shows around it, which the kernels then read; without them
+    // its edge pixels repeat.
     double FitFilters(const TView & src, const TView & dst, TView * pFiltered);
     //-------------------------------------------------------------------------
 }

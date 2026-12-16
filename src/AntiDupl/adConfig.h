@@ -300,6 +300,7 @@ namespace ad
     // fitted on at most, the share of them left out of its second fit, and
     // what keeps the fit defined on a flat picture.
     const size_t EXPLAIN_KERNEL = 7;
+    const size_t EXPLAIN_RIM = EXPLAIN_KERNEL / 2;
     const size_t EXPLAIN_SAMPLES = 60000;
     const double EXPLAIN_TRIM = 0.05;
     const double EXPLAIN_RIDGE = 1e-3;

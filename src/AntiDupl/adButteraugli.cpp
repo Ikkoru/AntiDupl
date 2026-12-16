@@ -1025,21 +1025,44 @@ namespace ad
         return jxl::ButteraugliScoreFromDiffmap(diffmap);
     }
 
+    // One of two pictures laid over each other, with EXPLAIN_RIM more
+    // pixels on every side than the part they share: its own where it goes
+    // on there, its edge's repeated where it ends. cut: on which sides
+    // (left, top, right, bottom) it ends while the other goes on. The other
+    // may be filtered from pixels this one never had there.
+    struct TSurrounded
+    {
+        TView view;
+        bool cut[4];
+    };
+
     // The four ways ComputeExplained scores a pair in, on the two pictures
     // made ready for them, of one size: start, the larger image reduced by
     // the filter that suits best; target, the smaller one; and back, what
-    // target is taken towards.
+    // target is taken towards. With pAround, start and target as they go
+    // on around what is compared: the filters read that, and where a
+    // picture was cut, the pixels no filter of it can tell are left out.
     static double ScoreExplained(const TView & start, const TView & target, const TView & back, double plain,
-        bool colour, double & peak)
+        bool colour, double & peak, const TSurrounded * pAround = NULL)
     {
         double score = plain, lowest = -1;
         peak = 0;
-        const auto explain = [&](const TView & from, const TView & to)
+        const auto explain = [&](const TView & from, const TView & to, const TSurrounded * pFrom)
         {
+            const size_t w = to.width, h = to.height;
+            const auto higher = [&](const TView & filtered, double * pMap)
+            {
+                if (!pFrom)
+                    return HigherScore(filtered, to, pMap);
+                const ptrdiff_t left = pFrom->cut[0] ? EXPLAIN_RIM : 0, top = pFrom->cut[1] ? EXPLAIN_RIM : 0;
+                const ptrdiff_t right = w - (pFrom->cut[2] ? EXPLAIN_RIM : 0), bottom = h - (pFrom->cut[3] ? EXPLAIN_RIM : 0);
+                return HigherScore(filtered.Region(left, top, right, bottom), to.Region(left, top, right, bottom), pMap);
+            };
+            const TView & around = pFrom ? pFrom->view : from;
             TView filtered, coloured;
             double map[2];
-            FitFilters(from, to, &filtered);
-            double explained = HigherScore(filtered, to, map);
+            FitFilters(around, to, &filtered);
+            double explained = higher(filtered, map);
             if (explained >= 0)
             {
                 score = std::min(score, explained);
@@ -1052,15 +1075,15 @@ namespace ad
             TColourFit fit;
             if (colour && FitColour(from, to, fit))
             {
-                ApplyColour(from, fit, coloured);
+                ApplyColour(around, fit, coloured);
                 FitFilters(coloured, to, &filtered);
-                explained = HigherScore(filtered, to);
+                explained = higher(filtered, NULL);
                 if (explained >= 0)
                     score = std::min(score, explained);
             }
         };
-        explain(start, target);
-        explain(target, back);
+        explain(start, target, pAround);
+        explain(target, back, pAround ? pAround + 1 : NULL);
         return score;
     }
 
@@ -1287,6 +1310,49 @@ namespace ad
         return jxl::ButteraugliScoreFromDiffmap(diffmap);
     }
 
+    // The part of a picture at (left, top) of its w x h pixels, with
+    // EXPLAIN_RIM more on every side. view holds it at width x height
+    // pixels, which w x h reduces, and more pixels around those; the rim is
+    // their area average on the same grid, as part itself is. Where view
+    // ends, its edge repeats.
+    static void Surround(const TView & view, size_t more, size_t width, size_t height, size_t w, size_t h,
+        const TView & part, ptrdiff_t left, ptrdiff_t top, TView & surrounded)
+    {
+        const ptrdiff_t rim = EXPLAIN_RIM, pw = part.width, ph = part.height;
+        surrounded.Recreate(pw + 2 * rim, ph + 2 * rim, TView::Bgr24);
+        const double stepX = double(width) / w, stepY = double(height) / h;
+        for (ptrdiff_t y = -rim; y < ph + rim; ++y)
+        {
+            TUInt8 * q = surrounded.data + (y + rim) * surrounded.stride;
+            const bool inside = y >= 0 && y < ph;
+            if (inside)
+                memcpy(q + rim * 3, part.data + y * part.stride, pw * 3);
+            for (ptrdiff_t x = -rim; x < pw + rim; ++x)
+            {
+                if (inside && x == 0)
+                    x = pw;
+                // What the pixel covers of view's.
+                const double x0 = (left + x) * stepX + more, x1 = x0 + stepX, y0 = (top + y) * stepY + more, y1 = y0 + stepY;
+                double sum[3] = { 0, 0, 0 }, total = 0;
+                for (ptrdiff_t v = ptrdiff_t(floor(y0)); v < y1 - 1e-9; ++v)
+                {
+                    const double high = std::min(y1, v + 1.0) - std::max(y0, double(v));
+                    const TUInt8 * row = view.data + std::min(ptrdiff_t(view.height) - 1, std::max<ptrdiff_t>(0, v)) * view.stride;
+                    for (ptrdiff_t u = ptrdiff_t(floor(x0)); u < x1 - 1e-9; ++u)
+                    {
+                        const double share = high * (std::min(x1, u + 1.0) - std::max(x0, double(u)));
+                        const TUInt8 * p = row + std::min(ptrdiff_t(view.width) - 1, std::max<ptrdiff_t>(0, u)) * 3;
+                        for (int c = 0; c < 3; ++c)
+                            sum[c] += share * p[c];
+                        total += share;
+                    }
+                }
+                for (int c = 0; c < 3; ++c)
+                    q[(x + rim) * 3 + c] = TUInt8(std::min(255.0, std::max(0.0, total > 0 ? sum[c] / total + 0.5 : 0)));
+            }
+        }
+    }
+
     // The furthest any corner of a picture goes from one transform to
     // another.
     static double CornersApart(const TAffine & first, const TAffine & second, size_t width, size_t height)
@@ -1477,6 +1543,7 @@ namespace ad
         TView laid[REDUCE_FILTER_COUNT];
         TView start, back;
         double least = -1;
+        int suited = REDUCE_AREA;
         for (int filter = 0; filter < (reduce ? REDUCE_FILTER_COUNT : 1); ++filter)
         {
             TView reduced;
@@ -1491,11 +1558,44 @@ namespace ad
             {
                 least = error;
                 start = candidate;
+                suited = filter;
             }
             if (filter == (reduce ? REDUCE_LANCZOS : 0))
                 back = candidate;
         }
-        return ScoreExplained(start, target, back, aligned, colour, peak);
+
+        // What either picture shows around the part they share.
+        TSurrounded around[2];
+        {
+            TView reduced;
+            if (reduce && suited != REDUCE_LANCZOS)
+                reduceBy(suited, reduced);
+            const TView & from = !reduce ? source : suited == REDUCE_LANCZOS ? lanczos : reduced;
+            // The finer file on the coarser one's pixels again, and on as
+            // many around them as the rim takes.
+            const size_t more = size_t(ceil(EXPLAIN_RIM * std::max(double(copy.width) / w, double(copy.height) / h))) + 1;
+            TView wide(copy.width + 2 * more, copy.height + 2 * more, TView::Bgr24);
+            const TAffine inner = { 1, 0, -double(more), 0, 1, -double(more) };
+            WarpBicubic(from.data, from.width, from.height, from.stride, 3,
+                Rescale(source.width, source.height, from.width, from.height).After(refined).After(inner),
+                wide.data, wide.width, wide.height, wide.stride);
+            Surround(wide, more, copy.width, copy.height, w, h, start, x0, y0, around[0].view);
+        }
+        Surround(copy, 0, copy.width, copy.height, w, h, target, x0, y0, around[1].view);
+        const TAffine toSource = refined.After(Rescale(w, h, copy.width, copy.height));
+        for (int side = 0; side < 4; ++side)
+        {
+            // The middle of the rim beyond this side.
+            const double beyond = (EXPLAIN_RIM + 1) / 2.0;
+            const double x = side == 0 ? x0 - beyond : side == 2 ? x1 - 1 + beyond : (x0 + x1 - 1) / 2.0;
+            const double y = side == 1 ? y0 - beyond : side == 3 ? y1 - 1 + beyond : (y0 + y1 - 1) / 2.0;
+            const double sx = toSource.a * x + toSource.b * y + toSource.c, sy = toSource.d * x + toSource.e * y + toSource.f;
+            const bool sourceGoesOn = sx >= 0 && sy >= 0 && sx <= source.width - 1.0 && sy <= source.height - 1.0;
+            const bool copyGoesOn = x >= 0 && y >= 0 && x <= w - 1.0 && y <= h - 1.0;
+            around[0].cut[side] = !sourceGoesOn && copyGoesOn;
+            around[1].cut[side] = sourceGoesOn && !copyGoesOn;
+        }
+        return ScoreExplained(start, target, back, aligned, colour, peak, around);
     }
 
     void TButteraugliStore::Load()

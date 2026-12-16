@@ -32,6 +32,12 @@ Then three more searches:
   * the first search's list goes through a results file, which the search
     tool reads back and compares.
 
+And the aligned search (algorithm 5) on the same cases with the second
+picture cut down by CUT, so that only an alignment lays the two over each
+other: the same test, on the reading taken from the files laid over each
+other. A part cut out unchanged must read 0: laid on whole pixels, it is
+the same bytes.
+
     py -3 peak_cases.py <bin\\Release> <new scratch folder> [--threshold 8]
 """
 import argparse
@@ -49,6 +55,8 @@ import explained_cases as ec  # noqa: E402
 import explained_peak as ep  # noqa: E402
 
 EDIT_ALONE = 6.0
+# The shares of the second picture cut off left, top, right and bottom.
+CUT = (0.07, 0.11, 0.02, 0.03)
 VARIANTS = ("-reduced", "-sharpened", "-both-large")
 # A copy's size over the search's working size (--butteraugli-size 768),
 # as the original's is: both working images are then reductions.
@@ -101,10 +109,15 @@ def cases():
     return made
 
 
-def search(dll, user, folder, threshold, tsv, extra=()):
+def cropped(im):
+    w, h = im.size
+    return im.crop((round(w * CUT[0]), round(h * CUT[1]), w - round(w * CUT[2]), h - round(h * CUT[3])))
+
+
+def search(dll, user, folder, threshold, tsv, extra=(), algorithm=4):
     """Each case's (difference, plain difference or None, peak)."""
     os.makedirs(user)
-    r = subprocess.run([sys.executable, ec.TOOL, dll, user, folder, "--algorithm", "4", "--butteraugli-size", "768",
+    r = subprocess.run([sys.executable, ec.TOOL, dll, user, folder, "--algorithm", str(algorithm), "--butteraugli-size", "768",
                         "--threshold", str(threshold), "--paths", "--tsv", tsv, *extra], capture_output=True, text=True)
     if r.returncode:
         sys.exit(r.stderr or r.stdout)
@@ -129,36 +142,48 @@ def main():
     if os.path.exists(args.out):
         sys.exit("give a folder that doesn't exist yet")
     made = cases()
-    root = os.path.join(args.out, "cases")
-    for name, (_, first, second) in made.items():
-        d = os.path.join(root, name)
-        os.makedirs(d)
-        first.save(os.path.join(d, "a.png"))
-        second.save(os.path.join(d, "b.png"))
+    root, cut = os.path.join(args.out, "cases"), os.path.join(args.out, "cut")
+    # A part cut out of the drawing unchanged, in place of the reduced copy:
+    # of the full drawing, so that the two working images are reductions
+    # on grids of their own and score over the floor of the reading.
+    cuts = dict(made)
+    drawing = cuts.pop("copy-lanczos")[1]
+    cuts["copy-unchanged"] = ("copy", drawing, drawing)
+    for folder, pictures in ((root, made), (cut, cuts)):
+        for name, (_, first, second) in pictures.items():
+            d = os.path.join(folder, name)
+            os.makedirs(d)
+            first.save(os.path.join(d, "a.png"))
+            (second if folder == root else cropped(second)).save(os.path.join(d, "b.png"))
 
     def out(name):
         return os.path.join(args.out, name)
 
     plain = search(args.dll_dir, out("user-plain"), root, ec.HIGHEST, out("plain.tsv"),
                    ["--save-results", out("plain.adr")])
+    aligned = search(args.dll_dir, out("user-cut"), cut, ec.HIGHEST, out("cut.tsv"), ["--any-ratio"], 5)
     failures = tested = 0
-    for name, (kind, _, _) in made.items():
-        if name not in plain:
-            print(f"----  {name:30} no pair at the highest threshold: not tested")
+    if aligned.get("copy-unchanged", (0, 0, 1))[2] != 0:
+        failures += 1
+        print("FAIL  a part cut out unchanged:", aligned.get("copy-unchanged", "no pair"))
+    for name, kind, label, found in [(n, c[0], n, plain) for n, c in made.items()] + \
+            [(n, c[0], "cut " + n, aligned) for n, c in cuts.items()]:
+        if name not in found:
+            print(f"----  {label:30} no pair at the highest threshold: not tested")
             continue
-        score, _, peak = plain[name]
+        score, _, peak = found[name]
         if kind == "shifted":
-            print(f"----  {name:30} score {score:6.2f}, peak {peak:6.2f}, a colour shift: not tested")
+            print(f"----  {label:30} score {score:6.2f}, peak {peak:6.2f}, a colour shift: not tested")
             continue
         alone = next((name[:-len(tag)] for tag in VARIANTS if name.endswith(tag)), name)
         if kind == "edit" and plain.get(alone, (0,))[0] < EDIT_ALONE:
-            print(f"----  {name:30} score {score:6.2f}, peak {peak:6.2f}, the edit alone scores "
+            print(f"----  {label:30} score {score:6.2f}, peak {peak:6.2f}, the edit alone scores "
                   f"{plain.get(alone, (0,))[0]:.2f}: not tested")
             continue
         tested += 1
         ok = ep.marked(score, peak) == (kind == "edit")
         failures += not ok
-        print(f"{'PASS' if ok else 'FAIL'}  {name:30} score {score:6.2f}, peak {peak:6.2f}")
+        print(f"{'PASS' if ok else 'FAIL'}  {label:30} score {score:6.2f}, peak {peak:6.2f}")
 
     shown = search(args.dll_dir, out("user"), root, args.threshold, out("shown.tsv"))
     explained = 0
