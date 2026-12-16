@@ -25,6 +25,7 @@
 
 #include <cstring>
 
+#include "adCodecQuality.h"
 #include "adCompression.h"
 
 namespace ad
@@ -115,8 +116,9 @@ namespace ad
 			return false;
 		}
 
-		// A JPEG of one component, or one whose frame header was not found.
-		// Not 0: plan/tools/core_search.py tells this build's result
+		// A JPEG of one component, or one whose frame header was not found;
+		// and a file of another format whose header was asked for its
+		// quality. Not 0: plan/tools/core_search.py tells this build's result
 		// structure from an older one's by the chroma field never being 0
 		// or 1, the two values of the field that follows it there.
 		const int NO_CHROMA = 10;
@@ -191,8 +193,9 @@ namespace ad
 
 		// WebP: the first image chunk, VP8L lossless or VP8 lossy, at the
 		// top level or in the first frame of an animation (ANMF, whose
-		// image chunks follow a 16-byte frame header).
-		adCompressionType WebpChunks(const unsigned char * data, size_t pos, size_t end, int depth)
+		// image chunks follow a 16-byte frame header). A lossy one's place
+		// and length go to frame and frameLength.
+		adCompressionType WebpChunks(const unsigned char * data, size_t pos, size_t end, int depth, size_t & frame, size_t & frameLength)
 		{
 			while (pos + 8 <= end)
 			{
@@ -200,11 +203,15 @@ namespace ad
 				if (std::memcmp(data + pos, "VP8L", 4) == 0)
 					return AD_COMPRESSION_LOSSLESS;
 				if (std::memcmp(data + pos, "VP8 ", 4) == 0)
+				{
+					frame = pos + 8;
+					frameLength = length < end - frame ? length : end - frame;
 					return AD_COMPRESSION_LOSSY;
+				}
 				if (depth == 0 && std::memcmp(data + pos, "ANMF", 4) == 0 && pos + 24 <= end)
 				{
 					size_t frameEnd = pos + 8 + length < end ? pos + 8 + length : end;
-					return WebpChunks(data, pos + 24, frameEnd, 1);
+					return WebpChunks(data, pos + 24, frameEnd, 1, frame, frameLength);
 				}
 				pos += 8 + length + (length & 1);
 			}
@@ -329,6 +336,19 @@ namespace ad
 			}
 			return AD_COMPRESSION_LOSSY;
 		}
+
+		// A lossy WebP, AVIF or HEIC file, with the quality its headers give.
+		TCompression Codec(adImageType type, const unsigned char * data, size_t size)
+		{
+			TCompression result;
+			bool lossless = false;
+			result.quality = GetCodecQuality(type, data, size, lossless);
+			result.type = lossless ? AD_COMPRESSION_LOSSLESS : AD_COMPRESSION_LOSSY;
+			if (lossless)
+				result.quality = 0;
+			result.chroma = NO_CHROMA;
+			return result;
+		}
 	}
 
 	TCompression GetCompression(adImageType type, const unsigned char * data, size_t size)
@@ -351,7 +371,12 @@ namespace ad
 			result.type = Bmp(data, size);
 			break;
 		case AD_IMAGE_WEBP:
-			result.type = size >= 12 ? WebpChunks(data, 12, size, 0) : AD_COMPRESSION_LOSSY;
+			{
+				size_t frame = 0, length = 0;
+				result.type = size >= 12 ? WebpChunks(data, 12, size, 0, frame, length) : AD_COMPRESSION_LOSSY;
+				if (result.type == AD_COMPRESSION_LOSSY)
+					result = Codec(type, data + frame, length);
+			}
 			break;
 		case AD_IMAGE_TIFF:
 			result = Tiff(data, size);
@@ -370,6 +395,8 @@ namespace ad
 			break;
 		case AD_IMAGE_HEIF:
 		case AD_IMAGE_AVIF:
+			result = Codec(type, data, size);
+			break;
 		case AD_IMAGE_JXL:  // can be lossless; telling needs the decoder
 			result.type = AD_COMPRESSION_LOSSY;
 			break;

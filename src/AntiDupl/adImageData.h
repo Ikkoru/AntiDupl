@@ -57,7 +57,7 @@ namespace ad
 		bool PixelDataFillingNeed(const TOptions *pOptions) const;
 		bool ShownAsOptionSays(const TOptions *pOptions) const;
 		bool DefectCheckingNeed(const TOptions *pOptions) const;
-		bool JpegChromaReadingNeed() const;
+		bool HeaderReadingNeed() const;
 		bool TilesFillingNeed(const TOptions *pOptions) const;
 
 		void FillOther(TOptions *pOptions);

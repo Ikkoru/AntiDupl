@@ -34,13 +34,14 @@ namespace ad
 	// lossless; lossless with a palette (GIF, 8-bit PNG and BMP, indexed
 	// TIFF), which may have reduced a picture's colours or be how it was
 	// made (pixel art); JPEG, with the quality it was saved at; or another
-	// lossy coding whose quality the file does not state.
+	// lossy coding, with its own format's quality where that can be read.
 	struct TCompression
 	{
 		adCompressionType type;
 		// For a JPEG, the IJG quality (1-100, as libjpeg's -quality and
 		// most programs' quality setting) whose scaled standard luminance
-		// table is the file's; 0 otherwise.
+		// table is the file's. For another lossy file, the quality on its
+		// own format's scale (adCodecQuality.h). 0 otherwise.
 		int quality;
 		// The file's table is that IJG table entry for entry. Otherwise the
 		// file was saved with a table of its own (some cameras, Photoshop)
@@ -52,7 +53,8 @@ namespace ad
 		// A JPEG: how many luminance samples it holds for one of
 		// chrominance, across * 10 + down: 11 is 4:4:4, 21 4:2:2, 12 4:4:0,
 		// 22 4:2:0, 41 4:1:1; 10 for a JPEG of one component and where the
-		// frame header was not found. -1 for any other file.
+		// frame header was not found, and for a lossy WebP, AVIF or HEIC
+		// file, whose quality was looked for. -1 for any other file.
 		int chroma;
 
 		TCompression() : type(AD_COMPRESSION_NONE), quality(0), standard(false), table(), chroma(-1) {}

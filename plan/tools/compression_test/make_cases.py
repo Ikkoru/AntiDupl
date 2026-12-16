@@ -4,7 +4,7 @@ JPEGs (libjpeg-turbo, standard tables) at known qualities in 4:2:0,
 4:4:4 and grayscale, one with custom tables (a flat table of 12s, whose
 nearest IJG quality by sum is computed here), one cut off before its
 tables end; PNG in RGB and with a palette; GIF; BMP at 24 and 8 bits;
-WebP lossy, lossless and animated; TIFF raw, LZW, with a palette and
+WebP lossy, lossless and animated; AVIF; TIFF raw, LZW, with a palette and
 JPEG-compressed (whose quality comes from its tables); JPEG 2000
 reversible and irreversible; TGA in RGB and colour-mapped; DDS plain
 and DXT1. Writes them and cases.tsv (file, the core's image type,
@@ -21,7 +21,7 @@ from PIL import Image
 D = sys.argv[1]
 os.makedirs(D, exist_ok=True)
 # adImageType and adCompressionType values (AntiDupl.h)
-BMP, GIF, JPEG, PNG, TIFF, JP2, DDS, TGA, WEBP = 1, 2, 3, 4, 5, 10, 12, 13, 14
+BMP, GIF, JPEG, PNG, TIFF, JP2, DDS, TGA, WEBP, AVIF = 1, 2, 3, 4, 5, 10, 12, 13, 14, 16
 LOSSY, JPG, PALETTE, LOSSLESS = 1, 2, 3, 4
 rng = np.random.default_rng(1)
 im = Image.fromarray(rng.integers(0, 255, (64, 64, 3), dtype=np.uint8))
@@ -58,10 +58,12 @@ pal.save(os.path.join(D, "palette.png")); add("palette.png", PNG, PALETTE)
 pal.save(os.path.join(D, "image.gif")); add("image.gif", GIF, PALETTE)
 im.save(os.path.join(D, "rgb.bmp")); add("rgb.bmp", BMP, LOSSLESS)
 pal.save(os.path.join(D, "palette.bmp")); add("palette.bmp", BMP, PALETTE)
-im.save(os.path.join(D, "lossy.webp"), quality=80); add("lossy.webp", WEBP, LOSSY)
+im.save(os.path.join(D, "lossy.webp"), quality=80); add("lossy.webp", WEBP, LOSSY, 80)
 im.save(os.path.join(D, "lossless.webp"), lossless=True); add("lossless.webp", WEBP, LOSSLESS)
 im.save(os.path.join(D, "animated.webp"), save_all=True, append_images=[im.rotate(90)], quality=80)
-add("animated.webp", WEBP, LOSSY)
+add("animated.webp", WEBP, LOSSY, 80)
+for q in (30, 60, 90, 100):
+    f = f"q{q}.avif"; im.save(os.path.join(D, f), quality=q); add(f, AVIF, LOSSY, q)
 im.save(os.path.join(D, "raw.tif")); add("raw.tif", TIFF, LOSSLESS)
 im.save(os.path.join(D, "lzw.tif"), compression="tiff_lzw"); add("lzw.tif", TIFF, LOSSLESS)
 pal.save(os.path.join(D, "palette.tif")); add("palette.tif", TIFF, PALETTE)

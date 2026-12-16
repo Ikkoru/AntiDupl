@@ -275,8 +275,8 @@ namespace ad
         {
             if(m_pKeypointStore)
                 FillKeypoints(pImageData);
-            if(pImageData->JpegChromaReadingNeed())
-                FillJpegChroma(pImageData);
+            if(pImageData->HeaderReadingNeed())
+                FillFromHeader(pImageData);
             if(pImageData->TilesFillingNeed(m_pOptions))
                 FillTileTable(pImageData);
         }
@@ -388,9 +388,9 @@ namespace ad
         }
     }
 
-    // A JPEG's chroma layout alone, from the file's header: for a record
-    // that has everything else.
-    void TDataCollector::FillJpegChroma(TImageData* pImageData)
+    // What the file's header says of its compression, for a record that
+    // has everything else.
+    void TDataCollector::FillFromHeader(TImageData* pImageData)
     {
         if(!pImageData->hGlobal)
             return;
@@ -399,7 +399,13 @@ namespace ad
         {
             // At least 10, "none to name", whatever the file is by now: the
             // record is then not read again at every search.
-            pImageData->jpegChroma = std::max(10, GetCompression(pImageData->type, bytes, ::GlobalSize(pImageData->hGlobal)).chroma);
+            const TCompression compression = GetCompression(pImageData->type, bytes, ::GlobalSize(pImageData->hGlobal));
+            pImageData->jpegChroma = std::max(10, compression.chroma);
+            if(pImageData->compression == AD_COMPRESSION_LOSSY)
+            {
+                pImageData->compression = compression.type;
+                pImageData->jpegQuality = compression.quality;
+            }
             ::GlobalUnlock(pImageData->hGlobal);
         }
     }

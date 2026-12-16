@@ -18,6 +18,7 @@
     <ClCompile Include="adImageInfo.cpp" />
     <ClCompile Include="adImageInfoStorage.cpp" />
     <ClCompile Include="adImageUtils.cpp" />
+    <ClCompile Include="adCodecQuality.cpp" />
     <ClCompile Include="adCompression.cpp" />
     <ClCompile Include="adJpegTrace.cpp" />
     <ClCompile Include="adLossyTrace.cpp" />
@@ -106,6 +107,7 @@
     <ClInclude Include="adImageInfo.h" />
     <ClInclude Include="adImageInfoStorage.h" />
     <ClInclude Include="adImageUtils.h" />
+    <ClInclude Include="adCodecQuality.h" />
     <ClInclude Include="adCompression.h" />
     <ClInclude Include="adJpegTrace.h" />
     <ClInclude Include="adLossyTrace.h" />

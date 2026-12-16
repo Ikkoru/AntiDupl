@@ -43,7 +43,8 @@ namespace ad
 		double blockiness;
 		double blurring;
 		// How the file stores the image, and for a JPEG the IJG quality of
-		// its own quantisation table, 1-100 (adCompression.h).
+		// its own quantisation table, 1-100; for another lossy file the
+		// quality on its own format's scale, or 0 (adCompression.h).
 		adCompressionType compression;
 		TInt32 jpegQuality;
 		bool jpegQualityStandard;
@@ -52,8 +53,9 @@ namespace ad
 		// for (the option is off, or the file is neither lossless nor JPEG).
 		TInt32 jpegTrace;
 		// A JPEG's chroma layout (TCompression::chroma, 10 or more); -1 for
-		// another file, and for a JPEG's record of an older database until
-		// it is read from the file's header.
+		// another file, and for a JPEG's or another lossy file's record of
+		// an older database until the file's header is read for it
+		// (TImageData::HeaderReadingNeed).
 		TInt32 jpegChroma;
 		// How strongly a lossless file's pixels show a lossy WebP or AVIF
 		// save (adLossyTrace.h): 100 times the detector's score where that

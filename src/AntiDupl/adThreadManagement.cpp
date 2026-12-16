@@ -342,12 +342,12 @@ namespace ad
         const TButteraugliStore * pStore = m_pEngine->ButteraugliStore();
         // The image database is saved for a new image or an older version,
         // and this record can be neither: one kept without its tiles while
-        // the option was off.
+        // the option was off, or without what its file's header says.
         const bool tiles = pImageData->TilesFillingNeed(m_pOptions);
-        if(tiles)
+        if(tiles || pImageData->HeaderReadingNeed())
             m_pEngine->ImageDataStorage()->SetSaveState(true);
         if(tiles || pImageData->DefectCheckingNeed(m_pOptions) || pImageData->PixelDataFillingNeed(m_pOptions) || pImageData->crc32c == 0 ||
-            pImageData->JpegChromaReadingNeed() ||
+            pImageData->HeaderReadingNeed() ||
             (pStore && pStore->NeedsKeypoints()))
         {
             pImageData->hGlobal = LoadFileToMemory(pImageData->path.Original().c_str());

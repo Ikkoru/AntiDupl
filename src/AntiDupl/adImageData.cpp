@@ -131,11 +131,13 @@ namespace ad
 			(type == AD_IMAGE_JPEG && !data->alpha);
 	}
 
-	// A JPEG's record from a database without the chroma layout: the file's
-	// header has it, so the file is read and not decoded.
-	bool TImageData::JpegChromaReadingNeed() const
+	// A record from before a JPEG's chroma layout, or a WebP's, an AVIF's or
+	// an HEIC's quality, was read: the file's header has it, so the file is
+	// read and not decoded.
+	bool TImageData::HeaderReadingNeed() const
 	{
-		return compression == AD_COMPRESSION_JPEG && jpegChroma < 0;
+		return jpegChroma < 0 && (compression == AD_COMPRESSION_JPEG || (compression == AD_COMPRESSION_LOSSY &&
+			(type == AD_IMAGE_WEBP || type == AD_IMAGE_AVIF || type == AD_IMAGE_HEIF)));
 	}
 
 	// A record from a database without the tiles: the image is decoded again
