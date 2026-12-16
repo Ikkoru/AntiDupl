@@ -74,6 +74,9 @@ READINGS = ["note", "width", "height", "exact", "near", "busy", "busy_exact", "t
             "strong24", "strong64", "cluster24", "box24", "differing",
             "shift8", "shift16", "shift32", "shift16_p99", "shift16_half"]
 LUMA = np.array([0.299, 0.587, 0.114], dtype=np.float32)
+# The same in thousandths, for the busy test: whole numbers, so that a
+# block on the limit falls on the same side here and in the core.
+LUMA_1000 = np.array([299, 587, 114], dtype=np.int32)
 RULE = "tile_exact>=0.5,max>=24"
 
 
@@ -111,9 +114,7 @@ def reading(a, b):
         out["note"] = "identical"
         return out
     luma_a, luma_b = a.astype(np.float32) @ LUMA, b.astype(np.float32) @ LUMA
-    span = np.maximum(blocks(luma_a, BLOCK, np.max) - blocks(luma_a, BLOCK, np.min),
-                      blocks(luma_b, BLOCK, np.max) - blocks(luma_b, BLOCK, np.min))
-    busy = span >= BUSY
+    busy = busy_blocks(a) | busy_blocks(b)
     same = blocks(d, BLOCK, np.max) == 0
     k = TILE // BLOCK
     th, tw = busy.shape[0] // k * k, busy.shape[1] // k * k
@@ -142,6 +143,12 @@ def reading(a, b):
     return out
 
 
+def busy_blocks(rgb):
+    """Which BLOCK px blocks' luma spans BUSY levels or more."""
+    luma = rgb.astype(np.int32) @ LUMA_1000
+    return blocks(luma, BLOCK, np.max) - blocks(luma, BLOCK, np.min) >= BUSY * 1000
+
+
 def grid(path):
     """A picture's (height, width), a hash of each TILE px tile's pixels,
     and which tiles hold a busy block. Two pictures of one size have
@@ -149,10 +156,8 @@ def grid(path):
     busy in either, without their pixels being compared."""
     rgb = load(path)
     h, w = rgb.shape[0] // TILE * TILE, rgb.shape[1] // TILE * TILE
-    luma = rgb.astype(np.float32) @ LUMA
-    span = blocks(luma, BLOCK, np.max) - blocks(luma, BLOCK, np.min)
     k = TILE // BLOCK
-    busy = (span >= BUSY)[:h // BLOCK, :w // BLOCK].reshape(h // TILE, k, w // TILE, k).any(axis=(1, 3))
+    busy = busy_blocks(rgb)[:h // BLOCK, :w // BLOCK].reshape(h // TILE, k, w // TILE, k).any(axis=(1, 3))
     tiles = rgb[:h, :w].reshape(h // TILE, TILE, w // TILE, TILE, 3).transpose(0, 2, 1, 3, 4)
     tiles = np.ascontiguousarray(tiles).reshape(-1, TILE * TILE * 3)
     hashes = np.array([int.from_bytes(hashlib.blake2b(t.tobytes(), digest_size=8).digest(), "little") for t in tiles],

@@ -46,7 +46,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import explained_cases as ec  # noqa: E402
 
-LIMIT = 2.0   # the GUI's ResultRowSetter.PEAK_LIMIT
+LIMIT = 2.0   # the GUI's ResultMarks.PEAK_LIMIT
 EDIT_ALONE = 6.0
 VARIANTS = ("-reduced", "-sharpened", "-both-large")
 # A copy's size over the search's working size (--butteraugli-size 768),

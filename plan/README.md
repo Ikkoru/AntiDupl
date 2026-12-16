@@ -91,5 +91,6 @@ Visual Studio or its Build Tools with the ".NET desktop" + "Desktop C++" workloa
 | [08-lower-quality.md](08-lower-quality.md) | recognising the lower-quality copy: upscales, how far jpegQS restores a JPEG, other lossy formats, a JPEG saved as PNG rebuilt from its pixels |
 | [09-research-audit.md](09-research-audit.md) | where the research above approximates (narrow test sets, methods and settings never tried, faults in the measurements) and the experiments that followed; its first table lists what to change. Read it before trusting a figure of 07 for a 12–25 % copy or a threshold for small pictures |
 | [10-explained-residual-core.md](10-explained-residual-core.md) | design for T73 and T78: how the explained residual of 09 goes into the Butteraugli search (which pairs, the steps, stored scores, the peak mark, interfaces, checks). Not built; one choice is the user's |
+| [11-tile-marks.md](11-tile-marks.md) | design for T56's marks and T85's switch: what two files share bit for bit, the pairs found by it, the list's all/unmarked/marked switch |
 | [decision-log.md](decision-log.md) | the personal build's decision log: file, events, fields, what each action means for a pair |
 | [tools/](tools/README.md) | reproduction scripts, experiment, Butteraugli harness, ExifTool config |
