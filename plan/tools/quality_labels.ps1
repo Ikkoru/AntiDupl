@@ -1,6 +1,7 @@
 <#
 Checks the Quality column's labels and the red-marking rule of a built
-checkout (T68, and the chroma layout of T76), in CoreImageInfo, without
+checkout (T68, the chroma layout of T76, the other formats of T69), in
+CoreImageInfo, without
 the GUI: image infos built from the C# struct, each label against what it
 should read.
 Exit 1 on a difference.
@@ -11,10 +12,10 @@ param([Parameter(Mandatory)][string]$Checkout)
 $ErrorActionPreference = 'Stop'
 Add-Type -Path (Join-Path $Checkout 'bin\Release\AntiDupl.NET.Core.dll')
 $T = [AntiDupl.NET.Core.Original.CoreDll+CompressionType]
-function Make($c, $q, $std, $trace, $chroma = -1, $lossy = -1) {
+function Make($c, $q, $std, $trace, $chroma = -1, $lossy = -1, $type = 'None') {
     $s = New-Object 'AntiDupl.NET.Core.Original.CoreDll+adImageInfoW'
     $s.compression = $c; $s.jpegQuality = $q; $s.jpegQualityStandard = $std; $s.jpegTrace = $trace
-    $s.jpegChroma = $chroma; $s.lossyTrace = $lossy
+    $s.jpegChroma = $chroma; $s.lossyTrace = $lossy; $s.type = $type
     $s.path = 'x'
     New-Object AntiDupl.NET.Core.CoreImageInfo -ArgumentList ([ref]$s)
 }
@@ -30,6 +31,7 @@ $labels = @(
     @('palette', $T::Palette, 0, 0, -1, 'palette'),
     @('lossy, quality unknown', $T::Lossy, 0, 0, -1, 'lossy?')
 )
+function Codec($type, $q) { Make $T::Lossy $q 0 -1 10 -1 $type }
 # A lossless file's lossy trace (100 times the detector's score): told as
 # sure from 316, as a guess under it; a JPEG trace is named before it.
 $lossyLabels = @(
@@ -38,7 +40,12 @@ $lossyLabels = @(
     @('lossless, at the sure limit', (Make $T::Lossless 0 0 0 -1 316), 'WebP in LL'),
     @('lossless, a guessed trace', (Make $T::Lossless 0 0 0 -1 315), 'WebP? in LL'),
     @('lossless, both traces', (Make $T::Lossless 0 0 60 -1 400), 'q60 in LL'),
-    @('JPEG, the field set', (Make $T::Jpeg 85 1 0 -1 400), 'q85')
+    @('JPEG, the field set', (Make $T::Jpeg 85 1 0 -1 400), 'q85'),
+    @('WebP of quality 75', (Codec Webp 75), 'WebP q75'),
+    @('AVIF of quality 60', (Codec Avif 60), 'AVIF q60'),
+    @('HEIC of quality 70', (Codec Heif 70), 'HEIC q70'),
+    @('WebP, quality not read', (Codec Webp 0), 'lossy?'),
+    @('JPEG XL, quality not read', (Codec Jxl 0), 'lossy?')
 )
 foreach ($c in $lossyLabels) {
     $got = $c[1].GetQualityString()
@@ -107,7 +114,28 @@ $pairs = @(
     @('WebP? in LL vs lossy?', (Make $T::Lossless 0 0 0 -1 200), (Make $T::Lossy 0 0 -1), 2),
     @('WebP in LL vs lossless', (Make $T::Lossless 0 0 0 -1 400), (Make $T::Lossless 0 0 0 -1 0), 0),
     @('WebP in LL vs lossy?', (Make $T::Lossless 0 0 0 -1 400), (Make $T::Lossy 0 0 -1), 0),
-    @('q60 in LL, a lossy trace too, vs q75', (Make $T::Lossless 0 0 60 -1 400), (Make $T::Jpeg 75 1 0), 1)
+    @('q60 in LL, a lossy trace too, vs q75', (Make $T::Lossless 0 0 60 -1 400), (Make $T::Jpeg 75 1 0), 1),
+    # One format by its own numbers, 3 or more apart.
+    @('WebP q75 vs WebP q90', (Codec Webp 75), (Codec Webp 90), 1),
+    @('WebP q82 vs WebP q80', (Codec Webp 82), (Codec Webp 80), 0),
+    @('AVIF q63 vs AVIF q60', (Codec Avif 63), (Codec Avif 60), 2),
+    # Two formats by the JPEG quality each equals, 10 or more apart:
+    # AVIF q60 looks like a better file than WebP q75 and JPEG q60.
+    @('WebP q75 vs AVIF q60', (Codec Webp 75), (Codec Avif 60), 1),
+    @('WebP q75 vs q90', (Codec Webp 75), (Make $T::Jpeg 90 1 0 11), 1),
+    @('WebP q75 vs q60', (Codec Webp 75), (Make $T::Jpeg 60 1 0 11), 0),
+    @('AVIF q60 vs q60', (Codec Avif 60), (Make $T::Jpeg 60 1 0 11), 2),
+    @('AVIF q80 vs q95', (Codec Avif 80), (Make $T::Jpeg 95 1 0 11), 0),
+    @('HEIC q40 vs q90', (Codec Heif 40), (Make $T::Jpeg 90 1 0 11), 1),
+    @('HEIC q60 vs AVIF q60', (Codec Heif 60), (Codec Avif 60), 0),
+    # The JPEG's chroma layout counts here too: q71 4:2:0 as 65.
+    @('AVIF q60 vs q71 4:2:0', (Codec Avif 60), (Make $T::Jpeg 71 1 0 22), 2),
+    @('AVIF q60 vs q71 4:4:4', (Codec Avif 60), (Make $T::Jpeg 71 1 0 11), 0),
+    @('WebP q50 vs q80 in LL', (Codec Webp 50), (Make $T::Lossless 0 0 80), 1),
+    @('WebP q90 vs lossless', (Codec Webp 90), (Make $T::Lossless 0 0 0), 1),
+    @('WebP q90 vs palette', (Codec Webp 90), (Make $T::Palette 0 0 -1), 0),
+    @('WebP, not read, vs WebP q30', (Codec Webp 0), (Codec Webp 30), 0),
+    @('JPEG XL vs q50', (Codec Jxl 0), (Make $T::Jpeg 50 1 0), 0)
 )
 foreach ($p in $pairs) {
     $got = [AntiDupl.NET.Core.CoreImageInfo]::WorseQuality($p[1], $p[2])

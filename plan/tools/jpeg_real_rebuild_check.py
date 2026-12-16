@@ -1,6 +1,7 @@
 """Checks jpeg_from_pixels.py on real JPEGs (T40b): files below the folders
 that carry other tables than libjpeg's, and as many that carry those,
-decoded by Pillow, the central part rebuilt from the pixels. Nothing is shown: only
+decoded by Pillow, the central part rebuilt from the pixels; files with a luma step under 2 on
+average are left out. Nothing is shown: only
 numbers are printed, and no file name.
 
     py -3 jpeg_real_rebuild_check.py <folder>... --jpegcoef <jpegcoef.exe>
@@ -82,7 +83,8 @@ def main():
                 digest = hashlib.sha1(data).digest()
                 h = jpeg_tables.header(data) if digest not in seen else None
                 seen.add(digest)
-                if h is None or h[2] not in ("11", "22"):
+                # Steps of 1 and 2 throughout lost nothing to restore.
+                if h is None or h[2] not in ("11", "22") or sum(h[0]) < 128:
                     continue
                 own = h[0] not in standard
                 key = h[:2] if own else "standard"

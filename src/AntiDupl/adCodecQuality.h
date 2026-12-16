@@ -36,12 +36,6 @@ namespace ad
     // where the headers can't be followed. lossless: an AVIF file that
     // loses nothing.
     int GetCodecQuality(adImageType type, const unsigned char * data, size_t size, bool & lossless);
-
-    // The JPEG quality (4:4:4, the IJG scale) whose file is about as far
-    // from its original as a file of that format and quality; 0 for a
-    // format that has no such scale here, or no quality. The scales differ
-    // from picture to picture: JPEG_EQUIVALENT_MARGIN.
-    int JpegEquivalent(adImageType type, int quality);
 }
 
 #endif//__adCodecQuality_h__

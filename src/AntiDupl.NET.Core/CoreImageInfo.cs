@@ -42,7 +42,10 @@ namespace AntiDupl.NET.Core
         public double blurring;
         /// <summary>How the file stores the image: lossless, with a palette, JPEG (see jpegQuality) or other lossy.</summary>
         public CoreDll.CompressionType compression;
-        /// <summary>The IJG quality of a JPEG's own quantisation table, 1-100; 0 or less for other images.</summary>
+        /// <summary>
+        /// The IJG quality of a JPEG's own quantisation table, 1-100. For another lossy file, its quality on
+        /// the scale of its format's usual encoder (a WebP's is cwebp's), or 0 when the file could not be read for it.
+        /// </summary>
         public int jpegQuality;
         /// <summary>Whether that table is the IJG table of that quality, rather than one it is nearest to.</summary>
         public bool jpegQualityStandard;
@@ -164,7 +167,8 @@ namespace AntiDupl.NET.Core
 
         /// <summary>
         /// "lossless", "palette", a JPEG's "q85" ("~q85" when its table is not
-        /// the IJG one) or "lossy?" for a lossy file whose quality it does not state;
+        /// the IJG one), "WebP q80", "AVIF q60" or "HEIC q70" on that format's own
+        /// scale, or "lossy?" for another lossy file, whose quality is not read;
         /// with an earlier JPEG save its pixels show, "q50 in q90" or "q60 in LL"
         /// (a lossless file); "WebP in LL" for a lossless file whose pixels show
         /// a lossy WebP or AVIF save, "WebP? in LL" where the detector is less
@@ -190,7 +194,16 @@ namespace AntiDupl.NET.Core
                         jpegChroma > 10 && other.jpegChroma > 10 && jpegChroma != other.jpegChroma)
                         own += " " + GetChromaString();
                     return own;
-                case CoreDll.CompressionType.Lossy: return "lossy?";
+                case CoreDll.CompressionType.Lossy:
+                    if (jpegQuality <= 0)
+                        return "lossy?";
+                    switch (type)
+                    {
+                        case CoreDll.ImageType.Webp: return "WebP q" + jpegQuality.ToString();
+                        case CoreDll.ImageType.Avif: return "AVIF q" + jpegQuality.ToString();
+                        case CoreDll.ImageType.Heif: return "HEIC q" + jpegQuality.ToString();
+                        default: return "lossy?";
+                    }
                 default: return string.Empty;
             }
         }
@@ -240,9 +253,13 @@ namespace AntiDupl.NET.Core
         /// <summary>
         /// Which of two images is the worse by how they are stored: 1, 2, or 0
         /// when that says nothing. Only a lossy file against a lossless one, or
-        /// two JPEGs of different quality: a palette file may be the picture as
-        /// it was made (pixel art) or a copy with its colours reduced, and a
-        /// lossy file of unknown quality ranks against no JPEG. Between two
+        /// two lossy files of different quality: a palette file may be the picture
+        /// as it was made (pixel art) or a copy with its colours reduced, and a
+        /// lossy file of unknown quality ranks against no other. Two files of one
+        /// format other than JPEG are ranked by their own numbers, beyond the
+        /// error these are read with (OWN_QUALITY_MARGIN); two of different formats
+        /// by the JPEG quality each equals, beyond the error of that estimate
+        /// (JPEG_EQUIVALENT_MARGIN). Between two
         /// JPEGs whose chroma layouts both say what the picture went through,
         /// each quality is lowered by what the layout costs (ChromaPenalty);
         /// not against a lossless file with a JPEG trace, whose trace says
@@ -270,9 +287,68 @@ namespace AntiDupl.NET.Core
                 return 1;
             if (lossy2 && lossless1)
                 return 2;
-            if (q1 > 0 && q2 > 0 && q1 != q2)
-                return q1 < q2 ? 1 : 2;
+            if (q1 > 0 && q2 > 0)
+                return q1 == q2 ? 0 : q1 < q2 ? 1 : 2;
+            bool oneFormat = q1 == 0 && q2 == 0 && first.type == second.type;
+            int margin = oneFormat ? OWN_QUALITY_MARGIN : JPEG_EQUIVALENT_MARGIN;
+            double e1 = oneFormat ? first.OwnQuality() : first.JpegEquivalent();
+            double e2 = oneFormat ? second.OwnQuality() : second.JpegEquivalent();
+            if (e1 > 0 && e2 > 0 && Math.Abs(e1 - e2) >= margin)
+                return e1 < e2 ? 1 : 2;
             return 0;
+        }
+
+        // A WebP's number is read within 1 or 2 of the quality set.
+        private const int OWN_QUALITY_MARGIN = 3;
+        // How far apart the estimates must be for their order to be right in
+        // nearly every picture.
+        private const int JPEG_EQUIVALENT_MARGIN = 10;
+
+        /// <summary>A WebP's, an AVIF's or an HEIC's quality on its own format's scale; 0 for another file.</summary>
+        private int OwnQuality()
+        {
+            return compression == CoreDll.CompressionType.Lossy && jpegQuality > 0 ? jpegQuality : 0;
+        }
+
+        /// <summary>
+        /// The quality of the 4:4:4 JPEG about as far from its original as this
+        /// file: a JPEG's own, less what its chroma layout costs; for a WebP, an
+        /// AVIF or an HEIC the median over many pictures, which single pictures
+        /// miss by several points either way. 0 when the file does not say.
+        /// </summary>
+        public double JpegEquivalent()
+        {
+            int quality = EffectiveJpegQuality();
+            if (quality > 0)
+                return Math.Max(1, quality - Math.Max(0, ChromaPenalty()));
+            quality = OwnQuality();
+            if (quality == 0)
+                return 0;
+            switch (type)
+            {
+                case CoreDll.ImageType.Webp: return Along(WEBP_AS_JPEG, quality);
+                case CoreDll.ImageType.Avif: return Along(AVIF_AS_JPEG, quality);
+                case CoreDll.ImageType.Heif: return Along(HEIC_AS_JPEG, quality);
+                default: return 0;
+            }
+        }
+
+        // Own quality and the JPEG quality it equals, measured by
+        // plan/tools/codec_quality.py (SSIMULACRA2 against the original). An
+        // AVIF's are for 4:2:0; a 4:4:4 one is a point or two better.
+        private static readonly int[] WEBP_AS_JPEG = { 20, 26, 30, 32, 40, 38, 50, 45, 60, 50, 70, 58, 75, 62, 80, 71, 85, 76, 90, 83, 95, 89, 100, 91 };
+        private static readonly int[] AVIF_AS_JPEG = { 20, 26, 30, 33, 40, 47, 50, 67, 60, 77, 70, 83, 75, 85, 80, 88, 85, 89, 90, 91, 95, 93, 100, 95 };
+        private static readonly int[] HEIC_AS_JPEG = { 20, 20, 28, 28, 34, 38, 40, 54, 44, 64, 48, 71, 52, 77, 56, 82, 60, 86, 64, 88, 68, 90, 76, 93, 84, 94 };
+
+        /// <summary>Along the points (x, y, x, y...) in order of x, level beyond their ends.</summary>
+        private static double Along(int[] points, int x)
+        {
+            if (x <= points[0])
+                return points[1];
+            for (int i = 2; i < points.Length; i += 2)
+                if (x <= points[i])
+                    return points[i - 1] + (points[i + 1] - points[i - 1]) * (double)(x - points[i - 2]) / (points[i] - points[i - 2]);
+            return points[points.Length - 1];
         }
 
         /// <summary>

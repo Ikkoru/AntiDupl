@@ -569,19 +569,6 @@ namespace AntiDupl.NET.WinForms
             cells[(int)ResultsListView.ColumnsTypeVertical.Quality].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
         }
 
-        /// <summary>
-        /// Which image of the pair has the lower JPEG quality: 1, 2, or 0 when
-        /// they are equal or either is not a JPEG (a quality says nothing then).
-        /// </summary>
-        private static int LowerQuality(CoreResult result)
-        {
-            if (result.first.jpegQuality <= 0 || result.second.jpegQuality <= 0)
-                return 0;
-            if (result.first.jpegQuality < result.second.jpegQuality)
-                return 1;
-            return result.first.jpegQuality > result.second.jpegQuality ? 2 : 0;
-        }
-
         private void SetDuplPairToRowHorizontal(DataGridViewCellCollection cells, CoreResult result)
         {
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Type].Value = m_duplPairHorizontalIcon;

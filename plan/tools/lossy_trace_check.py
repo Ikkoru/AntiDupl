@@ -46,7 +46,7 @@ EXPECTED = [
     ("from-webp-q95.png", TRACE, ("WebP in LL", "WebP? in LL")),
     ("from-webp-q80-lossless.webp", TRACE, ("WebP in LL", "WebP? in LL")),
     ("from-jpeg-q85.png", NONE, ("q85 in LL", "q84 in LL", "q86 in LL")),
-    ("lossy-q80.webp", UNREAD, ("lossy?",)),
+    ("lossy-q80.webp", UNREAD, ("WebP q80",)),
     ("jpeg-q90.jpg", UNREAD, ("q90",)),
     ("small-from-webp-q80.png", NONE, ("lossless",)),
 ]

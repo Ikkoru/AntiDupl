@@ -9,12 +9,17 @@ copy (plan/08-lower-quality.md).
         intra picture; each compared with the original as chroma_layout.py
         does. The quantiser is read from the file's header
         (codec_header.py), or is the one set, for HEVC. Pictures already
-        in out.tsv are skipped.
-    codec_quality.py report out.tsv chroma-layout.tsv
+        in out.tsv are skipped. --low-jpeg: instead of those, 4:4:4 JPEGs
+        at LOW_JPEG, below chroma_layout.py's lowest quality.
+    codec_quality.py report out.tsv chroma-layout.tsv low-jpeg.tsv
         Per format and quantiser, the 4:4:4 JPEG quality whose file is as
         close to the original (SSIMULACRA2 and Butteraugli's 3-norm, read
-        along the picture's own JPEG curve in chroma_layout.py's table):
-        the median and the 10th and 90th percentile. Then the mark for the
+        along the picture's own JPEG curve in the two JPEG tables): the
+        median and the 10th and 90th percentile. The estimate is
+        SSIMULACRA2's: the colour conversion of libavif and of ffmpeg
+        moves the whole picture by about half a level, which no one sees
+        and Butteraugli rates as a JPEG's q80, even where the codec loses
+        nothing. Then the mark for the
         worse copy: over every pair of a file of one format and a file of
         another, of one picture, how many the estimates' order gets wrong,
         by how far apart the two estimates must be.
@@ -37,6 +42,7 @@ import chroma_layout as cl  # noqa: E402
 import codec_header  # noqa: E402
 
 QUALITIES = (20, 30, 40, 50, 60, 70, 75, 80, 85, 90, 95, 100)
+LOW_JPEG = (5, 10, 15, 20, 25, 30, 35, 40, 45)
 QPS = (8, 12, 16, 18, 20, 22, 24, 26, 28, 30, 33, 36, 40)
 FIELDS = ["case", "codec", "set", "quantiser", "own", "bytes", "butteraugli_max", "butteraugli_3norm", "ssimulacra2"]
 
@@ -66,7 +72,7 @@ def hevc(ref, test, stream, qp):
 
 
 def one_original(job):
-    case, path, tools = job
+    case, path, tools, low_jpeg = job
     im = crop(path)
     rows = []
     with tempfile.TemporaryDirectory(dir=os.environ.get("TEMP"), ignore_cleanup_errors=True) as tmp:
@@ -82,6 +88,13 @@ def one_original(job):
             except (ValueError, IndexError):
                 print("no score:", case, codec, setting, file=sys.stderr, flush=True)
 
+        if low_jpeg:
+            for quality in LOW_JPEG:
+                buf = io.BytesIO()
+                im.save(buf, "JPEG", quality=quality, subsampling=0)
+                Image.open(buf).convert("RGB").save(test, compress_level=1)
+                score("jpeg444", quality, quality, quality, buf.tell())
+            return rows
         for codec, form, options in (("webp", "WEBP", {}), ("avif420", "AVIF", {"subsampling": "4:2:0", "max_threads": 1}),
                                      ("avif444", "AVIF", {"subsampling": "4:4:4", "max_threads": 1})):
             for quality in QUALITIES:
@@ -102,7 +115,7 @@ def make(a):
             folder = os.path.join(root, case)
             found = [f for f in os.listdir(folder) if os.path.splitext(f)[0] == "original"] if os.path.isdir(folder) else []
             if found:
-                jobs.append((case, os.path.join(folder, found[0]), a.libjxl))
+                jobs.append((case, os.path.join(folder, found[0]), a.libjxl, a.low_jpeg))
     done = set()
     if os.path.exists(a.out):
         with open(a.out, encoding="utf-8", newline="") as f:
@@ -146,6 +159,9 @@ def report(a):
     jpeg = defaultdict(list)
     for r in load(a.jpeg):
         jpeg[r["case"]].append(r)
+    for r in load(a.low_jpeg):
+        if r["case"] in jpeg:
+            jpeg[r["case"]].append(dict(r, layout="444", quality=r["set"]))
     files = [r for r in load(a.table) if r["case"] in jpeg]
     curves = {(case, m): {int(r["quality"]): float(r[m]) for r in rs if r["layout"] == "444"}
               for case, rs in jpeg.items() for m, _ in METRICS}
@@ -164,7 +180,7 @@ def report(a):
             both = [(x + y) / 2 for x, y in zip(*found.values())]
             own = sorted({int(r["own"]) for r in groups[q] if r["own"]})
             if len(both) >= 10:
-                points.append((q, statistics.median(both)))
+                points.append((q, statistics.median(found["ssimulacra2"])))
             cells = [f"{m:.0f} ({lo:.0f}-{hi:.0f})" for m, lo, hi in (spread(v) for v in (*found.values(), both))]
             print(f"| {q} | {own[0] if own else ''}{'-' + str(own[-1]) if len(own) > 1 else ''} | " + " | ".join(cells) + f" | {len(both)}")
         equal[codec] = points
@@ -216,9 +232,11 @@ def main():
     m.add_argument("sets", nargs="+")
     m.add_argument("--libjxl", required=True)
     m.add_argument("--workers", type=int, default=8)
+    m.add_argument("--low-jpeg", action="store_true")
     r = sub.add_parser("report")
     r.add_argument("table")
     r.add_argument("jpeg")
+    r.add_argument("low_jpeg")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     (make if a.mode == "make" else report)(a)

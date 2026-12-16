@@ -22,17 +22,17 @@ step, and rounding gives it back. How it is read:
   so the file's own shows as a sharp drop in misses at the coarsest
   quality that fits (luma_quality); one quality for both tables is tried
   first, as encoders nearly always use one.
-* Where no IJG quality drops so, the other tables real JPEGs carry are
-  tried the same way (jpeg_tables.tsv, saved by jpeg_tables.py): the
-  coarsest pair that fits and that a slightly coarser one doesn't
+* The other tables real JPEGs carry are tried the same way
+  (jpeg_tables.tsv, saved by jpeg_tables.py), and taken where one misses
+  fewer pixels than the IJG quality found, or none was found
   (known_tables). Where none of those does, each step is read on its own
   from the spacing of its coefficients (read_steps), and the table taken
   if it passes the same test. A step whose coefficients are all zero
   cannot be read and is set by the steps around it.
 
 The finer steps of high qualities drown in the rounding (plan 08 says from
-where). Blocks the decoder clipped at 0 or 255 come back with errors. A decoder with another IDCT (libjpeg's fast one) is not
-read reliably.
+where). Blocks the decoder clipped at 0 or 255 come back with errors. A
+decoder with another IDCT (libjpeg's fast one) is not read reliably.
 
     py -3 jpeg_from_pixels.py <in.png> <out.jpg> --exe <jpegcoef.exe>
         [--sampling auto|444|fancy|nearest] [--tables <reference.jpg>] [--report]
@@ -295,19 +295,17 @@ def drops(win, ty, tc, misfit):
 
 
 def known_tables(wins):
-    """Of the saved pairs, (misfit, candidate, luma, chroma) of the
-    coarsest that fits; None without one. wins: the candidates of
-    rebuild."""
-    best = None
-    for c in wins:
-        for ty, tc in jpeg_tables.load():
-            coarse = float(np.log(ty).sum() + np.log(tc).sum())
-            if best is not None and coarse <= best[0]:
-                continue
-            misfit = joint_misfit(c[4], ty, tc)
-            if drops(c[4], ty, tc, misfit):
-                best = (coarse, misfit, c, ty, tc)
-    return best and best[1:]
+    """Of the saved pairs that fit, (misfit, candidate, luma, chroma) of
+    the one with the fewest misses: a table close to the file's, or that
+    of an earlier, stronger save, can pass the test as well. None without
+    one. wins: the candidates of rebuild."""
+    def one(job):
+        c, (ty, tc) = job
+        misfit = joint_misfit(c[4], ty, tc)
+        return (misfit, c, ty, tc) if drops(c[4], ty, tc, misfit) else None
+    with ThreadPoolExecutor(THREADS) as pool:
+        found = [f for f in pool.map(one, [(c, pair) for c in wins for pair in jpeg_tables.load()]) if f]
+    return min(found, key=lambda f: f[0]) if found else None
 
 
 def read_steps(coefs, std, noise):
@@ -462,16 +460,17 @@ def read_tables(cands):
         return None if quality is None or quality > TOP_QUALITY else (quality, curve[quality - 1])
     with ThreadPoolExecutor(THREADS) as pool:
         found = [(r, c) for r, c in zip(pool.map(one, fitting), fitting) if r]
+    other = known_tables(fitting)
     if found:
         # Any layout fits with a fine enough table: the file's own is the
         # one that fits with the coarsest.
-        (quality, _), c = min(found, key=lambda f: f[0])
-        return quality, c, ijg_table(STD_LUMA, quality), ijg_table(STD_CHROMA, quality)
-    for name, find in (("known", known_tables), ("read", steps_read)):
-        other = find(fitting)
-        if other is not None:
-            return (name, *other[1:])
-    return None
+        (quality, misfit), c = min(found, key=lambda f: f[0])
+        if other is None or misfit <= other[0]:
+            return quality, c, ijg_table(STD_LUMA, quality), ijg_table(STD_CHROMA, quality)
+    name = "known"
+    if other is None:
+        name, other = "read", steps_read(fitting)
+    return other and (name, *other[1:])
 
 
 # Above it, the steps of 1 and 2 fit any picture.

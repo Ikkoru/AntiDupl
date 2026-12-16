@@ -6,7 +6,7 @@ Usage:
                           [--details] [--collect-threads N] [--compare-threads N]
                           [--transformed]
                           [--images FILE] [--butteraugli-size N] [--frame N]
-                          [--any-ratio] [--shifted] [--compare-hardlinks]
+                          [--any-ratio] [--across] [--shifted] [--compare-hardlinks]
 
 DLL_DIR     folder holding AntiDupl.dll (e.g. bin\\Release of a build)
 USER_DIR    the engine's user folder (settings, image database); created if
@@ -50,6 +50,7 @@ SEARCH_DIR  folders to search (subfolders included), with compare-inside-one-
 --frame N   Ignore frame width in % (AntiDupl's 0 to 12; default 0)
 --any-ratio leaves the core's default "same aspect ratio only" filter off, as
             the user's settings do; crops and new canvases need it
+--across    compare images of different search folders only
 --compare-hardlinks  turns off "Do not compare hardlinked duplicates"
 --shifted   also search shifted copies ("Search shifted image dupls"; mean
             square and SSIM only)
@@ -250,6 +251,8 @@ def result_layout(extra, tail):
 # with more, only the right length finds the second result where it is. So
 # the longer layouts are tried first, on two results.
 COMPRESSION = {1: "lossy?", 3: "palette", 4: "lossless"}
+# The formats whose own quality the core reads, as the GUI names them.
+CODEC = {14: "WebP", 15: "HEIC", 16: "AVIF"}
 RESULT_LAYOUTS = (result_layout(6, 4), result_layout(6, 2), result_layout(4, 2), result_layout(5, 2), result_layout(4, 1), result_layout(5, 1),
                   result_layout(4, 0), result_layout(5, 0), result_layout(0, 0))
 CHROMA = {11: "4:4:4", 21: "4:2:2", 12: "4:4:0", 22: "4:2:0", 41: "4:1:1", 42: "4:1:0"}
@@ -379,6 +382,7 @@ def main():
     ap.add_argument("--butteraugli-size", type=int)
     ap.add_argument("--frame", type=int, default=0)
     ap.add_argument("--any-ratio", action="store_true")
+    ap.add_argument("--across", action="store_true")
     ap.add_argument("--shifted", action="store_true")
     ap.add_argument("--compare-hardlinks", action="store_true")
     ap.add_argument("--paths", action="store_true")
@@ -442,6 +446,7 @@ def main():
         cmp_.thresholdDifference = a.threshold if isinstance(cmp_, DOUBLE_LAYOUTS) else int(a.threshold)
         cmp_.algorithmComparing = a.algorithm
         cmp_.compareInsideOneFolder = 1
+        cmp_.compareInsideOneSearchPath = 0 if a.across else 1
         cmp_.checkOnEquality = 1
         cmp_.transformedImage = 1 if a.transformed else 0
         if a.any_ratio:
@@ -667,6 +672,7 @@ def main():
                         # As the GUI shows it; empty for a build without the fields.
                         c = getattr(i, "compression", 0)
                         q = (("q" if i.jpegQualityStandard else "~q") + str(i.jpegQuality)) if c == 2 \
+                            else f"{CODEC[i.type]} q{i.jpegQuality}" if c == 1 and i.type in CODEC and i.jpegQuality > 0 \
                             else COMPRESSION.get(c, "")
                         if getattr(i, "jpegTrace", 0) > 0 and (c == 4 or i.jpegTrace <= i.jpegQuality - 5):
                             q = f"q{i.jpegTrace} in " + ("LL" if c == 4 else q)

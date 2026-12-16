@@ -11,8 +11,10 @@ build   from explained_residual.py's table of the layer set (a picture,
         that changed), for the variants whose plain score is at most
         --score: a window of WINDOW of each side that holds as much of the
         change as it can, cut from the variant and from the base and saved
-        in each of WAYS, beside a copy of the base (whole.png), so that the
-        search takes the out folder alone. Skipped for files that exist.
+        in each of WAYS under crops, and a copy of the base under whole, so
+        that a search across the two folders scores each crop against the
+        whole pictures and not against the other crops. Skipped for files
+        that exist.
 report  per way and class (copy: the base's window against the base;
         version: the variant's against the base): how many pairs the
         search shows, how many of them through the explanation, and how
@@ -20,8 +22,8 @@ report  per way and class (copy: the base's window against the base;
         pairs whose mark is wrong for the class.
 
 The search:
-    py -3 core_search.py <bin> <user folder> <out folder> --algorithm 5
-        --threshold 12 --paths --any-ratio --min-size 1 --max-size 99999
+    py -3 core_search.py <bin> <user folder> <out>/whole <out>/crops
+        --across --algorithm 5 --threshold 12 --paths --any-ratio --min-size 1 --max-size 99999
         --tsv core.tsv
 
 The out folder gets a CACHEDIR.TAG: all of it can be built again.
@@ -95,6 +97,7 @@ def build(a):
     if not os.path.exists(tag):
         with open(tag, "w", encoding="ascii", newline="\n") as f:
             f.write("Signature: 8a477f597d28d172789f06886806bc55\n# rebuilt by crop_variants.py build\n")
+    os.makedirs(os.path.join(a.out, "whole"), exist_ok=True)
     jobs, pairs, based = [], [], set()
     for r in rows(a.table):
         if r["kind"] != "as-built" or r.get("skip"):
@@ -103,9 +106,8 @@ def build(a):
         if score > a.score:
             continue
         corner = window(int(r["width"]), int(r["height"]), [int(v) for v in r["bbox"].split(",")])
-        folder = os.path.join(a.out, r["case"])
-        whole = os.path.join(folder, "whole.png")
-        os.makedirs(folder, exist_ok=True)
+        folder = os.path.join(a.out, "crops", r["case"])
+        whole = os.path.join(a.out, "whole", r["case"] + ".png")
         name = os.path.splitext(os.path.basename(r["variant"]))[0]
         jobs.append((r["b"], corner, folder, name))
         pairs += [(f"{r['case']}/{name}.{way}", whole, os.path.join(folder, f"{name}.{way}"), "version", way, score)
