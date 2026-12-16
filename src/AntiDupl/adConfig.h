@@ -231,6 +231,14 @@ namespace ad
     // Above this scale the larger image is area-reduced before it is warped:
     // bicubic sampling alone aliases as it shrinks.
     const double ALIGN_REDUCE_SCALE = 1.02;
+    // Where a pair's marks are read, its transform is fitted again on the
+    // files' pixels: so many times at most, until a step moves no corner by
+    // a hundredth of a pixel; a step of more than a few pixels is a misfit.
+    // A transform within the last of whole pixels is tried as whole pixels.
+    const int ALIGN_FILE_PASSES = 4;
+    const double ALIGN_FILE_STEP = 0.01;
+    const double ALIGN_FILE_REACH = 8;
+    const double ALIGN_FILE_WHOLE = 0.5;
     // Pixels at the working size a plain resize may be off by for the
     // highlighting not to bother aligning.
     const double ALIGN_STRETCH_TOLERANCE = 0.25;

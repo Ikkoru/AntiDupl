@@ -1287,6 +1287,61 @@ namespace ad
         return jxl::ButteraugliScoreFromDiffmap(diffmap);
     }
 
+    // The furthest any corner of a picture goes from one transform to
+    // another.
+    static double CornersApart(const TAffine & first, const TAffine & second, size_t width, size_t height)
+    {
+        double furthest = 0;
+        for (int corner = 0; corner < 4; ++corner)
+        {
+            const double x = corner & 1 ? double(width) : 0, y = corner & 2 ? double(height) : 0;
+            const double dx = (first.a - second.a) * x + (first.b - second.b) * y + first.c - second.c;
+            const double dy = (first.d - second.d) * x + (first.e - second.e) * y + first.f - second.f;
+            furthest = std::max(furthest, sqrt(dx * dx + dy * dy));
+        }
+        return furthest;
+    }
+
+    // A transform fitted on the working images, made exact on the files'
+    // own pixels: measure(t, error) lays the pair out by t and says how the
+    // two still lie apart. A hundredth of a pixel matters here: what a
+    // fraction of one leaves along every line is as strong as a faint
+    // edit. A crop cut out without resizing lies on whole pixels, and laid
+    // so it is the original's bytes.
+    template<class TMeasure> static TAffine RefineOnFiles(TMeasure measure, const TAffine & fitted, size_t width, size_t height)
+    {
+        TAffine best = fitted;
+        double least;
+        TAffine shift = measure(best, least);
+        if (least < 0)
+            return fitted;
+        for (int pass = 0; pass < ALIGN_FILE_PASSES; ++pass)
+        {
+            const TAffine next = best.After(shift);
+            const double moved = CornersApart(next, best, width, height);
+            if (moved > ALIGN_FILE_REACH)
+                break;
+            double error;
+            const TAffine further = measure(next, error);
+            if (error < 0 || error >= least)
+                break;
+            best = next;
+            least = error;
+            shift = further;
+            if (moved < ALIGN_FILE_STEP)
+                break;
+        }
+        const TAffine whole = { 1, 0, floor(best.c + 0.5), 0, 1, floor(best.f + 0.5) };
+        if (CornersApart(whole, best, width, height) < ALIGN_FILE_WHOLE)
+        {
+            double error;
+            measure(whole, error);
+            if (error >= 0 && error <= least)
+                best = whole;
+        }
+        return best;
+    }
+
     // ComputeExplained's scores for two pictures laid over each other, on
     // what they share. A crop's own program cut and reduced the picture at
     // the files' sizes, while the working images are two area averages on
@@ -1385,28 +1440,52 @@ namespace ad
         const TView target = toSize(copy, copySized);
 
         const bool reduce = fineScale > ALIGN_REDUCE_SCALE;
+        const auto reduceBy = [&](int filter, TView & reduced)
+        {
+            reduced.Recreate(std::max<size_t>(8, size_t(source.width / fineScale + 0.5)),
+                std::max<size_t>(8, size_t(source.height / fineScale + 0.5)), TView::Bgr24);
+            Reduce(source, reduced, TReduceFilter(filter));
+        };
+        // The finer file, reduced or as it is, on the coarser one's pixels
+        // by t, then at the size wanted; held is what the result points at.
+        const auto lay = [&](const TView & from, const TAffine & t, TView & held)
+        {
+            TView warped(copy.width, copy.height, TView::Bgr24);
+            WarpBicubic(from.data, from.width, from.height, from.stride, 3,
+                Rescale(source.width, source.height, from.width, from.height).After(t),
+                warped.data, warped.width, warped.height, warped.stride);
+            TView region = toSize(warped, held);
+            if (held.data == NULL)
+                held.Swap(warped);
+            return region;
+        };
+
+        TView lanczos; // the reduction most programs' is nearest to
+        const TAffine refined = RefineOnFiles([&](const TAffine & t, double & error)
+            {
+                TView held;
+                if (reduce && lanczos.data == NULL)
+                    reduceBy(REDUCE_LANCZOS, lanczos);
+                const TView region = lay(reduce ? lanczos : source, t, held);
+                TAffine shift;
+                error = ResidualShift(region.data, region.stride, target.data, target.stride, region.width, region.height,
+                    double(x0), double(y0), shift);
+                const TAffine toFull = Rescale(w, h, copy.width, copy.height);
+                return toFull.After(shift).After(toFull.Inverse());
+            }, toFine, copy.width, copy.height);
+
         TView laid[REDUCE_FILTER_COUNT];
         TView start, back;
         double least = -1;
         for (int filter = 0; filter < (reduce ? REDUCE_FILTER_COUNT : 1); ++filter)
         {
             TView reduced;
-            const TView * pReduced = &source;
-            TAffine t = toFine;
-            if (reduce)
-            {
-                reduced.Recreate(std::max<size_t>(8, size_t(source.width / fineScale + 0.5)),
-                    std::max<size_t>(8, size_t(source.height / fineScale + 0.5)), TView::Bgr24);
-                Reduce(source, reduced, TReduceFilter(filter));
-                t = Rescale(source.width, source.height, reduced.width, reduced.height).After(t);
-                pReduced = &reduced;
-            }
-            TView warped(copy.width, copy.height, TView::Bgr24);
-            WarpBicubic(pReduced->data, pReduced->width, pReduced->height, pReduced->stride, 3, t,
-                warped.data, warped.width, warped.height, warped.stride);
-            TView candidate = toSize(warped, laid[filter]);
-            if (laid[filter].data == NULL)
-                laid[filter].Swap(warped); // the region is of this view
+            const TView * pReduced = reduce ? &reduced : &source;
+            if (reduce && filter == REDUCE_LANCZOS)
+                pReduced = &lanczos;
+            else if (reduce)
+                reduceBy(filter, reduced);
+            TView candidate = lay(*pReduced, refined, laid[filter]);
             const double error = reduce ? FitFilters(candidate, target, NULL) : 0;
             if (least < 0 || error < least)
             {

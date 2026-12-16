@@ -1086,6 +1086,132 @@ namespace ad
         }
     }
     //-------------------------------------------------------------------------
+    // Solves the n normal equations m * out = m's last column.
+    static bool SolveNormal(std::vector<std::vector<double> > & m, std::vector<double> & out)
+    {
+        const size_t n = m.size();
+        for (size_t i = 0; i < n; ++i)
+        {
+            size_t pivot = i;
+            for (size_t k = i + 1; k < n; ++k)
+            {
+                if (fabs(m[k][i]) > fabs(m[pivot][i]))
+                    pivot = k;
+            }
+            if (fabs(m[pivot][i]) < 1e-9)
+                return false;
+            m[i].swap(m[pivot]);
+            for (size_t k = 0; k < n; ++k)
+            {
+                if (k == i)
+                    continue;
+                const double factor = m[k][i] / m[i][i];
+                for (size_t j = i; j <= n; ++j)
+                    m[k][j] -= factor * m[i][j];
+            }
+        }
+        out.resize(n);
+        for (size_t i = 0; i < n; ++i)
+            out[i] = m[i][n] / m[i][i];
+        return true;
+    }
+
+    double ResidualShift(const uint8_t * laid, ptrdiff_t laidStride, const uint8_t * fixed, ptrdiff_t fixedStride,
+        size_t width, size_t height, double left, double top, TAffine & shift)
+    {
+        shift = TAffine{ 1, 0, 0, 0, 1, 0 };
+        if (width < 16 || height < 16)
+            return -1;
+        std::vector<float> from(width * height), to(width * height);
+        for (size_t y = 0; y < height; ++y)
+        {
+            const uint8_t * p = laid + ptrdiff_t(y) * laidStride;
+            const uint8_t * q = fixed + ptrdiff_t(y) * fixedStride;
+            for (size_t x = 0; x < width; ++x, p += 3, q += 3)
+            {
+                from[y * width + x] = 0.114f * p[0] + 0.587f * p[1] + 0.299f * p[2];
+                to[y * width + x] = 0.114f * q[0] + 0.587f * q[1] + 0.299f * q[2];
+            }
+        }
+
+        // fixed = gain * (laid + slope . motion) + offset. The unknowns: the
+        // six of the motion, then gain - 1 and offset; x and y from the
+        // middle, in halves of the longer side, so that the equations stay
+        // well scaled.
+        const size_t N = 8;
+        const double half = std::max(width, height) / 2.0, cx = width / 2.0, cy = height / 2.0;
+        std::vector<double> solution(N, 0.0);
+        double limit = 1e9, mean = -1;
+        for (int pass = 0; pass < 4; ++pass)
+        {
+            std::vector<std::vector<double> > m(N, std::vector<double>(N + 1, 0.0));
+            // The differences left after the last pass on pixels with a
+            // slope, which the motion is read from, by quarters of a level.
+            std::vector<size_t> histogram(1024, 0);
+            size_t sloped = 0;
+            double sum = 0;
+            const double gain = 1 + solution[6], offset = solution[7];
+            for (size_t y = 1; y + 1 < height; ++y)
+            {
+                const float * f = &from[y * width];
+                const float * t = &to[y * width];
+                const double v = (y - cy) / half;
+                for (size_t x = 1; x + 1 < width; ++x)
+                {
+                    // The slopes of both pictures' mean: halves the error
+                    // either one's leaves.
+                    const double dx = (f[x + 1] - f[x - 1] + t[x + 1] - t[x - 1]) / 4;
+                    const double dy = (f[x + width] - f[x - ptrdiff_t(width)] + t[x + width] - t[x - ptrdiff_t(width)]) / 4;
+                    const double u = (x - cx) / half;
+                    const double row[N] = { dx * u, dx * v, dx, dy * u, dy * v, dy, f[x], 1 };
+                    const double apart = t[x] - f[x];
+                    double rest = apart;
+                    for (size_t i = 0; i < N; ++i)
+                        rest -= row[i] * solution[i];
+                    const double size = fabs(rest);
+                    if (dx * dx + dy * dy > 16)
+                    {
+                        ++histogram[std::min<size_t>(1023, size_t(size * 4))];
+                        ++sloped;
+                    }
+                    sum += fabs(t[x] - gain * f[x] - offset);
+                    const double weight = size <= limit ? 1 : limit / size;
+                    for (size_t i = 0; i < N; ++i)
+                    {
+                        const double w = weight * row[i];
+                        for (size_t j = i; j < N; ++j)
+                            m[i][j] += w * row[j];
+                        m[i][N] += w * apart;
+                    }
+                }
+            }
+            if (pass == 3)
+                mean = sum / ((width - 2.0) * (height - 2.0));
+            if (sloped < 256)
+                return -1;
+            if (pass == 3)
+                break;
+            size_t seen = 0, median = 0;
+            for (; median < 1023 && (seen += histogram[median]) * 2 < sloped; ++median);
+            limit = std::max(0.5, 2 * (median + 0.5) / 4);
+            for (size_t i = 0; i < N; ++i)
+                for (size_t j = 0; j < i; ++j)
+                    m[i][j] = m[j][i];
+            if (!SolveNormal(m, solution))
+                return -1;
+        }
+
+        // From the units above to pixels, counted from (left, top).
+        const double * s = solution.data();
+        shift.a = 1 + s[0] / half;
+        shift.b = s[1] / half;
+        shift.d = s[3] / half;
+        shift.e = 1 + s[4] / half;
+        shift.c = s[2] - (shift.a - 1) * (cx + left) - shift.b * (cy + top);
+        shift.f = s[5] - shift.d * (cx + left) - (shift.e - 1) * (cy + top);
+        return mean;
+    }
+    //-------------------------------------------------------------------------
     // Keys' cubic with a = -0.75, the one OpenCV's bicubic uses.
     static inline void CubicWeights(double t, float * w)
     {

@@ -193,6 +193,17 @@ namespace ad
     // difference. Byte channels, interleaved; the edges repeat.
     void WarpBicubic(const uint8_t * moving, size_t movingWidth, size_t movingHeight, ptrdiff_t movingStride,
         size_t channels, const TAffine & transform, uint8_t * dst, size_t dstWidth, size_t dstHeight, ptrdiff_t dstStride);
+
+    // How two pictures of one size, laid over each other up to a fraction
+    // of a pixel, still lie apart: fixed(x, y) is nearest laid(shift(x, y)),
+    // x and y counted from (left, top). BGR bytes. A least-squares step over
+    // every pixel, a change of brightness and contrast taken off with it
+    // and large differences, an edit's, held back: far finer than the
+    // patches of RefineTransform. Returns the mean difference of the two as
+    // they lie, brightness and contrast taken off, in grey levels; negative
+    // where the pictures hold too little to tell.
+    double ResidualShift(const uint8_t * laid, ptrdiff_t laidStride, const uint8_t * fixed, ptrdiff_t fixedStride,
+        size_t width, size_t height, double left, double top, TAffine & shift);
     //-------------------------------------------------------------------------
 }
 #endif//__adAlign_h__
