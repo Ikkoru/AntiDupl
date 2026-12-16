@@ -41,7 +41,7 @@ namespace AntiDupl.NET.WinForms
     /// variant marks say that a pair scoring like a copy may be a variant
     /// (a copy to look at twice, whatever its score); they also decide
     /// which pairs the list shows (ResultsFilter). plan/tools/tile_cases.py
-    /// has the tile rules a second time.
+    /// has the tile rules a second time, explained_peak.py the peak's.
     /// </summary>
     public static class ResultMarks
     {
@@ -60,9 +60,14 @@ namespace AntiDupl.NET.WinForms
         /// <summary>
         /// CoreResult.peak, measured on copies and versions that score
         /// alike: over it are most versions and few copies, mostly strongly
-        /// compressed or small ones.
+        /// compressed or small ones. A pair whose shown difference is at
+        /// most PEAK_LOW_DIFFERENCE can hardly stand that far above the rest
+        /// of its own map, so a lower limit holds for it: it marks more of
+        /// the faint variants there, and more copies with them.
         /// </summary>
         public const double PEAK_LIMIT = 2.0;
+        public const double PEAK_LOW_LIMIT = 1.4;
+        public const double PEAK_LOW_DIFFERENCE = 5.0;
         // CoreResult.sharedTiles and largestDifference. Saving a picture
         // again changes every tile, unless the settings are the same: then
         // what differs, differs by a few levels.
@@ -77,7 +82,7 @@ namespace AntiDupl.NET.WinForms
 
         public static bool Peak(CoreResult result)
         {
-            return result.peak > PEAK_LIMIT;
+            return result.peak > (result.difference <= PEAK_LOW_DIFFERENCE ? PEAK_LOW_LIMIT : PEAK_LIMIT);
         }
 
         public static bool Part(CoreResult result)

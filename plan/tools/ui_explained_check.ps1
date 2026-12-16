@@ -93,8 +93,9 @@ $plain = if ($line -match '"plain":([0-9.]+)') { [double]$Matches[1] } else { 0 
 $difference = if ($line -match '"difference":([0-9.]+)') { [double]$Matches[1] } else { -1 }
 $read = if ($line -match '"peak":([0-9.]+)') { [double]$Matches[1] } else { 0 }
 if ($peak) {
-    # 2: ResultMarks.PEAK_LIMIT
-    "{0} (4) the decision's line: difference {1}, peak {2}" -f $(if ($line -and $read -gt 2 -and $difference -ge 0) { 'PASS' } else { 'FAIL' }), $difference, $read
+    # ResultMarks.PEAK_LIMIT, and PEAK_LOW_LIMIT up to PEAK_LOW_DIFFERENCE
+    $limit = if ($difference -le 5) { 1.4 } else { 2 }
+    "{0} (4) the decision's line: difference {1}, peak {2}" -f $(if ($line -and $read -gt $limit -and $difference -ge 0) { 'PASS' } else { 'FAIL' }), $difference, $read
 } else {
     "{0} (4) the decision's line: difference {1}, plain {2}" -f $(if ($line -and $plain -gt $difference -and $difference -ge 0) { 'PASS' } else { 'FAIL' }), $difference, $plain
 }

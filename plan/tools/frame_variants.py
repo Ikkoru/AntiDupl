@@ -28,7 +28,7 @@ report   per search and limit, over the folders that search's tables
          are there for (in any of the out dirs): the variant pairs shown,
          by how far apart the two frames are, and the same-bytes pairs
          shown; for Butteraugli also those an explanation brought in and
-         those with a peak reading over PEAK_LIMIT (the core's "!").
+         those with the peak mark (explained_peak.marked, the list's "!").
          --pairs writes every variant pair a search shows, as
          exact_part.py's pair list (a and b relative to the set's folder).
          --tiles (the tiles table) adds how many of the shown pairs share
@@ -56,6 +56,7 @@ from collections import Counter, defaultdict
 import numpy as np
 
 import exact_part
+import explained_peak
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMMON = ["--any-ratio", "--max-size", "99999", "--paths"]
@@ -69,7 +70,6 @@ SEARCHES = {
     "ssim128": (["--algorithm", "1", "--size", "128"], (1, 5)),
     "ssim32": (["--algorithm", "1", "--size", "32"], (5,)),
 }
-PEAK_LIMIT = 2.0
 DISTANCES = ((1, 1, "next frame"), (2, 5, "2 to 5 apart"), (6, 10**9, "6 or more"))
 SHARES = (0.5, 0.8, 0.95)
 CROSS_STEP = 10
@@ -216,10 +216,11 @@ def report(a):
             print(f"  {label}: {len(part)}")
         if name == "butteraugli":
             explained = [v for v in versions if v[3]["plain"]]
-            marked = [v for v in versions if v[3]["peak"] and float(v[3]["peak"]) > PEAK_LIMIT]
+            marked = [v for v in versions if v[3]["peak"]
+                      and explained_peak.marked(float(v[3]["difference"]), float(v[3]["peak"]))]
             read_at_all = [v for v in versions if v[3]["peak"]]
             values = sorted(float(v[3]["difference"]) for v in versions)
-            print(f"  through an explanation: {len(explained)}; marked (peak over {PEAK_LIMIT:g}): {len(marked)},"
+            print(f"  through an explanation: {len(explained)}; with the peak mark: {len(marked)},"
                   f" not marked: {len(versions) - len(marked)} ({len(versions) - len(read_at_all)} without a reading)")
             if values:
                 print("  scores: lowest %.2f, tenth %.2f, median %.2f" % (

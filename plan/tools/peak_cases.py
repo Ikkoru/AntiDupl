@@ -11,8 +11,9 @@ sharpened one). Searches them at the highest
 threshold the core takes, so that every pair is in the results by its
 plain score, and reads each pair's peak.
 
-  PASS  a copy whose peak is at or under LIMIT (no mark), an edit whose
-        peak is over it (marked)
+  PASS  a copy whose peak is at or under the mark's limit for its score
+        (explained_peak.marked; no mark), an edit whose peak is over it
+        (marked)
   FAIL  a copy marked, an edit not marked
 
 Listed with their reading, not tested:
@@ -45,8 +46,8 @@ from PIL import Image, ImageEnhance, ImageFilter
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import explained_cases as ec  # noqa: E402
+import explained_peak as ep  # noqa: E402
 
-LIMIT = 2.0   # the GUI's ResultMarks.PEAK_LIMIT
 EDIT_ALONE = 6.0
 VARIANTS = ("-reduced", "-sharpened", "-both-large")
 # A copy's size over the search's working size (--butteraugli-size 768),
@@ -155,7 +156,7 @@ def main():
                   f"{plain.get(alone, (0,))[0]:.2f}: not tested")
             continue
         tested += 1
-        ok = (peak > LIMIT) == (kind == "edit")
+        ok = ep.marked(score, peak) == (kind == "edit")
         failures += not ok
         print(f"{'PASS' if ok else 'FAIL'}  {name:30} score {score:6.2f}, peak {peak:6.2f}")
 

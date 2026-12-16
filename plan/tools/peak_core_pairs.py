@@ -3,7 +3,7 @@ the research tool's reading of the same pairs
 (plan/10-explained-residual-core.md, the peak mark).
 
     py -3 peak_core_pairs.py <mode> pairs.tsv core.tsv [--table tool.tsv]
-          [--limit 2] [--out out.tsv]
+          [--limit 2] [--low 1.4] [--out out.tsv]
 
 mode       explained_peak.py's: says which of the list's rows are copies
            and which versions (layers, runs, labels, study, wide)
@@ -17,7 +17,8 @@ core.tsv   core_search.py --tsv --paths of a search over the pairs' files
 --out      per pair the core shows: id, class, difference, plain, peak
 
 Prints, per class, the pairs the core shows and those it marks (a peak
-over the limit).
+over --limit, or over --low where the difference is at most
+explained_peak.LOW_SCORE; both the list's own by default).
 """
 import argparse
 import csv
@@ -44,7 +45,8 @@ def main():
     ap.add_argument("pairs")
     ap.add_argument("core")
     ap.add_argument("--table")
-    ap.add_argument("--limit", type=float, default=2.0)
+    ap.add_argument("--limit", type=float, default=ep.LIMIT)
+    ap.add_argument("--low", type=float, default=ep.LOW_LIMIT)
     ap.add_argument("--out")
     a = ap.parse_args()
     core = rows(a.core)
@@ -65,12 +67,13 @@ def main():
             continue
         peak = float(hit["peak"] or 0)
         found[c] += 1
-        marked[c] += peak > a.limit
+        limit = a.low if float(hit["difference"]) <= ep.LOW_SCORE else a.limit
+        marked[c] += peak > limit
         out.append((r["id"], c, hit["difference"], hit["plain"], hit["peak"]))
         if r["id"] in tool and not tool[r["id"]].get("skip"):
             p = ep.peak(tool[r["id"]], ("k1", "k2"))
             if p is not None:
-                agree[c, peak > a.limit, p["excess"] > a.limit] += 1
+                agree[c, peak > limit, p["excess"] > limit] += 1
     for c in sorted(listed):
         print(f"{c:8} {listed[c]:5} listed, {found[c]:5} in the core's results, {marked[c]:5} of them marked")
     if tool:

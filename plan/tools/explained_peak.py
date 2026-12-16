@@ -36,7 +36,17 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import explained_score as es  # noqa: E402
 
+# The GUI's rule for "!" (ResultMarks.PEAK_LIMIT, PEAK_LOW_LIMIT and
+# PEAK_LOW_DIFFERENCE): the limit, and the lower one for a low score.
+LIMIT = 2.0
+LOW_LIMIT = 1.4
+LOW_SCORE = 5.0
+
 PREFIXES = ("k1", "k2", "kc1", "kc2", "ck1", "ck2", "ckc1", "ckc2")
+
+
+def marked(score, excess):
+    return excess > (LOW_LIMIT if score <= LOW_SCORE else LIMIT)
 
 
 def peak(r, prefixes=PREFIXES):
