@@ -6,6 +6,31 @@ Research and designs for the fork `Ikkoru/AntiDupl` of `ermig1979/AntiDupl`, for
 
 *Table of horizontal pairs*, algorithm **SSIM**, threshold **1 %**, sorted by **Difference ascending**, reduced image size 128, *use database of image* on, *use libjpeg-turbo* on in the copied profile (the live profile has it off and its image DB emptied — workaround 1 below), compare inside one search path, 3 artist folders per scan. Hot keys: NumPad1/NumPad2 delete first/second, NumPad5 mistake, Ctrl+D external diff ("QS Compare" script). Goal: delete the worse-compressed copy, keep similar-but-distinct images.
 
+## The user's workflow
+
+The steps the user takes a folder through, in their order (the user's description, 2026-12-16). Each later step asks more attention of them than the one before. A feature or a piece of research is worth what it does for one of these steps.
+
+| Step | What the user does | With what today |
+|---|---|---|
+| 1 | Files with the same bytes: delete or hard-link | dupeGuru |
+| 2 | Files with the same pixels: delete or hard-link | the pairs shown as `0.00` |
+| 3 | The same picture at a really lower quality or resolution: delete the worse one. Where neither is better all round, keep both and link them (with the user's link-tracking tool), or delete what is not worth keeping for another reason | Perceptual at 12, then 15; the Quality column, the scale marks, the hint for the worse copy |
+| 4 | A crop identical to a part of the full picture: delete | Aligned perceptual |
+| 5 | A crop that is a lower-quality part of the full picture: delete | Aligned perceptual |
+| 6 | Edits and variants of a picture: find them, link them to each other (in time through the link-tracking tool), and delete those not worth keeping | local colour at 30, SSIM; the marks `!` (T78) and, if built, "the same but for a part" (T56) |
+
+What the user wants of the program in these steps:
+
+* **Little thought and little of their time, at many times the machine's.** They work far slower than even a very slow algorithm, and tire.
+* **The steps kept apart, erring towards the later step.** A pair pushed from an earlier step into a later one (a copy shown among the variants) costs less than the reverse (a variant among the copies), by a good margin, since a later step takes more attention anyway. What they want of step 3 is a range of scores, from 0.01 to some X, in which they can be sure there are only copies of differing quality or resolution: inside it they need not watch for a stray variant or edit. The more pairs in that range and the higher X, the more they get through at the low rate of effort.
+* **Easy to see which of a pair has the lower quality, which the lower resolution, and which pairs cannot be ranked.**
+* **Easy to see what the edit or variation is.**
+* **Later, easy to tell the link-tracking tool what is to be linked.**
+
+Two verdicts that show where the user draws the line (the workspace's `Research\real-runs\user-truth.tsv` and `Research\results\frames\README.md`): the same drawing saved twice, differing as a re-save does, is a copy, to be hard-linked once it is settled which file is the basis and kept twice until then; an animation frame with a very slight pan is a variant, kept. And a variant can be deleted all the same: for an accidental stroke, for not being the artist's own work, for not being art, for a watermark not worth having. So a deletion in the decision log does not say the pair was a copy.
+
+How far step 3's range reaches with each mark is measured by `tools/marks_range.py` ([09 § The score range without variants](09-research-audit.md#the-score-range-without-variants)).
+
 ## Decisions taken with the user
 
 | Question | Answer |
