@@ -106,6 +106,11 @@ namespace ad
         // little, or differ too much there for a score to be worth its time.
         double AlignedScore(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background);
 
+        // Explained and Peak, below, for two images laid over each other:
+        // on what both show, aligned being their AlignedScore.
+        double AlignedExplained(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background, double aligned);
+        double AlignedPeak(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background, double aligned);
+
         // The lowest score the pair gets with one image made to look like
         // the other by what saving a copy does to a picture (adExplain.h);
         // plain, the pair's Score over that background, when nothing
@@ -198,6 +203,11 @@ namespace ad
         double Compute(const TView & first, const TView & second, adTransformType transform) const;
         double ComputeExplained(TImageDataPtr pFirst, TImageDataPtr pSecond, const TView & first, const TView & second,
             adTransformType transform, const TBackground & background, double plain, bool colour, double & peak) const;
+        double AlignedReading(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background,
+            double aligned, bool colour, double & peak);
+        double ComputeAlignedReading(TImageDataPtr pFirst, TImageDataPtr pSecond, const TAffine & transform,
+            const TKeypoints & firstKeypoints, const TKeypoints & secondKeypoints, const TBackground & background,
+            double aligned, bool colour, double & peak);
         static bool Keyed(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background);
         bool Stored(const TKey & key, double & score);
         double ComputeAligned(const TView & first, const TView & second, const TAffine & transform) const;

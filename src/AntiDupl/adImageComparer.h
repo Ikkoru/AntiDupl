@@ -338,6 +338,12 @@ namespace ad
         // The score of a pair local colour lets through, for the image being
         // compared in its turn; negative when a file can't be decoded.
         virtual double Score(TImageDataPtr pSecond);
+        // The pair's explained score (TButteraugliStore::Explained), for a
+        // score over the threshold; the score itself when nothing explains
+        // it or it is over BUTTERAUGLI_EXPLAIN_CAP.
+        virtual double Explained(TImageDataPtr pSecond, double score);
+        // Where the pair's difference sits (TButteraugliStore::Peak).
+        virtual double Peak(TImageDataPtr pSecond);
         // Transparent areas ignored: local colour's masked difference as the
         // candidate test, then Butteraugli on the two laid over each other
         // (TButteraugliStore::MaskedScore).
@@ -382,12 +388,22 @@ namespace ad
         // queued for the keypoint index, and kept as this thread's own.
         virtual void Add(TImageDataPtr pImageData);
         virtual double Score(TImageDataPtr pSecond);
+        virtual double Explained(TImageDataPtr pSecond, double score);
+        virtual double Peak(TImageDataPtr pSecond);
         // Kept until Finish: the pair may align.
         virtual void TilePair(TImageDataPtr pFirst, TImageDataPtr pSecond) { m_tilePairsLater.push_back(std::make_pair(pFirst, pSecond)); }
 
     private:
+        // With the pair's plain difference and reading left in
+        // m_plainDifference and m_peak.
         bool IsAlignedPair(TImageDataPtr pFirst, TImageDataPtr pSecond, double *pDifference);
 
+        // The pair's score laid over each other, as the last Score left it;
+        // negative when it wasn't asked for or the two don't align.
+        double m_alignedScore;
+        // Whether the pair's difference is of the two laid over each other,
+        // and not of the two files as they stand.
+        bool m_byAlignment;
         std::vector<TImageDataPtr> m_candidates;
         std::vector<TImageDataPtr> m_own;
         std::vector<std::pair<TImageDataPtr, TImageDataPtr> > m_tilePairsLater;

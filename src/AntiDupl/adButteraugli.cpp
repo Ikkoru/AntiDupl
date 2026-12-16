@@ -65,6 +65,9 @@ namespace ad
     // And for a pair's reading of where its difference sits, kept in the
     // score's place.
     static const TInt32 PEAK_KIND = 0xC0 | BUTTERAUGLI_PEAK_VERSION;
+    // Added to either for a pair laid over each other, whose third byte
+    // holds the level, as its score's does.
+    static const TInt32 OVERLAY_KIND = 1 << 24;
     // The stored keypoints' file: this signature, the format and
     // ALIGN_KEYPOINTS_VERSION, then per file and level a TKeypointRecord,
     // its points' x and y (16 bits each, in steps of the record's unit) and
@@ -789,6 +792,56 @@ namespace ad
         return score;
     }
 
+    double TButteraugliStore::AlignedExplained(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background,
+        double aligned)
+    {
+        double peak;
+        return AlignedReading(pFirst, pSecond, background, aligned, true, peak);
+    }
+
+    double TButteraugliStore::AlignedPeak(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background,
+        double aligned)
+    {
+        if (aligned <= BUTTERAUGLI_PEAK_FLOOR)
+            return 0;
+        double peak;
+        AlignedReading(pFirst, pSecond, background, aligned, false, peak);
+        return peak;
+    }
+
+    // The explained score with colour, which brings the reading with it;
+    // without, only the reading.
+    double TButteraugliStore::AlignedReading(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background,
+        double aligned, bool colour, double & peak)
+    {
+        if (Before(pSecond, pFirst))
+            std::swap(pFirst, pSecond);
+        const TInt32 overlay = OVERLAY_KIND | (TInt32(m_pLevel ? m_pLevel - ALIGN_LEVELS : 0) << 16);
+        const TKey scoreKey = Key(pFirst, pSecond, AD_TRANSFORM_TURN_0, EXPLAINED_KIND | overlay, background);
+        const TKey peakKey = Key(pFirst, pSecond, AD_TRANSFORM_TURN_0, PEAK_KIND | overlay, background);
+        const bool keyed = Keyed(pFirst, pSecond, background);
+        double score = aligned;
+        peak = 0;
+        if (keyed && Stored(peakKey, peak) && (!colour || Stored(scoreKey, score)))
+            return score;
+
+        const std::shared_ptr<const TKeypoints> firstKeypoints = Keypoints(pFirst), secondKeypoints = Keypoints(pSecond);
+        TAffine transform;
+        if (!firstKeypoints || !secondKeypoints || !FindTransform(*secondKeypoints, *firstKeypoints, transform, NULL))
+            return aligned;
+        score = ComputeAlignedReading(pFirst, pSecond, transform, *firstKeypoints, *secondKeypoints, background, aligned, colour, peak);
+
+        if (keyed)
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_scores[peakKey] = TStoredScore{ peak, m_today };
+            if (colour)
+                m_scores[scoreKey] = TStoredScore{ score, m_today };
+            m_changed = true;
+        }
+        return score;
+    }
+
     // Whether Windows is short of physical memory: free under the smaller
     // of BUTTERAUGLI_FREE_MEMORY_MIN and BUTTERAUGLI_FREE_MEMORY_SHARE of all.
     static bool MemoryLow()
@@ -972,6 +1025,45 @@ namespace ad
         return jxl::ButteraugliScoreFromDiffmap(diffmap);
     }
 
+    // The four ways ComputeExplained scores a pair in, on the two pictures
+    // made ready for them, of one size: start, the larger image reduced by
+    // the filter that suits best; target, the smaller one; and back, what
+    // target is taken towards.
+    static double ScoreExplained(const TView & start, const TView & target, const TView & back, double plain,
+        bool colour, double & peak)
+    {
+        double score = plain, lowest = -1;
+        peak = 0;
+        const auto explain = [&](const TView & from, const TView & to)
+        {
+            TView filtered, coloured;
+            double map[2];
+            FitFilters(from, to, &filtered);
+            double explained = HigherScore(filtered, to, map);
+            if (explained >= 0)
+            {
+                score = std::min(score, explained);
+                if (lowest < 0 || map[0] < lowest)
+                {
+                    lowest = map[0];
+                    peak = std::max(map[0] - map[1], 0.0);
+                }
+            }
+            TColourFit fit;
+            if (colour && FitColour(from, to, fit))
+            {
+                ApplyColour(from, fit, coloured);
+                FitFilters(coloured, to, &filtered);
+                explained = HigherScore(filtered, to);
+                if (explained >= 0)
+                    score = std::min(score, explained);
+            }
+        };
+        explain(start, target);
+        explain(target, back);
+        return score;
+    }
+
     // The pair scored with one image put through what would have made the
     // other from it, in four ways: either image as the one that was saved
     // again, each with a fitted filter alone and with a fitted colour change
@@ -1077,37 +1169,7 @@ namespace ad
             // keeps the larger image's detail, for the filter to explain.
             back = WithoutFrame(reduced[REDUCE_LANCZOS], m_pOptions);
         }
-
-        double score = plain, lowest = -1;
-        peak = 0;
-        const auto explain = [&](const TView & from, const TView & to)
-        {
-            TView filtered, coloured;
-            double map[2];
-            FitFilters(from, to, &filtered);
-            double explained = HigherScore(filtered, to, map);
-            if (explained >= 0)
-            {
-                score = std::min(score, explained);
-                if (lowest < 0 || map[0] < lowest)
-                {
-                    lowest = map[0];
-                    peak = std::max(map[0] - map[1], 0.0);
-                }
-            }
-            TColourFit fit;
-            if (colour && FitColour(from, to, fit))
-            {
-                ApplyColour(from, fit, coloured);
-                FitFilters(coloured, to, &filtered);
-                explained = HigherScore(filtered, to);
-                if (explained >= 0)
-                    score = std::min(score, explained);
-            }
-        };
-        explain(start, target);
-        explain(target, back);
-        return score;
+        return ScoreExplained(start, target, back, plain, colour, peak);
     }
 
     // The local colour difference of two views, of any size, in percent: as
@@ -1223,6 +1285,138 @@ namespace ad
         if (!Diffmap(a, b, diffmap))
             return -1;
         return jxl::ButteraugliScoreFromDiffmap(diffmap);
+    }
+
+    // ComputeExplained's scores for two pictures laid over each other, on
+    // what they share. A crop's own program cut and reduced the picture at
+    // the files' sizes, while the working images are two area averages on
+    // grids of their own, which differ from place to place by what no
+    // single filter takes off. So the files are laid over each other: the
+    // one that shows the picture larger is reduced to the other's scale by
+    // each filter and laid on the other's own pixels, and only then are
+    // both brought to the scale the aligned score is taken at, by one area
+    // average on one grid.
+    double TButteraugliStore::ComputeAlignedReading(TImageDataPtr pFirst, TImageDataPtr pSecond, const TAffine & transform,
+        const TKeypoints & firstKeypoints, const TKeypoints & secondKeypoints, const TBackground & background,
+        double aligned, bool colour, double & peak)
+    {
+        peak = 0;
+        TWorkImagePtr images[2] = { Image(pFirst), Image(pSecond) };
+        if (!images[0]->bgr || !images[1]->bgr)
+            return aligned;
+        TView blends[2];
+        const TView * work[2] = { &Shown(*images[0], background, blends[0]), &Shown(*images[1], background, blends[1]) };
+        TOverlay overlay;
+        if (!Overlay(*work[0], *work[1],
+            Rescale(firstKeypoints.width, firstKeypoints.height, work[0]->width, work[0]->height).After(transform).After(
+                Rescale(work[1]->width, work[1]->height, secondKeypoints.width, secondKeypoints.height)),
+            m_pOptions->advanced.ignoreFrameWidth / double(DENOMINATOR), overlay))
+            return aligned;
+
+        // Each picture as its file has it.
+        const TImageDataPtr data[2] = { pFirst, pSecond };
+        TWorkImage decoded[2];
+        TView fileBlends[2];
+        const TView * files[2] = { work[0], work[1] };
+        for (int i = 0; i < 2; ++i)
+        {
+            if (size_t(data[i]->width) * data[i]->height <= work[i]->width * work[i]->height)
+                continue;
+            Decode(data[i], decoded[i], false);
+            if (decoded[i].bgr)
+                files[i] = &Shown(decoded[i], background, fileBlends[i]);
+        }
+
+        // From the other's pixels to the larger's, as files; then from the
+        // file that shows the picture smaller to the one that shows it
+        // larger, which needn't be the same way round.
+        const int larger = overlay.firstIsLarger ? 0 : 1;
+        const TAffine toFile = Rescale(work[larger]->width, work[larger]->height, files[larger]->width, files[larger]->height)
+            .After(overlay.toLarger).After(Rescale(files[1 - larger]->width, files[1 - larger]->height,
+                work[1 - larger]->width, work[1 - larger]->height));
+        const bool same = toFile.Scale() >= 1;
+        const int fine = same ? larger : 1 - larger, coarse = 1 - fine;
+        const TAffine toFine = same ? toFile : toFile.Inverse();
+        const TView & source = *files[fine], & copy = *files[coarse];
+
+        // The size the coarser file is brought to: the scale of the working
+        // image that shows the picture smallest.
+        const double fineScale = toFine.Scale();
+        const double ratio = std::min(1.0, std::min(double(work[coarse]->width) / copy.width,
+            fineScale * work[fine]->width / source.width));
+        const size_t w = std::max<size_t>(1, size_t(copy.width * ratio + 0.5));
+        const size_t h = std::max<size_t>(1, size_t(copy.height * ratio + 0.5));
+
+        // What the aligned score is taken on, on that size's pixels.
+        const TAffine toOther = Rescale(copy.width, copy.height, work[coarse]->width, work[coarse]->height)
+            .After(Rescale(w, h, copy.width, copy.height));
+        const TAffine toBox = coarse == 1 - larger ? toOther : overlay.toLarger.Inverse().After(toOther);
+        const TAffine fromBox = toBox.Inverse();
+        double left = 0, top = 0, right = double(w), bottom = double(h);
+        for (int i = 0; i < 2; ++i)
+        {
+            const double y = (i ? overlay.box.bottom : overlay.box.top) - 0.5, x = (i ? overlay.box.right : overlay.box.left) - 0.5;
+            const double y2 = (i ? overlay.box.top : overlay.box.bottom) - 0.5, x2 = (i ? overlay.box.left : overlay.box.right) - 0.5;
+            for (int k = 0; k < 2; ++k)
+            {
+                const double px = fromBox.a * x + fromBox.b * (k ? y2 : y) + fromBox.c + 0.5;
+                const double py = fromBox.d * (k ? x2 : x) + fromBox.e * y + fromBox.f + 0.5;
+                if (i)
+                    right = std::min(right, px), bottom = std::min(bottom, py);
+                else
+                    left = std::max(left, px), top = std::max(top, py);
+            }
+        }
+        const double slack = 1e-6; // a box on the pixels' own borders stays whole
+        const ptrdiff_t x0 = ptrdiff_t(ceil(left - slack)), y0 = ptrdiff_t(ceil(top - slack));
+        const ptrdiff_t x1 = ptrdiff_t(floor(right + slack)), y1 = ptrdiff_t(floor(bottom + slack));
+        if (x1 - x0 < ptrdiff_t(ALIGN_BOX_SIDE_MIN) || y1 - y0 < ptrdiff_t(ALIGN_BOX_SIDE_MIN))
+            return aligned;
+
+        const auto toSize = [&](const TView & view, TView & sized)
+        {
+            if (view.width == w && view.height == h)
+                return view.Region(x0, y0, x1, y1);
+            sized.Recreate(w, h, TView::Bgr24);
+            AreaResize(view, sized);
+            return sized.Region(x0, y0, x1, y1);
+        };
+        TView copySized;
+        const TView target = toSize(copy, copySized);
+
+        const bool reduce = fineScale > ALIGN_REDUCE_SCALE;
+        TView laid[REDUCE_FILTER_COUNT];
+        TView start, back;
+        double least = -1;
+        for (int filter = 0; filter < (reduce ? REDUCE_FILTER_COUNT : 1); ++filter)
+        {
+            TView reduced;
+            const TView * pReduced = &source;
+            TAffine t = toFine;
+            if (reduce)
+            {
+                reduced.Recreate(std::max<size_t>(8, size_t(source.width / fineScale + 0.5)),
+                    std::max<size_t>(8, size_t(source.height / fineScale + 0.5)), TView::Bgr24);
+                Reduce(source, reduced, TReduceFilter(filter));
+                t = Rescale(source.width, source.height, reduced.width, reduced.height).After(t);
+                pReduced = &reduced;
+            }
+            TView warped(copy.width, copy.height, TView::Bgr24);
+            WarpBicubic(pReduced->data, pReduced->width, pReduced->height, pReduced->stride, 3, t,
+                warped.data, warped.width, warped.height, warped.stride);
+            TView candidate = toSize(warped, laid[filter]);
+            if (laid[filter].data == NULL)
+                laid[filter].Swap(warped); // the region is of this view
+            const double error = reduce ? FitFilters(candidate, target, NULL) : 0;
+            if (least < 0 || error < least)
+            {
+                least = error;
+                start = candidate;
+            }
+            if (filter == (reduce ? REDUCE_LANCZOS : 0))
+                back = candidate;
+        }
+        return ScoreExplained(start, target, back, aligned, colour, peak);
     }
 
     void TButteraugliStore::Load()

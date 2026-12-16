@@ -1357,6 +1357,20 @@ namespace ad
         return m_plainScore;
     }
 
+    double TImageComparer_Butteraugli::Explained(TImageDataPtr pSecond, double score)
+    {
+        // The explanation is of the plain score, which the store keeps it
+        // by, whatever else has lowered the score since.
+        if(m_plainScore > m_pOptions->compare.thresholdDifference*BUTTERAUGLI_EXPLAIN_CAP)
+            return score;
+        return std::min(score, m_pStore->Explained(m_pOriginal, pSecond, m_transform, m_background, m_plainScore));
+    }
+
+    double TImageComparer_Butteraugli::Peak(TImageDataPtr pSecond)
+    {
+        return m_pStore->Peak(m_pOriginal, pSecond, m_transform, m_background, m_plainScore);
+    }
+
     // The widest spread of one channel's values over a colour thumbnail.
     static int ColorRange(const TUInt8 *color)
     {
@@ -1395,9 +1409,7 @@ namespace ad
         double score = PixelDifference(pFirst, pSecond, 1);
         // The score an explanation replaced; negative when none did.
         double unexplained = -1;
-        // Whether the pair is judged as the two files stand, and not by
-        // what they share once laid over each other.
-        bool framed = false;
+        bool judged = false; // scored by the store, not pixel-identical
         if(score > 0)
         {
             // pSecond may be a stand-in of thumbnails; the store scores the
@@ -1405,16 +1417,12 @@ namespace ad
             score = Score(m_pSecondShown);
             if(score < 0)
                 return false;
-            framed = score >= m_plainScore;
+            judged = true;
             // A copy can score over the threshold for how it was saved
             // alone; within the cap, what saving explains is taken off.
-            // The explanation is of the plain score, which the store
-            // keeps it by, whatever else has lowered the score since.
-            const double threshold = m_pOptions->compare.thresholdDifference;
-            if(m_pOptions->compare.butteraugliExplained == TRUE && score > threshold &&
-                m_plainScore <= threshold*BUTTERAUGLI_EXPLAIN_CAP)
+            if(m_pOptions->compare.butteraugliExplained == TRUE && score > m_pOptions->compare.thresholdDifference)
             {
-                const double explained = m_pStore->Explained(m_pOriginal, m_pSecondShown, m_transform, m_background, m_plainScore);
+                const double explained = Explained(m_pSecondShown, score);
                 if(explained < score)
                 {
                     unexplained = score;
@@ -1430,11 +1438,8 @@ namespace ad
         *pDifference = difference + added;
         if(unexplained >= 0)
             m_plainDifference = std::max(m_plainDifference, PixelDifference(pFirst, pSecond, unexplained) + added);
-        // Where the difference sits is read from the two files as they
-        // stand: of a pair an alignment brought in, the files' own map
-        // says nothing.
-        if(framed && m_pOptions->compare.butteraugliPeak == TRUE)
-            m_peak = std::max(m_peak, m_pStore->Peak(m_pOriginal, m_pSecondShown, m_transform, m_background, m_plainScore));
+        if(judged && m_pOptions->compare.butteraugliPeak == TRUE)
+            m_peak = std::max(m_peak, Peak(m_pSecondShown));
         return true;
     }
 
@@ -1483,7 +1488,9 @@ namespace ad
     }
     //-------------------------------------------------------------------------
     TImageComparer_ButteraugliAligned::TImageComparer_ButteraugliAligned(TEngine *pEngine)
-        :TImageComparer_Butteraugli(pEngine)
+        :TImageComparer_Butteraugli(pEngine),
+        m_alignedScore(-1),
+        m_byAlignment(false)
     {
         m_pStore->Join();
     }
@@ -1512,7 +1519,7 @@ namespace ad
             if(gathered && IsAlignedPair(pair.first, pair.second, &difference))
             {
                 if(m_pStore->Claim(pair.first, pair.second))
-                    AddPair(pair.first, pair.second, difference, AD_TRANSFORM_TURN_0);
+                    AddPair(pair.first, pair.second, difference, AD_TRANSFORM_TURN_0, PlainDifference(difference), m_peak);
             }
             else
                 AddTilePair(pair.first, pair.second);
@@ -1530,7 +1537,7 @@ namespace ad
                 if(!m_pStore->Claim(pImageData, pOther))
                     continue;
                 if(IsAlignedPair(pImageData, pOther, &difference))
-                    AddPair(pImageData, pOther, difference, AD_TRANSFORM_TURN_0);
+                    AddPair(pImageData, pOther, difference, AD_TRANSFORM_TURN_0, PlainDifference(difference), m_peak);
             }
             m_pStore->Aligned();
         }
@@ -1539,10 +1546,38 @@ namespace ad
     double TImageComparer_ButteraugliAligned::Score(TImageDataPtr pSecond)
     {
         const double score = TImageComparer_Butteraugli::Score(pSecond);
+        m_alignedScore = -1;
+        m_byAlignment = false;
         if(score < ALIGN_PLAIN_SCORE_MIN || m_transform != AD_TRANSFORM_TURN_0)
             return score;
-        const double aligned = m_pStore->AlignedScore(m_pOriginal, pSecond, m_background);
-        return aligned >= 0 ? std::min(score, aligned) : score;
+        m_alignedScore = m_pStore->AlignedScore(m_pOriginal, pSecond, m_background);
+        m_byAlignment = m_alignedScore >= 0 && m_alignedScore < score;
+        return m_byAlignment ? m_alignedScore : score;
+    }
+
+    // Both ways of laying the pair out are explained, each within the cap
+    // of its own score: the lower one is the pair's.
+    double TImageComparer_ButteraugliAligned::Explained(TImageDataPtr pSecond, double score)
+    {
+        double lowest = TImageComparer_Butteraugli::Explained(pSecond, score);
+        if(lowest < score)
+            m_byAlignment = false;
+        if(m_alignedScore >= 0 && m_alignedScore <= m_pOptions->compare.thresholdDifference*BUTTERAUGLI_EXPLAIN_CAP)
+        {
+            const double aligned = m_pStore->AlignedExplained(m_pOriginal, pSecond, m_background, m_alignedScore);
+            if(aligned < lowest)
+            {
+                lowest = aligned;
+                m_byAlignment = true;
+            }
+        }
+        return lowest;
+    }
+
+    double TImageComparer_ButteraugliAligned::Peak(TImageDataPtr pSecond)
+    {
+        return m_byAlignment ? m_pStore->AlignedPeak(m_pOriginal, pSecond, m_background, m_alignedScore) :
+            TImageComparer_Butteraugli::Peak(pSecond);
     }
 
     bool TImageComparer_ButteraugliAligned::IsAlignedPair(TImageDataPtr pFirst, TImageDataPtr pSecond, double *pDifference)
@@ -1555,28 +1590,40 @@ namespace ad
         // With transparency involved, over white and over black, the larger
         // score counting, as TImageComparer::OverBoth: a copy filled with
         // one colour can't be told from a crop's thumbnails here.
+        const double threshold = m_pOptions->compare.thresholdDifference;
+        const bool shown = m_asShown && (pFirst->data->alpha || pSecond->data->alpha);
+        const TBackground::TKind kinds[2] = { shown ? TBackground::WHITE : TBackground::AS_STORED, TBackground::BLACK };
+        const int count = shown ? 2 : 1;
         TBackground background;
-        background.kind = TBackground::AS_STORED;
-        double score;
-        if(m_asShown && (pFirst->data->alpha || pSecond->data->alpha))
+        double scores[2], plain = 0, score = 0;
+        for(int i = 0; i < count; ++i)
         {
-            background.kind = TBackground::WHITE;
-            const double white = m_pStore->AlignedScore(pFirst, pSecond, background);
-            background.kind = TBackground::BLACK;
-            const double black = white < 0 ? -1 : m_pStore->AlignedScore(pFirst, pSecond, background);
-            score = black < 0 ? -1 : std::max(white, black);
+            background.kind = kinds[i];
+            scores[i] = m_pStore->AlignedScore(pFirst, pSecond, background);
+            if(scores[i] < 0)
+                return false;
+            plain = std::max(plain, scores[i]);
+            double explained = scores[i];
+            if(explained > threshold && m_pOptions->compare.butteraugliExplained == TRUE &&
+                explained <= threshold*BUTTERAUGLI_EXPLAIN_CAP)
+                explained = m_pStore->AlignedExplained(pFirst, pSecond, background, scores[i]);
+            if(explained > threshold)
+                return false;
+            score = std::max(score, explained);
         }
-        else
-            score = m_pStore->AlignedScore(pFirst, pSecond, background);
-        if(score < 0)
-            return false;
         const double difference = PixelDifference(pFirst, pSecond, score);
-        if(difference > m_pOptions->compare.thresholdDifference)
+        if(difference > threshold)
             return false;
 
-        *pDifference = difference;
-        if(pFirst->crc32c != pSecond->crc32c)
-            *pDifference += ADDITIONAL_DIFFERENCE_FOR_DIFFERENT_CRC32;
+        const double added = pFirst->crc32c != pSecond->crc32c ? ADDITIONAL_DIFFERENCE_FOR_DIFFERENT_CRC32 : 0;
+        *pDifference = difference + added;
+        m_plainDifference = PixelDifference(pFirst, pSecond, plain) + added;
+        m_peak = 0;
+        for(int i = 0; i < count && m_pOptions->compare.butteraugliPeak == TRUE; ++i)
+        {
+            background.kind = kinds[i];
+            m_peak = std::max(m_peak, m_pStore->AlignedPeak(pFirst, pSecond, background, scores[i]));
+        }
         return true;
     }
     //-------------------------------------------------------------------------
