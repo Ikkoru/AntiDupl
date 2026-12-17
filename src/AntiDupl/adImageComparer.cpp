@@ -1253,7 +1253,7 @@ namespace ad
         return true;
     }
 
-    bool TImageComparer_LocalColor::Comparable(TImageDataPtr pFirst, TImageDataPtr pSecond) const
+    bool TImageComparer_LocalColor::Comparable(TImageDataPtr pFirst, TImageDataPtr pSecond, bool ratio) const
     {
         if(m_pOptions->compare.typeControl == TRUE &&
             pFirst->type != pSecond->type)
@@ -1264,7 +1264,7 @@ namespace ad
             pFirst->width != pSecond->width))
             return false;
 
-        if(m_pOptions->compare.ratioControl == TRUE)
+        if(ratio && m_pOptions->compare.ratioControl == TRUE)
         {
             if(Simd::Square(pFirst->ratio - pSecond->ratio) > Simd::Square(RATIO_THRESHOLD_DIFFERENCE))
                 return false;
@@ -1626,7 +1626,7 @@ namespace ad
     void TImageComparer_ButteraugliAligned::Lay(TImageDataPtr pFirst, TImageDataPtr pSecond, bool mirrored, TLaid & laid)
     {
         laid.type = AD_ALIGNED_NOT;
-        if(!Comparable(pFirst, pSecond))
+        if(!Comparable(pFirst, pSecond, false))
             return;
         // Compare, on whichever thread owns the other image, judges the
         // pairs local colour lets through, and puts those within the
