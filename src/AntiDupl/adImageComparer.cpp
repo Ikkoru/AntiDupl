@@ -55,7 +55,8 @@ namespace ad
         m_pFilled(NULL),
         m_pSecondShown(NULL),
         m_plainDifference(0),
-        m_peak(0)
+        m_peak(0),
+        m_aligned(false)
     {
         m_background.kind = TBackground::AS_STORED;
         if(m_asShown)
@@ -161,12 +162,12 @@ namespace ad
     }
 
     void TImageComparer::AddPair(TImageDataPtr pFirst, TImageDataPtr pSecond, double difference, adTransformType transform,
-        double plainDifference, double peak)
+        double plainDifference, double peak, adAlignedType aligned)
     {
         TTileReading tiles;
         if(m_pOptions->compare.tileMarks == TRUE && transform == AD_TRANSFORM_TURN_0)
             tiles = m_tileReader.Read(pFirst, pSecond);
-        m_pResult->AddDuplImagePair(pFirst, pSecond, difference, transform, plainDifference, peak, tiles.shared, tiles.largest);
+        m_pResult->AddDuplImagePair(pFirst, pSecond, difference, transform, plainDifference, peak, tiles.shared, tiles.largest, aligned);
         if(m_tilePairs)
             m_paired.insert(pSecond);
     }
@@ -237,14 +238,14 @@ namespace ad
             for(TImageDataPtrList::const_iterator i = set.valid.begin(); i != set.valid.end(); ++i)
             {
                 if(IsDuplPairShown(pTransformed, m_pIncomingBlack, *i, &difference))
-                    AddPair(pOriginal, *i, difference, transform, PlainDifference(difference), m_peak);
+                    AddPair(pOriginal, *i, difference, transform, PlainDifference(difference), m_peak, AlignedType());
             }
         }
 		// Сравниваем с набором остальных
 		for(TImageDataPtrList::const_iterator i = set.other.begin(); i != set.other.end(); ++i)
 		{
 			if(IsDuplPairShown(pTransformed, m_pIncomingBlack, *i, &difference))
-				AddPair(pOriginal, *i, difference, transform, PlainDifference(difference), m_peak);
+				AddPair(pOriginal, *i, difference, transform, PlainDifference(difference), m_peak, AlignedType());
 		}
 	}
 
@@ -278,6 +279,7 @@ namespace ad
         m_background.kind = TBackground::AS_STORED;
         m_plainDifference = 0;
         m_peak = 0;
+        m_aligned = false;
         if(!firstAlpha && !secondAlpha)
             return IsDuplPairAny(pFirst, pSecond, pDifference);
         TImageDataPtr pSecondBlack = secondAlpha ? m_blackTwins[pSecond] : pSecond;
@@ -291,6 +293,7 @@ namespace ad
             // The masked comparison explains nothing and reads no map.
             m_plainDifference = 0;
             m_peak = 0;
+            m_aligned = false;
             *pDifference = masked;
             shown = true;
         }
@@ -1440,6 +1443,7 @@ namespace ad
             m_plainDifference = std::max(m_plainDifference, PixelDifference(pFirst, pSecond, unexplained) + added);
         if(judged && m_pOptions->compare.butteraugliPeak == TRUE)
             m_peak = std::max(m_peak, Peak(m_pSecondShown));
+        m_aligned = m_aligned || (judged && ByAlignment());
         return true;
     }
 
@@ -1502,6 +1506,13 @@ namespace ad
         m_own.push_back(pImageData);
     }
 
+    bool TImageComparer_ButteraugliAligned::TLaid::Better(const TLaid & other) const
+    {
+        if(type != other.type)
+            return other.type == AD_ALIGNED_NOT || type == AD_ALIGNED_LAID;
+        return type == AD_ALIGNED_OVER ? inliers > other.inliers : difference < other.difference;
+    }
+
     void TImageComparer_ButteraugliAligned::Finish()
     {
         const bool gathered = m_pStore->Gather();
@@ -1513,31 +1524,55 @@ namespace ad
         // claims it adds it.
         for(const std::pair<TImageDataPtr, TImageDataPtr> & pair : m_tilePairsLater)
         {
-            double difference;
             if(m_pStatus->Stopped())
                 return;
-            if(gathered && IsAlignedPair(pair.first, pair.second, &difference))
-            {
-                if(m_pStore->Claim(pair.first, pair.second))
-                    AddPair(pair.first, pair.second, difference, AD_TRANSFORM_TURN_0, PlainDifference(difference), m_peak);
-            }
-            else
+            TLaid laid = {};
+            if(gathered)
+                Lay(pair.first, pair.second, false, laid);
+            if(laid.type != AD_ALIGNED_LAID)
                 AddTilePair(pair.first, pair.second);
+            else if(m_pStore->Claim(pair.first, pair.second))
+                AddPair(pair.first, pair.second, laid.difference, laid.transform, laid.plainDifference, laid.peak, laid.type);
         }
         if(!gathered)
             return;
         for(TImageDataPtr pImageData : m_own)
         {
-            m_pStore->Candidates(pImageData, m_candidates);
-            for(TImageDataPtr pOther : m_candidates)
+            // Both lists are in the index's order: merged, a pair that is a
+            // candidate both ways is laid both ways, the better one counting.
+            m_candidates[1].clear();
+            for(int mirrored = 0; mirrored <= (m_pOptions->compare.transformedImage == TRUE ? 1 : 0); ++mirrored)
+                m_pStore->Candidates(pImageData, mirrored != 0, m_candidates[mirrored], m_hits);
+            std::map<TImageDataPtr, int> ways;
+            for(int mirrored = 0; mirrored < 2; ++mirrored)
+                for(TImageDataPtr pOther : m_candidates[mirrored])
+                    ways[pOther] |= 1 << mirrored;
+            for(int mirrored = 0; mirrored < 2; ++mirrored)
             {
-                double difference;
-                if(pImageData->valid && pOther->valid)
-                    continue;
-                if(!m_pStore->Claim(pImageData, pOther))
-                    continue;
-                if(IsAlignedPair(pImageData, pOther, &difference))
-                    AddPair(pImageData, pOther, difference, AD_TRANSFORM_TURN_0, PlainDifference(difference), m_peak);
+                for(TImageDataPtr pOther : m_candidates[mirrored])
+                {
+                    if(m_pStatus->Stopped())
+                        return;
+                    int & way = ways[pOther];
+                    if(way == 0 || (pImageData->valid && pOther->valid))
+                        continue;
+                    TLaid best = {};
+                    for(int i = 0; i < 2; ++i)
+                    {
+                        TLaid laid = {};
+                        if(way & (1 << i))
+                            Lay(pImageData, pOther, i != 0, laid);
+                        if(laid.type != AD_ALIGNED_NOT && laid.Better(best))
+                            best = laid;
+                    }
+                    way = 0;
+                    // A pair over the threshold leaves half of the results'
+                    // room to the others, as AddTilePair's do.
+                    if(best.type == AD_ALIGNED_NOT || (best.type == AD_ALIGNED_OVER && m_pResult->HalfFull()))
+                        continue;
+                    if(m_pStore->Claim(pImageData, pOther))
+                        AddPair(pImageData, pOther, best.difference, best.transform, best.plainDifference, best.peak, best.type);
+                }
             }
             m_pStore->Aligned();
         }
@@ -1548,11 +1583,19 @@ namespace ad
         const double score = TImageComparer_Butteraugli::Score(pSecond);
         m_alignedScore = -1;
         m_byAlignment = false;
-        if(score < ALIGN_PLAIN_SCORE_MIN || m_transform != AD_TRANSFORM_TURN_0)
+        if(score < ALIGN_PLAIN_SCORE_MIN)
             return score;
-        m_alignedScore = m_pStore->AlignedScore(m_pOriginal, pSecond, m_background);
-        m_byAlignment = m_alignedScore >= 0 && m_alignedScore < score;
-        return m_byAlignment ? m_alignedScore : score;
+        // Turned as the reduced images being compared are, or not at all.
+        if(!m_pStore->Align(m_pOriginal, pSecond, m_transform >= AD_TRANSFORM_MIRROR_TURN_0, m_alignedPair) ||
+            m_alignedPair.Turn(m_pOriginal) != m_transform)
+            return score;
+        bool alike;
+        const double aligned = m_pStore->AlignedScore(m_alignedPair, m_background, alike);
+        if(!alike)
+            return score;
+        m_alignedScore = aligned;
+        m_byAlignment = aligned < score;
+        return m_byAlignment ? aligned : score;
     }
 
     // Both ways of laying the pair out are explained, each within the cap
@@ -1564,7 +1607,7 @@ namespace ad
             m_byAlignment = false;
         if(m_alignedScore >= 0 && m_alignedScore <= m_pOptions->compare.thresholdDifference*BUTTERAUGLI_EXPLAIN_CAP)
         {
-            const double aligned = m_pStore->AlignedExplained(m_pOriginal, pSecond, m_background, m_alignedScore);
+            const double aligned = m_pStore->AlignedExplained(m_alignedPair, m_background, m_alignedScore);
             if(aligned < lowest)
             {
                 lowest = aligned;
@@ -1576,16 +1619,33 @@ namespace ad
 
     double TImageComparer_ButteraugliAligned::Peak(TImageDataPtr pSecond)
     {
-        return m_byAlignment ? m_pStore->AlignedPeak(m_pOriginal, pSecond, m_background, m_alignedScore) :
+        return m_byAlignment ? m_pStore->AlignedPeak(m_alignedPair, m_background, m_alignedScore) :
             TImageComparer_Butteraugli::Peak(pSecond);
     }
 
-    bool TImageComparer_ButteraugliAligned::IsAlignedPair(TImageDataPtr pFirst, TImageDataPtr pSecond, double *pDifference)
+    void TImageComparer_ButteraugliAligned::Lay(TImageDataPtr pFirst, TImageDataPtr pSecond, bool mirrored, TLaid & laid)
     {
+        laid.type = AD_ALIGNED_NOT;
+        if(!Comparable(pFirst, pSecond))
+            return;
         // Compare, on whichever thread owns the other image, judges the
-        // pairs local colour lets through.
-        if(!Comparable(pFirst, pSecond) || LocalColorDifference(pFirst, pSecond) >= 0)
-            return false;
+        // pairs local colour lets through, and puts those within the
+        // threshold in the results. One it left out may still align, over
+        // the threshold or turned: the results keep a pair's lower
+        // difference (TDuplResultFilter).
+        const bool transformed = m_pOptions->compare.transformedImage == TRUE;
+        const bool judged = !mirrored && LocalColorDifference(pFirst, pSecond) >= 0;
+        if(judged && !transformed && m_pOptions->compare.alignedPairs != TRUE)
+            return;
+        TAlignedPair pair;
+        if(!m_pStore->Align(pFirst, pSecond, mirrored, pair))
+            return;
+        laid.transform = pair.Turn(pFirst);
+        if(laid.transform != AD_TRANSFORM_TURN_0 && !transformed)
+            return;
+        laid.inliers = pair.alignment.agreement.inliers;
+        const bool sure = m_pOptions->compare.alignedPairs == TRUE && laid.inliers >= ALIGN_PAIR_INLIERS_MIN &&
+            pair.alignment.agreement.spread >= ALIGN_PAIR_SPREAD_MIN;
 
         // With transparency involved, over white and over black, the larger
         // score counting, as TImageComparer::OverBoth: a copy filled with
@@ -1596,35 +1656,52 @@ namespace ad
         const int count = shown ? 2 : 1;
         TBackground background;
         double scores[2], plain = 0, score = 0;
+        bool within = true;
         for(int i = 0; i < count; ++i)
         {
             background.kind = kinds[i];
-            scores[i] = m_pStore->AlignedScore(pFirst, pSecond, background);
-            if(scores[i] < 0)
-                return false;
+            bool alike;
+            scores[i] = m_pStore->AlignedScore(pair, background, alike);
+            within = within && alike;
+            if(scores[i] < 0 || (!within && !sure))
+                return;
             plain = std::max(plain, scores[i]);
             double explained = scores[i];
-            if(explained > threshold && m_pOptions->compare.butteraugliExplained == TRUE &&
+            if(within && explained > threshold && m_pOptions->compare.butteraugliExplained == TRUE &&
                 explained <= threshold*BUTTERAUGLI_EXPLAIN_CAP)
-                explained = m_pStore->AlignedExplained(pFirst, pSecond, background, scores[i]);
-            if(explained > threshold)
-                return false;
+                explained = m_pStore->AlignedExplained(pair, background, scores[i]);
+            within = within && explained <= threshold;
+            if(!within && !sure)
+                return;
             score = std::max(score, explained);
         }
-        const double difference = PixelDifference(pFirst, pSecond, score);
-        if(difference > threshold)
-            return false;
+        within = within && PixelDifference(pFirst, pSecond, score) <= threshold;
+        if(within && judged && laid.transform == AD_TRANSFORM_TURN_0)
+            return;
+        if(!within)
+        {
+            if(!sure)
+                return;
+            for(int i = 0; i < count; ++i)
+            {
+                background.kind = kinds[i];
+                if(m_pStore->AlignedLikeness(pair, background) < ALIGN_PAIR_LIKENESS_MIN)
+                    return;
+            }
+            score = plain;
+        }
 
         const double added = pFirst->crc32c != pSecond->crc32c ? ADDITIONAL_DIFFERENCE_FOR_DIFFERENT_CRC32 : 0;
-        *pDifference = difference + added;
-        m_plainDifference = PixelDifference(pFirst, pSecond, plain) + added;
-        m_peak = 0;
+        laid.type = within ? AD_ALIGNED_LAID : AD_ALIGNED_OVER;
+        laid.difference = PixelDifference(pFirst, pSecond, score) + added;
+        const double unexplained = PixelDifference(pFirst, pSecond, plain) + added;
+        laid.plainDifference = unexplained > laid.difference ? unexplained : 0;
+        laid.peak = 0;
         for(int i = 0; i < count && m_pOptions->compare.butteraugliPeak == TRUE; ++i)
         {
             background.kind = kinds[i];
-            m_peak = std::max(m_peak, m_pStore->AlignedPeak(pFirst, pSecond, background, scores[i]));
+            laid.peak = std::max(laid.peak, m_pStore->AlignedPeak(pair, background, scores[i]));
         }
-        return true;
     }
     //-------------------------------------------------------------------------
 	// Фабрика возврашает движок

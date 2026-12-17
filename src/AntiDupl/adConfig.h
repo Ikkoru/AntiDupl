@@ -160,38 +160,35 @@ namespace ad
     const TUInt32 BUTTERAUGLI_SCORE_VERSION = 3;
     // The aligned search (adAlign.h), at one of these levels: keypoints are
     // found on a grey copy of about area pixels, whatever the shape (a long
-    // strip keeps a width to find corners in, which a limit on the longest
-    // side wouldn't leave), up to keypointsMax of them on a pyramid of
-    // pyramidLevels scales. A higher level finds smaller crops: a crop
-    // covers more pixels of a larger copy, and so more keypoints. Every
-    // image's keypoints stay in memory for the whole search, so each level
-    // takes more of it per image; matching a pair takes time with the
-    // square of the keypoints; the setting's Auto picks the highest that
-    // fits both (TButteraugliStore::ChooseLevel). A larger copy of the
-    // original is further in scale from a small crop file, which more
-    // scales cover. imageSeconds is one image's own work besides matching
-    // (decoding, keypoints, comparing what its plain score lets through),
-    // in seconds of one thread, for the estimate.
+    // strip keeps a width to find them in, which a limit on the longest
+    // side wouldn't leave), up to keypointsMax of them. A higher level finds
+    // smaller crops: a crop covers more pixels of a larger copy, and so more
+    // keypoints. Every image's keypoints and their index stay in memory for
+    // the whole search, so each level takes more of it per image; the
+    // setting's Auto picks the highest that fits that and the time limit
+    // (TButteraugliStore::ChooseLevel).
     struct TAlignLevel
     {
-        size_t area, keypointsMax, pyramidLevels;
-        double imageSeconds;
+        size_t area, keypointsMax;
     };
-    // Each level's matching takes four times the one before. On 3 million
-    // pixels with fewer than 4000 keypoints, a small file's crop of a
-    // large one was missed; at the 1.5 million below, nothing was.
-    // imageSeconds as measured on a 24-thread machine (an i9-12900KF),
-    // the whole search's time less the aligning's, times the threads, per
-    // image of an artist's folder of web pictures.
     const TAlignLevel ALIGN_LEVELS[] = {
-        { 1536*1024, 1000, 13, 0.45 },
-        { 1536*1024, 2000, 13, 0.5 },
-        { 2048*1536, 4000, 16, 0.55 },
-        { 2048*1536, 8000, 16, 0.6 },
+        { 2048*1536, 1000 },
+        { 2048*1536, 2000 },
+        { 2048*1536, 4000 },
+        { 2048*1536, 8000 },
     };
     const size_t ALIGN_LEVEL_COUNT = sizeof(ALIGN_LEVELS) / sizeof(ALIGN_LEVELS[0]);
     // The aligned search's time limit by default, in minutes.
     const TInt32 ALIGN_TIME_LIMIT_MINUTES = 15;
+    // For the estimate of the time. One image's own work before the
+    // aligning, in seconds of one thread, as measured on a 24-thread machine
+    // (an i9-12900KF): finding the keypoints is nearly all of it, and takes
+    // the same however many are kept.
+    const double ALIGN_IMAGE_SECONDS = 1.4;
+    // And what a pair of images takes on average, in times of matching all
+    // their keypoints: most pairs share nothing in the index, a few are
+    // aligned.
+    const double ALIGN_PAIR_WORK = 0.015;
     // Aligned scores are kept by their level's place in ALIGN_LEVELS: a
     // change to a level's values takes a new ALIGNED_SCORE_VERSION.
     // What else the search holds per image beside its keypoints: the
@@ -209,18 +206,22 @@ namespace ad
     const size_t ALIGN_CACHE_FLOOR_BYTES = size_t(512) << 20;
     // The line detail's own alignment of a pair (adLineDetail.cpp), apart
     // from the aligned search's levels: keypoints on a grey copy of about
-    // this many pixels, up to this many on this many scales. Its threshold
-    // (LineDetailUpscaled) was measured with these values.
+    // this many pixels, up to this many.
     const size_t ALIGN_IMAGE_AREA = 512*384;
     const size_t ALIGN_KEYPOINTS_MAX = 500;
-    const size_t ALIGN_PYRAMID_LEVELS = 8;
-    // Hits an image needs in the keypoint index, and the images a key may
-    // hold before it says too little. A key that fills up stops counting, so
-    // more entries find the crops of a picture a folder has many copies of,
-    // and pass more unrelated pairs on to be aligned: fewer than 255 lost a
-    // crop beside many sketches of one series (plan 07, § Crops).
-    const size_t ALIGN_INDEX_HITS_MIN = 16;
+    // The keypoints a key of the index may hold before it says too little
+    // about any of them. More find the crops of a picture a folder has many
+    // copies of, and pass more unrelated pairs on to be aligned.
     const size_t ALIGN_INDEX_KEY_ENTRIES_MAX = 255;
+    // Pairs that align however much they differ
+    // (adCompareOptions::alignedPairs): the keypoints that must agree, and
+    // the share of the overlap they must spread over. More than an alignment
+    // itself takes, since no score confirms these. Two pictures that share a
+    // logo, a panel or a frame still pass: the lines of the two must also
+    // be alike over the whole overlap (TButteraugliStore::AlignedLikeness).
+    const size_t ALIGN_PAIR_INLIERS_MIN = 10;
+    const double ALIGN_PAIR_SPREAD_MIN = 0.1;
+    const double ALIGN_PAIR_LIKENESS_MIN = 0.2;
     // A pair local colour lets through scores under this without needing
     // alignment: what alignment gains is worth a second score only above it.
     const double ALIGN_PLAIN_SCORE_MIN = 7.5;
@@ -243,26 +244,16 @@ namespace ad
     // highlighting not to bother aligning.
     const double ALIGN_STRETCH_TOLERANCE = 0.25;
     // Part of an aligned score's key, as BUTTERAUGLI_SCORE_VERSION is of all.
-    const TInt32 ALIGNED_SCORE_VERSION = 3;
+    const TInt32 ALIGNED_SCORE_VERSION = 4;
     // Part of the stored keypoints' file: a change to how keypoints are
     // found (ALIGN_LEVELS' values, the detector, the descriptions' layout)
     // makes the stored ones stale. They are kept by level's place in
     // ALIGN_LEVELS.
-    const TUInt32 ALIGN_KEYPOINTS_VERSION = 2;
+    const TUInt32 ALIGN_KEYPOINTS_VERSION = 3;
     // Stored scores and keypoints not used for this many days are dropped
     // when they are saved: those of files gone, or of folders not searched
     // since, so that the files don't grow without end.
     const TUInt32 BUTTERAUGLI_STORE_DAYS = 365;
-    // The pairs the aligned search finds no alignment for at a level are
-    // kept, 8 bytes each, so that a search of the same files skips them:
-    // nearly every pair is one, and matching them is most of the search.
-    // New ones go to disk in chunks of this many as the search runs, so
-    // that they don't hold memory the keypoints need...
-    const size_t ALIGN_FAILED_CHUNK = size_t(8) << 20;
-    // ...and past this many in all, only those the last search looked up
-    // or added stay, which drops the pairs of files changed, gone or not
-    // searched since.
-    const size_t ALIGN_FAILED_MAX = size_t(128) << 20;
     // A pair whose score is over the threshold, up to this many times it,
     // is scored again with one image made to look like the other by what
     // saving a copy does (adExplain.h): a copy reduced with another filter,
@@ -384,7 +375,9 @@ namespace ad
 	// (TImageData::tiles); an older one is decoded again for them. A result
 	// holds how much of them the pair shares and its largest difference
 	// (TResult::sharedTiles, largestDifference).
-	const TUInt32 FILE_VERSION = 15;
+	// Version 16: a result holds whether its difference is of what both
+	// pictures show, laid over each other (TResult::aligned).
+	const TUInt32 FILE_VERSION = 16;
 	const size_t SIZE_CHECK_LIMIT = 2147483646; //string.max_size()
 
 	const size_t BLOCKINESS_SIZE = 8;

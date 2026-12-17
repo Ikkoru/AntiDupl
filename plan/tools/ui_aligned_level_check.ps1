@@ -27,8 +27,8 @@ param([string]$Exe, [string]$s, [string]$Many, [string]$Shots)
 . (Join-Path $PSScriptRoot 'ui_automation.ps1')
 $Aligned = 'Aligned perceptual (crops, shifts)'
 $Auto = 'Auto: limited by memory and time'
-$Highest = '1/100 of image, 4.0 GB per 10k files'
-$TimeLimitLabel = 'Aligned search time limit, minutes (0 = none)'
+$Highest = '1/100 of image, 4.4 GB per 10k files'
+$TimeLimitLabel = 'Time limit for aligning images, minutes (0 = none)'
 $MemoryTitle = 'Not enough memory for the smallest crops'
 $TimeTitle = 'Not enough time for the smallest crops'
 function Show-Check([bool]$ok, [string]$text) { '{0} {1}' -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $text }

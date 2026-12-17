@@ -43,6 +43,7 @@ namespace ad
         peak(0),
         sharedTiles(0),
         largestDifference(0),
+        aligned(AD_ALIGNED_NOT),
 		deleteByHint(false)
     {
     }
@@ -64,6 +65,7 @@ namespace ad
         peak(result.peak),
         sharedTiles(result.sharedTiles),
         largestDifference(result.largestDifference),
+        aligned(result.aligned),
 		deleteByHint(result.deleteByHint)
     {
     }
@@ -192,12 +194,7 @@ namespace ad
         case AD_TRANSFORM_TURN_270:
             transform = AD_TRANSFORM_TURN_90;
             break;
-        case AD_TRANSFORM_MIRROR_TURN_90:
-            transform = AD_TRANSFORM_MIRROR_TURN_270;
-            break;
-        case AD_TRANSFORM_MIRROR_TURN_270:
-            transform = AD_TRANSFORM_MIRROR_TURN_90;
-            break;
+        // The half turn and every mirrored one undo themselves.
         }
         switch(hint)
         {
@@ -236,6 +233,7 @@ namespace ad
         pResult->peak = peak;
         pResult->sharedTiles = sharedTiles;
         pResult->largestDifference = largestDifference;
+        pResult->aligned = aligned;
 
         return result;
     }
@@ -260,6 +258,7 @@ namespace ad
         pResult->peak = peak;
         pResult->sharedTiles = sharedTiles;
         pResult->largestDifference = largestDifference;
+        pResult->aligned = aligned;
 
         return result;
     }

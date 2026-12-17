@@ -254,7 +254,7 @@ namespace AntiDupl.NET.WinForms
                                 builder.AppendFormat(" ({0}; {1})...",
                                     string.Format(s.ProgressUtils_Completed, Convert.ToInt32(Math.Ceiling(progress * 100)).ToString()),
                                     string.Format(s.SearchExecuterForm_AlignedPlan, AlignedText.Level(s, aligned.Value.used),
-                                    AlignedText.Duration(s, aligned.Value.usedSeconds)));
+                                    AlignedText.Duration(s, AlignedText.WholeSeconds(aligned.Value))));
                             }
                             else
                             {

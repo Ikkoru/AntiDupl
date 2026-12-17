@@ -274,6 +274,8 @@ namespace ad
 			Load(result.sharedTiles);
 			Load(result.largestDifference);
 		}
+		if(m_version > 15)
+			Load(result.aligned);
 	}
 
 	// Загружаем Exif
@@ -422,5 +424,6 @@ namespace ad
 		Save(result.peak);
 		Save(result.sharedTiles);
 		Save(result.largestDifference);
+		Save(result.aligned);
 	}
 }

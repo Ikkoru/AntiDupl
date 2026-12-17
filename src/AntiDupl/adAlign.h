@@ -26,48 +26,18 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
+#include "adKeypoints.h"
+
 // Finding the same picture in two images whatever their framing: a crop, a
-// wider canvas, a slightly different scale. Keypoints (corners described by
-// the brightness around them) give a rough transform, patches compared
-// between the two images make it exact to a fraction of a pixel. Depends on
-// nothing else in the core: plain byte planes in and out.
+// wider canvas, another scale, a mirrored or turned copy. Keypoints
+// (adKeypoints.h) give a rough transform, patches compared between the two
+// images make it exact to a fraction of a pixel. Depends on nothing else in
+// the core: plain byte planes in and out.
 namespace ad
 {
-    const size_t KEYPOINT_WORDS = 4; // 256 bits per keypoint
-    const size_t KEYPOINT_BLOCK = 8; // keypoints whose descriptions are stored together
-
-    //-------------------------------------------------------------------------
-    struct TKeypoints
-    {
-        size_t width, height; // of the picture they were found on
-        // Positions in steps of unit, from the picture's corner (-0.5 in
-        // pixel centres): an image keeps its keypoints for the whole
-        // search, and 16 bits hold them to a sixteenth of a pixel on any
-        // copy up to 4096 pixels long, coarser on longer ones only.
-        std::vector<uint16_t> x, y;
-        float unit;
-        // The descriptions in blocks of KEYPOINT_BLOCK keypoints: for each
-        // of a description's eight 32-bit words, that word of the block's
-        // keypoints side by side, so that matching compares one
-        // description with a whole block at once. The last block is padded.
-        std::vector<uint32_t> words;
-
-        TKeypoints() : width(0), height(0), unit(1) {}
-        size_t Size() const { return x.size(); }
-        float X(size_t i) const { return x[i] * unit - 0.5f; }
-        float Y(size_t i) const { return y[i] * unit - 0.5f; }
-        // Keypoint i's description as KEYPOINT_WORDS 64-bit words.
-        void Description(size_t i, uint64_t * bits) const;
-        // Stores descriptions given as KEYPOINT_WORDS words each, one per
-        // keypoint, in the blocks.
-        void SetDescriptions(const std::vector<uint64_t> & bits);
-
-        // The memory each keypoint takes, for estimates.
-        static const size_t BYTES_PER_POINT = 2 * sizeof(uint16_t) + KEYPOINT_WORDS * sizeof(uint64_t);
-    };
-
     // x' = a*x + b*y + c, y' = d*x + e*y + f
     struct TAffine
     {
@@ -77,6 +47,7 @@ namespace ad
         TAffine After(const TAffine & other) const;
         TAffine Inverse() const;
         double Scale() const; // the square root of the area's change
+        bool Mirrors() const { return a * e - b * d < 0; }
     };
 
     struct TBox
@@ -87,90 +58,69 @@ namespace ad
         ptrdiff_t Height() const { return bottom - top; }
     };
     //-------------------------------------------------------------------------
-    // Up to maxCount keypoints on a pyramid of levels scales, each 1.2 times
-    // smaller than the last, from the picture's own, the strongest of each.
-    // Two copies' keypoints match across as many levels' difference in
-    // scale. Upright: a turned copy's keypoints don't match, which the
-    // turned search's reduced images cover.
-    void FindKeypoints(const uint8_t * gray, size_t width, size_t height, ptrdiff_t stride,
-        size_t maxCount, size_t levels, TKeypoints & keypoints);
-
     // Picks the images worth aligning with one, without looking at every
-    // pair: an image's keypoints are filed under bits of their descriptions,
-    // and an image that shares many of them is a candidate. Hits on a
-    // keypoint's exact bits are few for a changed copy and yet far more than
-    // for an unrelated picture. Built once from all the images, numbered in
-    // the order given.
+    // pair: the keypoints of all images are filed under bits of their
+    // descriptions, in a few tables, each under other bits. Two images are
+    // candidates when some keypoints filed together have nearly the same
+    // whole description and agree on one scale, turn and shift between the
+    // images, over more than a spot of either (a logo or a signature).
+    // Built once from all the images, numbered in the order given; safe to
+    // search from many threads then.
     class TKeypointIndex
     {
     public:
-        TKeypointIndex(size_t images, size_t entriesPerKey = 16, size_t hitsMin = 6, size_t tables = 4);
+        typedef std::shared_ptr<const TKeypoints> TKeypointsPtr;
 
-        // keypoints(i) gives image i's.
-        template<class TGet> void Build(size_t images, TGet keypoints);
-        void Find(const TKeypoints & keypoints, std::vector<uint32_t> & images);
+        struct THit
+        {
+            uint32_t image;
+            uint16_t own, other; // the keypoint of the image searched for, and of this one
+        };
+
+        // A key more than entriesPerKey keypoints share says nothing about
+        // any of them, and counts for none.
+        TKeypointIndex(size_t entriesPerKey) : m_entriesPerKey(entriesPerKey), m_keyBits(0), m_numberBits(0) {}
+
+        // images: of no more keypoints than maxCount each.
+        void Build(const std::vector<TKeypointsPtr> & images, size_t maxCount);
+
+        // The candidates for an image among those numbered after it, as it
+        // is or mirrored: each pair is found once, from its first image.
+        // hits is room kept between calls.
+        void Find(size_t image, bool mirrored, std::vector<uint32_t> & images, std::vector<THit> & hits) const;
 
         // The most memory an index of so many images, with up to so many
         // keypoints each, takes once built.
-        static size_t Bytes(size_t images, size_t keypointsPerImage, size_t tables = 4);
+        static size_t Bytes(size_t images, size_t keypointsPerImage);
 
     private:
-        static size_t KeyBits(size_t images);
+        static size_t KeyBits(size_t keypoints);
         size_t Key(const uint64_t * bits, size_t table) const;
-        // An image's keys, each once.
-        void Keys(const TKeypoints & keypoints, std::vector<uint32_t> & keys) const;
 
-        size_t m_tables, m_keyBits, m_entriesPerKey, m_hitsMin;
-        // A key's images are m_entries[m_starts[key]] up to the next key's
-        // start. A key that reached entriesPerKey images holds none and is
-        // marked full instead, so that it stops counting: what many images
-        // share says nothing about any of them.
-        std::vector<uint32_t> m_starts; // per table and key, plus one
-        std::vector<bool> m_full;
+        size_t m_entriesPerKey, m_keyBits, m_numberBits;
+        std::vector<TKeypointsPtr> m_images;
+        // A key's entries are m_entries[m_starts[key]] up to the next key's
+        // start, in the images' order: an image's number above its
+        // keypoint's, which takes m_numberBits.
+        std::vector<uint64_t> m_starts; // per table and key, plus one
         std::vector<uint32_t> m_entries;
-        std::vector<uint16_t> m_hits; // per image, 0 between searches
-        std::vector<uint32_t> m_hit; // the images with hits
     };
 
-    template<class TGet> void TKeypointIndex::Build(size_t images, TGet keypoints)
+    // The transform from one set's picture to the other's: scale, turn and
+    // shift, with mirrored a mirroring before them. False when too few
+    // matched keypoints agree on one. pAgreement, which may be NULL, gets
+    // how many do and the share of the overlap they spread over.
+    struct TAgreement
     {
-        // Two passes, counting then filling, so that the entries take
-        // exactly their room: one by one, the vector's growth would hold
-        // up to twice as much at its peak.
-        std::vector<uint32_t> keys;
-        for (size_t i = 0; i < images; ++i)
-        {
-            Keys(keypoints(i), keys);
-            for (const uint32_t key : keys)
-                ++m_starts[key];
-        }
-        size_t total = 0;
-        for (size_t key = 0; key + 1 < m_starts.size(); ++key)
-        {
-            const size_t count = m_starts[key];
-            if (count >= m_entriesPerKey)
-                m_full[key] = true;
-            else
-                total += count;
-            m_starts[key] = uint32_t(total); // the key's end, for now
-        }
-        m_starts.back() = uint32_t(total);
-        m_entries.resize(total);
-        // Filled from each key's end back: each start then ends where it
-        // belongs, and a key's images come out in the order given.
-        for (size_t i = images; i-- > 0;)
-        {
-            Keys(keypoints(i), keys);
-            for (const uint32_t key : keys)
-                if (!m_full[key])
-                    m_entries[--m_starts[key]] = uint32_t(i);
-        }
-        m_hits.assign(images, 0);
-    }
+        size_t inliers;
+        double spread;
+    };
+    bool FindTransform(const TKeypoints & from, const TKeypoints & to, bool mirrored, TAffine & transform, TAgreement * pAgreement);
 
-    // The transform from one set's pictures to the other's: scale, a small
-    // turn and a shift. False when too few matches agree on one.
-    bool FindTransform(const TKeypoints & from, const TKeypoints & to, TAffine & transform, size_t * pInliers);
+    // Which of the eight ways to turn and mirror a picture a transform is
+    // nearest to, and how far from it it turns, in radians: quarter turns
+    // clockwise, after a mirroring left to right.
+    void NearestTurn(const TAffine & transform, int & quarters, bool & mirrored, double & rest);
 
     // The seconds FindTransform takes on a pair of so many keypoints each,
     // per pair, with threads pairs matched at once on as many threads: its

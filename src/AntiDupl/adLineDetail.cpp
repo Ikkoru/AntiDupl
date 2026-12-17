@@ -50,7 +50,7 @@ namespace ad
 			const double scale = std::min(1.0, sqrt(double(ALIGN_IMAGE_AREA) / (double(gray.width) * gray.height)));
 			TView copy(std::max<size_t>(1, size_t(gray.width * scale + 0.5)), std::max<size_t>(1, size_t(gray.height * scale + 0.5)), TView::Gray8);
 			AreaResize(gray, copy);
-			FindKeypoints(copy.data, copy.width, copy.height, copy.stride, ALIGN_KEYPOINTS_MAX, ALIGN_PYRAMID_LEVELS, keypoints);
+			FindKeypoints(copy.data, copy.width, copy.height, copy.stride, ALIGN_KEYPOINTS_MAX, keypoints);
 		}
 
 		// The absolute Laplacian at (x, y), the edges mirrored.
@@ -204,7 +204,16 @@ namespace ad
 		Keypoints(smaller, a);
 		Keypoints(larger, b);
 		TAffine keypoints;
-		if (FindTransform(a, b, keypoints, NULL))
+		int quarters = 0;
+		bool mirrored;
+		double rest;
+		if (FindTransform(a, b, false, keypoints, NULL))
+			NearestTurn(keypoints, quarters, mirrored, rest);
+		else
+			quarters = -1;
+		// Reduce takes the two as upright to each other: a turned pair is
+		// compared whole, as one that doesn't align.
+		if (quarters == 0)
 		{
 			TAffine toLarge = Rescale(b.width, b.height, larger.width, larger.height).After(keypoints).After(
 				Rescale(smaller.width, smaller.height, a.width, a.height));

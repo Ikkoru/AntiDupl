@@ -106,6 +106,7 @@ namespace AntiDupl.NET.WinForms
             s.CoreOptionsForm_ButteraugliPeakCheckBox_Text = "Butteraugli: mark a pair whose difference sits in one place (!)";
             s.CoreOptionsForm_TileMarksCheckBox_Text = "Mark a pair whose files are identical in places but not all over (# =)";
             s.CoreOptionsForm_TilePairsCheckBox_Text = "Show such pairs over the threshold too (more variants)";
+            s.CoreOptionsForm_AlignedPairsCheckBox_Text = "Aligned search: show pairs that line up over the threshold too (~, more variants)";
             s.CoreOptionsForm_MinimalImageSizeLabeledIntegerEdit_Text = "Minimal image width/height";
             s.CoreOptionsForm_MaximalImageSizeLabeledIntegerEdit_Text = "Maximal image width/height";
             s.CoreOptionsForm_CompareInsideOneSearchPathCheckBox_Text = "Compare images from one path of search with one another";
@@ -138,11 +139,11 @@ namespace AntiDupl.NET.WinForms
             s.CoreOptionsForm_IgnoreTransparentCheckBox_Text = "Ignore areas with transparency in both images";
             s.CoreOptionsForm_AlignedLevelLabeledComboBox_Text = "Smallest findable crop (aligned search)";
             s.CoreOptionsForm_AlignedLevelLabeledComboBox_Auto = "Auto: limited by memory and time";
-            s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level1 = "1/10 of image, 0.6 GB per 10k files";
-            s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level2 = "1/20 of image, 1.1 GB per 10k files";
-            s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level3 = "1/50 of image, 2.1 GB per 10k files";
-            s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level4 = "1/100 of image, 4.0 GB per 10k files";
-            s.CoreOptionsForm_AlignedTimeLimitLabeledIntegerEdit_Text = "Aligned search time limit, minutes (0 = none)";
+            s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level1 = "1/50 of image, 0.7 GB per 10k files";
+            s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level2 = "1/70 of image, 1.4 GB per 10k files";
+            s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level3 = "1/90 of image, 2.8 GB per 10k files";
+            s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level4 = "1/100 of image, 4.4 GB per 10k files";
+            s.CoreOptionsForm_AlignedTimeLimitLabeledIntegerEdit_Text = "Time limit for aligning images, minutes (0 = none)";
             s.CoreOptionsForm_UseLibJpegTurboCheckBox_Text = "Use libjpeg-turbo";
             s.CoreOptionsForm_ButteraugliCacheSizeLabeledIntegerEdit_Text = "RAM limit for Butteraugli's images, MB (0: none)";
             s.CoreOptionsForm_ButteraugliCachePercentLabeledIntegerEdit_Text = "RAM for Butteraugli's images, % of free";
@@ -217,9 +218,9 @@ namespace AntiDupl.NET.WinForms
             s.AlignedMemoryForm_ChoicesForced = "You can:\n\u2022 let this search finish slowly;\n\u2022 stop the search, then search fewer folders at a time;\n\u2022 stop the search, close other programs to free memory, then search again;\n\u2022 stop the search, set Options > Advanced > Smallest findable crop to Auto, then search again.";
             s.AlignedMemoryForm_ChoicesLowest = "You can:\n\u2022 let this search finish slowly;\n\u2022 stop the search, then search fewer folders at a time;\n\u2022 stop the search, close other programs to free memory, then search again.";
             s.AlignedMemoryForm_TimeText = "Not enough time for the smallest crops";
-            s.AlignedMemoryForm_TimeNeeded = "Time needed: ~{0} (for minimum crop size ~{1}).";
-            s.AlignedMemoryForm_TimeNeededLowest = "Time needed: ~{0} (for lightest setting: minimum crop size ~{1}).";
-            s.AlignedMemoryForm_TimeLimit = "Time limit: {0} (Options > Advanced > Aligned search time limit).";
+            s.AlignedMemoryForm_TimeNeeded = "Time needed to align the images: ~{0} (for minimum crop size ~{1}).";
+            s.AlignedMemoryForm_TimeNeededLowest = "Time needed to align the images: ~{0} (for lightest setting: minimum crop size ~{1}).";
+            s.AlignedMemoryForm_TimeLimit = "Time limit: {0} (Options > Advanced > Time limit for aligning images).";
             s.AlignedMemoryForm_TimeInstead = "Searching for minimum crop size ~{0} instead (~{1} needed).";
             s.AlignedMemoryForm_TimeContinuesForced = "Search will continue at your setting.";
             s.AlignedMemoryForm_TimeContinuesLowest = "Search will continue at the lightest setting.";
@@ -229,9 +230,9 @@ namespace AntiDupl.NET.WinForms
             s.AlignedMemoryForm_Gigabytes = "{0:0.0} GB";
             s.AlignedMemoryForm_StopButton_Text = "Stop search";
             s.AlignedMemoryForm_CloseButton_Text = "Close";
-            s.AlignedMemoryForm_Level1 = "1/10";
-            s.AlignedMemoryForm_Level2 = "1/20";
-            s.AlignedMemoryForm_Level3 = "1/50";
+            s.AlignedMemoryForm_Level1 = "1/50";
+            s.AlignedMemoryForm_Level2 = "1/70";
+            s.AlignedMemoryForm_Level3 = "1/90";
             s.AlignedMemoryForm_Level4 = "1/100";
             s.AlignedSearch_Minutes = "{0} min";
             s.AlignedSearch_Hours = "{0} h {1} min";
@@ -287,9 +288,11 @@ namespace AntiDupl.NET.WinForms
             s.ResultRowSetter_Difference_Peak_ToolTip_Format = "{0}\n! The difference sits in one place ({1} above the rest of the picture's differences): look for a small edit";
             s.ResultRowSetter_Difference_Part_ToolTip_Format = "{0}\n# {1} % of the picture is identical in both files and the rest is not: a part was edited";
             s.ResultRowSetter_Difference_Shared_ToolTip_Format = "{0}\n= {1} % of the picture is identical in both files: the rest was edited, or the file was saved again with the same settings";
+            s.ResultRowSetter_Difference_Laid_ToolTip_Format = "{0}\nMeasured on what both pictures show, laid over each other: one is a crop, or is shifted";
+            s.ResultRowSetter_Difference_Over_ToolTip_Format = "{0}\n~ Over the threshold, but the two line up: one picture recoloured, marked or edited, or a crop of such a one";
 
             s.ResultsFilter_Title_Text = "Pairs shown";
-            s.ResultsFilter_ToolTip_Text = "Pairs shown: all, those without a variant mark (! # =), or those with one";
+            s.ResultsFilter_ToolTip_Text = "Pairs shown: all, those without a variant mark (! # = ~), or those with one";
             s.ResultsFilter_All_Text = "All";
             s.ResultsFilter_Unmarked_Text = "Unmarked";
             s.ResultsFilter_Marked_Text = "Marked";

@@ -62,6 +62,13 @@ namespace AntiDupl.NET.Core
         /// when half the tiles are shared; 0 without a reading.
         /// </summary>
         public int largestDifference;
+        /// <summary>
+        /// Whether the difference is of the two files as they stand or of
+        /// what both show, laid over each other (the aligned search): Laid
+        /// within the threshold, Over in the results because the two align,
+        /// whatever they differ by (CoreCompareOptions.alignedPairs).
+        /// </summary>
+        public CoreDll.AlignedType aligned;
 
         public CoreResult(ref CoreDll.adResultW result)
         {
@@ -78,6 +85,7 @@ namespace AntiDupl.NET.Core
             peak = result.peak;
             sharedTiles = result.sharedTiles;
             largestDifference = result.largestDifference;
+            aligned = result.aligned;
         }
     }
 }

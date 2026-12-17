@@ -21,6 +21,8 @@
 * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 * SOFTWARE.
 */
+#include <algorithm>
+
 #include "adDuplResultFilter.h"
 
 namespace ad
@@ -57,10 +59,25 @@ namespace ad
         }
         else
         {
-            if(it->second->difference > pResult->difference)
+            // The lower difference stays, with what was read of it, but a
+            // pair that is there only because the two align replaces no
+            // other. The one kept may have its images the other way round.
+            TResult & kept = *it->second;
+            if(kept.difference > pResult->difference &&
+                (pResult->aligned != AD_ALIGNED_OVER || kept.aligned == AD_ALIGNED_OVER))
             {
-                it->second->difference = pResult->difference;
-                it->second->transform = pResult->transform;
+                const bool swapped = kept.first != pResult->first;
+                if(swapped)
+                    kept.Swap();
+                kept.difference = pResult->difference;
+                kept.transform = pResult->transform;
+                kept.plainDifference = pResult->plainDifference;
+                kept.peak = pResult->peak;
+                kept.aligned = pResult->aligned;
+                kept.sharedTiles = std::max(kept.sharedTiles, pResult->sharedTiles);
+                kept.largestDifference = std::max(kept.largestDifference, pResult->largestDifference);
+                if(swapped)
+                    kept.Swap();
             }
             return true;
         }

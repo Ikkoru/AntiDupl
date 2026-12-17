@@ -105,6 +105,11 @@ namespace AntiDupl.NET.Core
         /// a pair in the results whatever their difference.
         /// </summary>
         public bool tilePairs = false;
+        /// <summary>
+        /// The aligned search: two images that lie on each other, line for
+        /// line, are a pair in the results whatever their difference.
+        /// </summary>
+        public bool alignedPairs = false;
 
         public const int ALIGNED_LEVEL_AUTO = 0;
         /// <summary>The core's ALIGN_LEVEL_COUNT.</summary>
@@ -142,6 +147,7 @@ namespace AntiDupl.NET.Core
             butteraugliPeak = compareOptions.butteraugliPeak;
             tileMarks = compareOptions.tileMarks;
             tilePairs = compareOptions.tilePairs;
+            alignedPairs = compareOptions.alignedPairs;
         }
 
         public CoreCompareOptions(ref CoreDll.adCompareOptions compareOptions)
@@ -168,6 +174,7 @@ namespace AntiDupl.NET.Core
             butteraugliPeak = compareOptions.butteraugliPeak != CoreDll.FALSE;
             tileMarks = compareOptions.tileMarks != CoreDll.FALSE;
             tilePairs = compareOptions.tilePairs != CoreDll.FALSE;
+            alignedPairs = compareOptions.alignedPairs != CoreDll.FALSE;
         }
 
         public void ConvertTo(ref CoreDll.adCompareOptions compareOptions)
@@ -194,6 +201,7 @@ namespace AntiDupl.NET.Core
             compareOptions.butteraugliPeak = butteraugliPeak ? CoreDll.TRUE : CoreDll.FALSE;
             compareOptions.tileMarks = tileMarks ? CoreDll.TRUE : CoreDll.FALSE;
             compareOptions.tilePairs = tilePairs ? CoreDll.TRUE : CoreDll.FALSE;
+            compareOptions.alignedPairs = alignedPairs ? CoreDll.TRUE : CoreDll.FALSE;
         }
 
         public CoreCompareOptions Clone()
@@ -247,7 +255,8 @@ namespace AntiDupl.NET.Core
                 butteraugliExplained == compareOptions.butteraugliExplained &&
                 butteraugliPeak == compareOptions.butteraugliPeak &&
                 tileMarks == compareOptions.tileMarks &&
-                tilePairs == compareOptions.tilePairs;
+                tilePairs == compareOptions.tilePairs &&
+                alignedPairs == compareOptions.alignedPairs;
         }
 
         public bool CheckOnEquality
@@ -437,6 +446,16 @@ namespace AntiDupl.NET.Core
             {
                 tilePairs = value;
                 NotifyPropertyChanged("TilePairs");
+            }
+        }
+
+        public bool AlignedPairs
+        {
+            get { return alignedPairs; }
+            set
+            {
+                alignedPairs = value;
+                NotifyPropertyChanged("AlignedPairs");
             }
         }
 

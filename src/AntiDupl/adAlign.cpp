@@ -25,6 +25,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <set>
+#include <unordered_map>
 #include <thread>
 #include <immintrin.h>
 #include <intrin.h>
@@ -33,32 +35,40 @@
 
 namespace ad
 {
-    // Keypoints: FAST corners (Rosten and Drummond) on a pyramid, ranked by
-    // Harris' measure as ORB does (Rublee et al.), with BRIEF's comparisons
-    // of smoothed pixels as the description (Calonder et al.).
-    static const double LEVEL_SCALE = 1.2;
-    static const int FAST_THRESHOLD = 20;
-    static const int FAST_THRESHOLD_LOW = 8; // for a picture with few corners
-    static const int FAST_ARC = 9;
-    static const int PATCH_RADIUS = 15; // of the description's comparisons
-    static const int MARGIN = PATCH_RADIUS + 1;
-    static const int HARRIS_RADIUS = 3;
-    static const double HARRIS_K = 0.04;
-
-    // Matching: Lowe's ratio test, then RANSAC.
+    // Matching: Lowe's ratio test, then the transform most matches agree on,
+    // by their places and by their own sizes and directions.
     static const int RATIO_NUMERATOR = 4, RATIO_DENOMINATOR = 5; // best under 0.8 of the second best
-    static const size_t MATCHES_MIN = 8;
-    static const size_t INLIERS_MIN = 12;
-    static const double INLIER_DISTANCE = 2.0; // pixels of the keypoints' picture
-    static const int RANSAC_ROUNDS_MAX = 2000;
-    static const double RANSAC_CONFIDENCE = 0.995;
+    static const size_t INLIERS_MIN = 6;
+    static const double SPREAD_MIN = 0.05; // of the overlap, by the inliers' convex hull
+    static const double INLIER_DISTANCE = 3.0; // pixels of the keypoints' picture
+    static const size_t VOTERS_MAX = 400;
+    static const size_t TRIES_MAX = 1500;
     // A small file against a crop of a large one, both copied to 3 million
     // pixels, can differ 11 times in scale; 8 missed such pairs.
     static const double SCALE_MIN = 1.0 / 16, SCALE_MAX = 16.0;
-    static const double TURN_MAX = 0.35; // radians; upright descriptions don't match past it
+    static const double TURN_MAX = 0.35; // radians off a quarter turn: OverlapBox's box would be too small past it
+    // How far two matches' own scales (in sixteenths of a doubling) and
+    // turns (in 256ths of a turn) may be from each other's.
+    static const int OWN_SCALE_OFF = 11, OWN_TURN_OFF = 17;
+    // One match's own scale and turn place the rest only roughly: within
+    // this share of the distance to it.
+    static const float ROUGH_SHARE = 0.2f, ROUGH_DISTANCE = 4.0f;
 
     // The index.
-    static const size_t KEYPOINT_INDEX_ENTRIES_PER_IMAGE = 500;
+    static const size_t INDEX_TABLES = 5;
+    static const size_t KEY_BITS_MIN = 16, KEY_BITS_MAX = 25; // five tables take at most 125 of the 128 bits
+    static const int HIT_BITS_OFF = 24; // of 128, between two descriptions filed together
+    static const size_t HITS_AGREEING_MIN = 3;
+    static const size_t HITS_LOOKED_AT = 48; // of a pair that shares more; at most 64, the bits of a set of them
+    static const float HITS_EXTENT_MIN = 0.1f; // of either image's diagonal
+    // What else must agree with the hits' transform: keypoints of the two
+    // with descriptions this near, first looked for widely around their
+    // place and, the transform fitted to those again, closer by, in pixels
+    // of the picture that shows the scene smaller; and of those, so many
+    // that pass the matching's ratio test.
+    static const int SUPPORT_BITS_OFF = 32;
+    static const float SUPPORT_DISTANCES[] = { 24, 12, 6 };
+    static const size_t SUPPORT_MIN = 5;
 
     // Refinement.
     static const int REFINE_PATCH = 24;
@@ -116,435 +126,170 @@ namespace ad
         const uint8_t * Row(int y) const { return data.data() + size_t(y) * width; }
     };
 
-    struct TCorner
+    // Two keypoints taken for the same place of a picture: where they are in
+    // each, and the scale and turn from one to the other by their own sizes
+    // and directions, in the keypoints' steps.
+    struct TMatch
     {
-        int x, y;
-        float response;
+        float fromX, fromY, toX, toY;
+        int scale, turn;
+        uint32_t to; // the keypoint's number
     };
 
-    // For one axis: where each output's input range starts, and the weights
-    // of its inputs.
-    struct TBoxTaps
+    // Steps of a turn from -128 to 127.
+    static int WrapTurn(int turn)
     {
-        std::vector<int> first, count;
-        std::vector<float> weights;
-        std::vector<size_t> offset;
-    };
-
-    static void BoxTaps(int srcSize, int dstSize, TBoxTaps & taps)
-    {
-        const double scale = double(srcSize) / dstSize;
-        taps.first.resize(dstSize);
-        taps.count.resize(dstSize);
-        taps.offset.resize(dstSize);
-        taps.weights.clear();
-        for (int i = 0; i < dstSize; ++i)
-        {
-            const double from = i * scale, to = (i + 1) * scale;
-            const int first = int(from), last = std::min(srcSize - 1, int(ceil(to)) - 1);
-            taps.first[i] = first;
-            taps.count[i] = last - first + 1;
-            taps.offset[i] = taps.weights.size();
-            for (int j = first; j <= last; ++j)
-            {
-                const double covered = std::min(to, j + 1.0) - std::max(from, double(j));
-                taps.weights.push_back(float(covered / scale));
-            }
-        }
+        return int(int8_t(uint8_t(turn)));
     }
 
-    // Area averaging to dst's size.
-    static void Reduce(const uint8_t * src, int srcWidth, int srcHeight, ptrdiff_t srcStride, TPlane & dst)
+    // Mirrored, from's picture is taken mirrored left to right.
+    static TMatch Match(const TKeypoints & from, size_t i, const TKeypoints & to, size_t j, bool mirrored)
     {
-        TBoxTaps cols, rows;
-        BoxTaps(srcWidth, dst.width, cols);
-        BoxTaps(srcHeight, dst.height, rows);
-        std::vector<float> narrowed(size_t(dst.width) * srcHeight);
-        for (int y = 0; y < srcHeight; ++y)
-        {
-            const uint8_t * p = src + y * srcStride;
-            float * q = narrowed.data() + size_t(y) * dst.width;
-            for (int x = 0; x < dst.width; ++x)
-            {
-                const float * w = cols.weights.data() + cols.offset[x];
-                const uint8_t * s = p + cols.first[x];
-                float sum = 0;
-                for (int i = 0; i < cols.count[x]; ++i)
-                    sum += w[i] * s[i];
-                q[x] = sum;
-            }
-        }
-        std::vector<float> sums(dst.width);
-        for (int y = 0; y < dst.height; ++y)
-        {
-            std::fill(sums.begin(), sums.end(), 0.0f);
-            const float * w = rows.weights.data() + rows.offset[y];
-            for (int i = 0; i < rows.count[y]; ++i)
-            {
-                const float * s = narrowed.data() + size_t(rows.first[y] + i) * dst.width;
-                for (int x = 0; x < dst.width; ++x)
-                    sums[x] += w[i] * s[x];
-            }
-            uint8_t * q = dst.Row(y);
-            for (int x = 0; x < dst.width; ++x)
-                q[x] = uint8_t(std::min(255.0f, sums[x] + 0.5f));
-        }
+        TMatch m;
+        m.fromX = mirrored ? float(from.width) - 1 - from.X(i) : from.X(i);
+        m.fromY = from.Y(i);
+        m.toX = to.X(j);
+        m.toY = to.Y(j);
+        m.scale = int(to.size[j]) - int(from.size[i]);
+        m.turn = WrapTurn(int(to.direction[j]) - (mirrored ? 128 - int(from.direction[i]) : int(from.direction[i])));
+        m.to = uint32_t(j);
+        return m;
     }
 
-    // A Gaussian of sigma 2 in seven taps, in 256ths.
-    static void Smooth(const TPlane & src, TPlane & dst)
+    static bool SameOwn(const TMatch & a, const TMatch & b)
     {
-        static const int KERNEL[7] = { 18, 34, 49, 54, 49, 34, 18 };
-        const int w = src.width, h = src.height;
-        std::vector<uint16_t> across(size_t(w) * h);
-        for (int y = 0; y < h; ++y)
-        {
-            const uint8_t * p = src.Row(y);
-            uint16_t * q = across.data() + size_t(y) * w;
-            for (int x = 0; x < w; ++x)
-            {
-                int sum = 0;
-                for (int i = -3; i <= 3; ++i)
-                    sum += KERNEL[i + 3] * p[std::min(w - 1, std::max(0, x + i))];
-                q[x] = uint16_t(sum >> 4); // 16 x the value: fits, and keeps a fraction
-            }
-        }
-        dst.Resize(w, h);
-        for (int y = 0; y < h; ++y)
-        {
-            const uint16_t * rows[7];
-            for (int i = -3; i <= 3; ++i)
-                rows[i + 3] = across.data() + size_t(std::min(h - 1, std::max(0, y + i))) * w;
-            uint8_t * q = dst.Row(y);
-            for (int x = 0; x < w; ++x)
-            {
-                int sum = 0;
-                for (int i = 0; i < 7; ++i)
-                    sum += KERNEL[i] * rows[i][x];
-                q[x] = uint8_t(std::min(255, (sum + (1 << 11)) >> 12));
-            }
-        }
+        return abs(a.scale - b.scale) <= OWN_SCALE_OFF && abs(WrapTurn(a.turn - b.turn)) <= OWN_TURN_OFF;
     }
 
-    // Where a FAST corner has an arc of FAST_ARC pixels of the circle around
-    // it brighter or darker than itself by the threshold: the sum of what
-    // they exceed it by, else 0.
-    static int FastScore(const uint8_t * p, const int * circle, int threshold)
+    // The scale and turn one match gives by itself, as a similarity's two numbers.
+    static void Own(const TMatch & m, float & c, float & s)
     {
-        const int v = p[0], darker = v - threshold, brighter = v + threshold;
-        // Two pixels opposite each other can't both be outside an arc of 9.
-        int kinds = 3;
-        for (int i = 0; i < 8; ++i)
-        {
-            const int s = p[circle[i]], t = p[circle[i + 8]];
-            int here = 0;
-            if (s < darker || t < darker)
-                here |= 1;
-            if (s > brighter || t > brighter)
-                here |= 2;
-            kinds &= here;
-            if (kinds == 0)
-                return 0;
-        }
-        int best = 0;
-        for (int kind = 1; kind <= 2; ++kind)
-        {
-            if (!(kinds & kind))
-                continue;
-            int run = 0, longest = 0, sum = 0;
-            for (int i = 0; i < 16 + FAST_ARC - 1; ++i)
-            {
-                const int s = p[circle[i & 15]];
-                if (kind == 1 ? s < darker : s > brighter)
-                    longest = std::max(longest, ++run);
-                else
-                    run = 0;
-            }
-            if (longest < FAST_ARC)
-                continue;
-            for (int i = 0; i < 16; ++i)
-            {
-                const int s = p[circle[i]];
-                sum += std::max(0, kind == 1 ? darker - s : s - brighter);
-            }
-            best = std::max(best, sum + 1);
-        }
-        return best;
+        const float scale = exp2(m.scale / 16.0f), turn = m.turn * (3.14159265f / 128);
+        c = scale * cos(turn);
+        s = scale * sin(turn);
     }
 
-    static float HarrisResponse(const TPlane & plane, int cx, int cy)
+    // Whether a match lies about where another puts it by its own scale
+    // (c and s, its similarity's two numbers) and turn.
+    static bool RoughlyAgrees(const TMatch & by, float c, float s, const TMatch & m)
     {
-        int xx = 0, yy = 0, xy = 0;
-        const int w = plane.width;
-        for (int y = cy - HARRIS_RADIUS; y <= cy + HARRIS_RADIUS; ++y)
-        {
-            const uint8_t * p = plane.Row(y);
-            for (int x = cx - HARRIS_RADIUS; x <= cx + HARRIS_RADIUS; ++x)
-            {
-                const uint8_t * q = p + x;
-                const int dx = (q[1 - w] - q[-1 - w]) + 2 * (q[1] - q[-1]) + (q[1 + w] - q[-1 + w]);
-                const int dy = (q[w - 1] - q[-w - 1]) + 2 * (q[w] - q[-w]) + (q[w + 1] - q[-w + 1]);
-                xx += dx * dx;
-                yy += dy * dy;
-                xy += dx * dy;
-            }
-        }
-        const double a = xx, b = yy, c = xy, scale = 1.0 / (49.0 * 4 * 255);
-        return float(((a * b - c * c) - HARRIS_K * (a + b) * (a + b)) * scale * scale * scale * scale);
-    }
-
-    // The corners of a plane, the strongest wanted ones.
-    static void FindCorners(const TPlane & plane, int threshold, size_t wanted, std::vector<TCorner> & corners)
-    {
-        static const int CIRCLE[16][2] = { { 0, 3 }, { 1, 3 }, { 2, 2 }, { 3, 1 }, { 3, 0 }, { 3, -1 }, { 2, -2 }, { 1, -3 },
-            { 0, -3 }, { -1, -3 }, { -2, -2 }, { -3, -1 }, { -3, 0 }, { -3, 1 }, { -2, 2 }, { -1, 3 } };
-        const int w = plane.width, h = plane.height;
-        int circle[16];
-        for (int i = 0; i < 16; ++i)
-            circle[i] = CIRCLE[i][1] * w + CIRCLE[i][0];
-
-        corners.clear();
-        std::vector<int> scores(size_t(w) * h, 0);
-        for (int y = MARGIN; y < h - MARGIN; ++y)
-        {
-            const uint8_t * p = plane.Row(y);
-            int * s = scores.data() + size_t(y) * w;
-            for (int x = MARGIN; x < w - MARGIN; ++x)
-                s[x] = FastScore(p + x, circle, threshold);
-        }
-        for (int y = MARGIN; y < h - MARGIN; ++y)
-        {
-            const int * s = scores.data() + size_t(y) * w;
-            for (int x = MARGIN; x < w - MARGIN; ++x)
-            {
-                const int v = s[x];
-                if (v == 0 || v < s[x - 1] || v <= s[x + 1] || v < s[x - w - 1] || v < s[x - w] || v < s[x - w + 1] ||
-                    v <= s[x + w - 1] || v <= s[x + w] || v <= s[x + w + 1])
-                    continue;
-                TCorner corner = { x, y, HarrisResponse(plane, x, y) };
-                corners.push_back(corner);
-            }
-        }
-        if (corners.size() > wanted)
-        {
-            std::nth_element(corners.begin(), corners.begin() + wanted, corners.end(),
-                [](const TCorner & a, const TCorner & b) { return a.response > b.response; });
-            corners.resize(wanted);
-        }
-    }
-
-    // BRIEF's comparisons, x1, y1, x2, y2 around the keypoint, chosen as ORB's
-    // authors chose theirs: from thousands of random ones on patches around
-    // corners of drawings, the ones nearest an even split that correlate
-    // least. Random ones leave descriptions so alike that an index can't
-    // tell pictures apart by them.
-    static const int8_t PATTERN[256][4] = {
-        {-11,2,-9,9}, {4,-1,3,3}, {-2,5,-10,-5}, {-11,3,-5,12}, {-13,-1,-5,9}, {7,-5,-11,-9}, {-14,1,-8,-11}, {10,0,-9,-5},
-        {0,6,14,-1}, {7,-3,14,3}, {-4,-8,-6,11}, {-9,-5,8,7}, {14,1,-8,-9}, {-2,-7,-1,-11}, {0,6,-4,-11}, {4,-7,3,-13},
-        {9,0,6,-8}, {8,-3,10,-7}, {-5,4,-12,-9}, {9,-2,7,11}, {-2,-5,-3,4}, {5,4,14,-4}, {-7,1,6,-3}, {-12,1,-1,-9},
-        {8,-2,0,9}, {-12,-3,2,-11}, {10,0,4,6}, {-2,8,2,-14}, {-7,2,-7,6}, {-12,3,11,-4}, {-8,-1,-9,5}, {-1,-9,7,10},
-        {14,-2,-4,-14}, {4,-5,6,3}, {5,-8,-7,7}, {6,-3,13,-3}, {-8,-1,-4,5}, {9,4,-8,6}, {-6,1,-9,-4}, {-2,4,-13,2},
-        {8,-2,-1,-9}, {-1,-5,3,3}, {-13,3,0,15}, {-1,12,8,-12}, {-4,-7,-7,-11}, {5,-1,-11,-1}, {6,-6,12,6}, {-9,-5,7,-11},
-        {-3,-4,9,-3}, {-7,4,4,6}, {-9,2,-11,5}, {12,1,3,-11}, {13,-2,-11,9}, {-6,-5,1,12}, {-4,-7,-10,5}, {0,-5,-12,-2},
-        {6,-3,7,-6}, {-6,1,2,-7}, {7,-4,4,-11}, {9,0,-14,0}, {-8,-2,3,4}, {-2,-11,12,5}, {0,-9,4,-14}, {0,6,6,13},
-        {-6,2,-2,5}, {7,3,-6,-8}, {-5,4,-5,11}, {4,-3,7,-2}, {4,6,7,-13}, {-13,3,5,4}, {6,-7,-7,-12}, {-6,-3,-10,-4},
-        {-2,5,5,8}, {3,5,-10,9}, {-6,-3,4,-6}, {9,0,12,-6}, {-6,-1,-5,-6}, {5,2,12,2}, {-11,-3,-5,14}, {-6,5,-1,-14},
-        {6,4,11,10}, {12,1,-2,11}, {-5,3,-14,-2}, {-7,4,-2,14}, {-2,-7,13,-7}, {3,-5,14,0}, {10,2,11,10}, {-8,1,-14,2},
-        {-12,-3,3,11}, {10,-2,9,-10}, {7,-5,-2,-12}, {-11,-1,-14,-5}, {-12,-2,15,0}, {2,-10,-3,14}, {-1,-7,8,-9}, {0,-8,-3,-12},
-        {2,7,10,-6}, {-8,-4,-2,-11}, {-2,-7,-10,-9}, {5,-1,8,1}, {-10,-1,-14,5}, {-8,-5,-9,-12}, {-2,6,-6,11}, {13,1,-6,4},
-        {-7,-1,-12,-2}, {7,4,-2,13}, {-3,-1,3,1}, {-9,0,-13,-3}, {7,3,5,14}, {2,5,14,4}, {4,-4,9,-4}, {-3,5,3,13},
-        {-1,1,2,-1}, {2,6,11,10}, {5,-6,6,10}, {-9,-3,-14,-4}, {0,-7,3,-10}, {3,3,6,1}, {-3,-4,-9,0}, {7,3,-1,6},
-        {-13,-3,10,-6}, {-5,-5,-4,-12}, {-6,4,-11,10}, {1,6,-3,14}, {-7,-4,-7,11}, {4,5,-8,-12}, {2,-4,5,-1}, {8,-5,-4,14},
-        {-6,2,-9,3}, {-11,4,9,10}, {1,-10,-13,7}, {-5,-1,-13,0}, {-6,-6,2,-13}, {0,5,4,-9}, {8,3,6,-12}, {-10,2,-10,-9},
-        {6,-4,9,-6}, {-1,7,-11,10}, {-5,-4,-7,-7}, {2,-7,-8,-9}, {1,-6,-1,-9}, {-3,3,8,-1}, {1,-5,8,-4}, {5,2,-6,2},
-        {11,-2,0,15}, {-3,5,-3,14}, {-5,-2,-5,4}, {10,-1,13,7}, {-4,-5,11,-8}, {7,-6,9,-12}, {-9,5,10,-11}, {-1,-5,-4,-5},
-        {9,2,13,4}, {-2,-5,4,-8}, {-14,-2,-5,-14}, {-1,5,0,8}, {-14,4,5,-13}, {14,2,10,-11}, {-2,5,-6,6}, {3,-7,11,-9},
-        {11,2,5,11}, {6,3,7,6}, {6,0,10,-1}, {8,0,14,-3}, {-7,-4,-13,7}, {-1,-7,12,1}, {5,-6,-14,-5}, {5,-8,0,-15},
-        {7,3,4,8}, {6,1,9,-5}, {5,-6,8,-9}, {-10,-3,-12,-9}, {-6,4,-13,5}, {5,1,8,-1}, {1,5,8,5}, {0,11,-7,-13},
-        {-10,4,-6,-13}, {-6,-5,-12,-9}, {-4,4,-1,7}, {-2,-9,-4,-14}, {-9,-3,-7,-11}, {6,-3,7,6}, {-3,-5,-14,-5}, {1,5,1,10},
-        {-2,7,14,5}, {-3,-5,-6,-6}, {-7,-3,-10,-7}, {5,5,0,-15}, {5,3,2,-10}, {-4,-4,1,-8}, {-11,-1,-11,8}, {2,-8,7,-11},
-        {5,-4,-3,-7}, {-4,8,12,-5}, {10,-3,0,-15}, {-1,7,10,8}, {1,5,-4,7}, {-8,-2,-8,-7}, {6,3,-14,-5}, {-10,2,1,8},
-        {-4,5,-10,8}, {10,1,9,7}, {-10,3,-12,8}, {-9,-6,-5,-14}, {6,4,12,5}, {-1,-8,-1,-13}, {0,-8,-12,-7}, {-7,5,13,7},
-        {1,6,-14,5}, {-5,-1,-8,-2}, {-3,-9,0,-15}, {13,-3,-13,-6}, {6,-3,4,-7}, {5,4,6,10}, {-4,-10,0,15}, {8,-4,11,10},
-        {4,-6,4,-10}, {-2,5,-10,5}, {-12,-8,9,12}, {12,0,12,-8}, {3,5,6,7}, {-2,5,-3,10}, {-5,-4,-14,2}, {-5,2,-6,-7},
-        {3,12,2,-14}, {-10,0,-7,-6}, {14,0,6,8}, {7,4,11,-9}, {-1,-6,-4,-8}, {1,-8,13,-5}, {-8,-3,13,-3}, {4,-5,1,-9},
-        {1,-7,0,10}, {-10,3,-14,4}, {0,13,-13,-7}, {1,9,12,8}, {-2,3,-5,-1}, {2,13,12,-7}, {2,6,3,14}, {-6,-8,9,-12},
-        {0,-9,-8,-12}, {-14,1,-13,-7}, {6,1,5,6}, {8,-5,12,-8}, {-3,-6,11,8}, {7,12,-4,-14}, {0,-4,3,-4}, {2,13,14,5},
-        {2,4,-1,5}, {0,1,1,-3}, {4,2,8,2}, {-12,4,13,4}, {-12,-7,4,-14}, {-8,2,-9,11}, {7,2,14,2}, {-5,-1,12,1}
-    };
-
-    static void Describe(const TPlane & smooth, int x, int y, uint64_t * bits)
-    {
-        const uint8_t * center = smooth.Row(y) + x;
-        const int w = smooth.width;
-        for (int word = 0; word < 4; ++word)
-        {
-            uint64_t value = 0;
-            for (int i = 0; i < 64; ++i)
-            {
-                const int8_t * test = PATTERN[word * 64 + i];
-                const int a = center[test[1] * w + test[0]];
-                const int b = center[test[3] * w + test[2]];
-                value |= uint64_t(a < b) << i;
-            }
-            bits[word] = value;
-        }
-    }
-
-    void FindKeypoints(const uint8_t * gray, size_t width, size_t height, ptrdiff_t stride,
-        size_t maxCount, size_t levels, TKeypoints & keypoints)
-    {
-        keypoints.width = width;
-        keypoints.height = height;
-        keypoints.unit = float(std::max<size_t>(std::max(width, height), 1)) / 65535;
-        keypoints.x.clear();
-        keypoints.y.clear();
-        keypoints.x.reserve(maxCount);
-        keypoints.y.reserve(maxCount);
-        std::vector<uint64_t> bits;
-        bits.reserve(maxCount * KEYPOINT_WORDS);
-
-        // Each level's share of the keypoints follows its area's root, as
-        // in ORB, so that a smaller copy's keypoints find theirs.
-        std::vector<double> shares(levels);
-        double total = 0;
-        for (size_t i = 0; i < levels; ++i)
-            total += shares[i] = pow(1 / LEVEL_SCALE, double(i));
-
-        TPlane plane, smooth;
-        std::vector<TCorner> corners;
-        for (size_t level = 0; level < levels; ++level)
-        {
-            const double scale = pow(LEVEL_SCALE, double(level));
-            const int w = int(width / scale + 0.5), h = int(height / scale + 0.5);
-            if (w < 2 * MARGIN + 8 || h < 2 * MARGIN + 8)
-                break;
-            plane.Resize(w, h);
-            Reduce(gray, int(width), int(height), stride, plane);
-            const size_t wanted = size_t(maxCount * shares[level] / total + 0.5);
-            FindCorners(plane, FAST_THRESHOLD, wanted, corners);
-            if (corners.size() < wanted / 2)
-                FindCorners(plane, FAST_THRESHOLD_LOW, wanted, corners);
-            if (corners.empty())
-                continue;
-            Smooth(plane, smooth);
-            const double sx = double(width) / w, sy = double(height) / h;
-            for (const TCorner & c : corners)
-            {
-                keypoints.x.push_back(uint16_t((c.x + 0.5) * sx / keypoints.unit + 0.5));
-                keypoints.y.push_back(uint16_t((c.y + 0.5) * sy / keypoints.unit + 0.5));
-                bits.resize(bits.size() + KEYPOINT_WORDS);
-                Describe(smooth, c.x, c.y, bits.data() + bits.size() - KEYPOINT_WORDS);
-            }
-        }
-        keypoints.x.shrink_to_fit();
-        keypoints.y.shrink_to_fit();
-        keypoints.SetDescriptions(bits);
-    }
-
-    // A description's 32-bit word w is the low (even w) or high half of its
-    // 64-bit word w / 2, as both lie in memory on a little-endian machine.
-    void TKeypoints::Description(size_t i, uint64_t * bits) const
-    {
-        const uint32_t * block = words.data() + (i / KEYPOINT_BLOCK) * KEYPOINT_BLOCK * 2 * KEYPOINT_WORDS;
-        const size_t lane = i % KEYPOINT_BLOCK;
-        for (size_t k = 0; k < KEYPOINT_WORDS; ++k)
-            bits[k] = uint64_t(block[(2 * k) * KEYPOINT_BLOCK + lane]) |
-                uint64_t(block[(2 * k + 1) * KEYPOINT_BLOCK + lane]) << 32;
-    }
-
-    void TKeypoints::SetDescriptions(const std::vector<uint64_t> & bits)
-    {
-        const size_t count = bits.size() / KEYPOINT_WORDS;
-        const size_t blocks = (count + KEYPOINT_BLOCK - 1) / KEYPOINT_BLOCK;
-        words.assign(blocks * KEYPOINT_BLOCK * 2 * KEYPOINT_WORDS, 0);
-        for (size_t i = 0; i < count; ++i)
-        {
-            uint32_t * block = words.data() + (i / KEYPOINT_BLOCK) * KEYPOINT_BLOCK * 2 * KEYPOINT_WORDS;
-            const size_t lane = i % KEYPOINT_BLOCK;
-            for (size_t k = 0; k < KEYPOINT_WORDS; ++k)
-            {
-                block[(2 * k) * KEYPOINT_BLOCK + lane] = uint32_t(bits[i * KEYPOINT_WORDS + k]);
-                block[(2 * k + 1) * KEYPOINT_BLOCK + lane] = uint32_t(bits[i * KEYPOINT_WORDS + k] >> 32);
-            }
-        }
+        if (!SameOwn(by, m))
+            return false;
+        const float dx = m.fromX - by.fromX, dy = m.fromY - by.fromY;
+        const float ex = by.toX + c * dx - s * dy - m.toX, ey = by.toY + s * dx + c * dy - m.toY;
+        const float scale2 = c * c + s * s;
+        const float off = ROUGH_DISTANCE * std::max(1.0f, sqrt(scale2)) + ROUGH_SHARE * sqrt(scale2 * (dx * dx + dy * dy));
+        return ex * ex + ey * ey <= off * off;
     }
     //-------------------------------------------------------------------------
-    TKeypointIndex::TKeypointIndex(size_t images, size_t entriesPerKey, size_t hitsMin, size_t tables)
-        : m_tables(tables)
-        , m_keyBits(KeyBits(images))
-        , m_entriesPerKey(entriesPerKey)
-        , m_hitsMin(hitsMin)
+    size_t TKeypointIndex::KeyBits(size_t keypoints)
     {
-        m_starts.assign((m_tables << m_keyBits) + 1, 0);
-        m_full.assign(m_tables << m_keyBits, false);
-    }
-
-    size_t TKeypointIndex::KeyBits(size_t images)
-    {
-        // About one entry per key at most in a table, whose keys are bits
-        // the description's words give without any hashing.
-        size_t bits = 16;
-        while (bits < 24 && (size_t(1) << bits) < images * KEYPOINT_INDEX_ENTRIES_PER_IMAGE)
+        // A few keypoints per key on average; far more share the keys of
+        // plain blobs, whose descriptions are alike.
+        size_t bits = KEY_BITS_MIN;
+        while (bits < KEY_BITS_MAX && (size_t(2) << bits) < keypoints)
             ++bits;
         return bits;
     }
 
-    size_t TKeypointIndex::Bytes(size_t images, size_t keypointsPerImage, size_t tables)
+    size_t TKeypointIndex::Bytes(size_t images, size_t keypointsPerImage)
     {
-        const size_t keys = tables << KeyBits(images);
-        return keys * sizeof(uint32_t) + keys / 8 + images * keypointsPerImage * tables * sizeof(uint32_t) +
-            images * (sizeof(uint16_t) + sizeof(uint32_t));
+        const size_t keypoints = images * keypointsPerImage;
+        return INDEX_TABLES * ((sizeof(uint64_t) << KeyBits(keypoints)) + keypoints * sizeof(uint32_t)) + images * sizeof(TKeypointsPtr);
     }
 
     size_t TKeypointIndex::Key(const uint64_t * bits, size_t table) const
     {
-        const size_t word = table % KEYPOINT_WORDS, part = table / KEYPOINT_WORDS;
-        return (table << m_keyBits) + size_t((bits[word] >> (part * m_keyBits)) & ((uint64_t(1) << m_keyBits) - 1));
+        const size_t from = table * m_keyBits, word = from >> 6, shift = from & 63;
+        uint64_t value = bits[word] >> shift;
+        if (shift + m_keyBits > 64)
+            value |= bits[word + 1] << (64 - shift);
+        return (table << m_keyBits) + size_t(value & ((uint64_t(1) << m_keyBits) - 1));
     }
 
-    void TKeypointIndex::Keys(const TKeypoints & keypoints, std::vector<uint32_t> & keys) const
+    void TKeypointIndex::Build(const std::vector<TKeypointsPtr> & images, size_t maxCount)
     {
-        keys.clear();
-        uint64_t bits[KEYPOINT_WORDS];
-        for (size_t i = 0, n = keypoints.Size(); i < n; ++i)
-        {
-            keypoints.Description(i, bits);
-            for (size_t table = 0; table < m_tables; ++table)
-                keys.push_back(uint32_t(Key(bits, table)));
-        }
-        std::sort(keys.begin(), keys.end());
-        keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
-    }
+        m_images = images;
+        m_numberBits = 1;
+        while ((size_t(1) << m_numberBits) < maxCount)
+            ++m_numberBits;
+        // An entry holds both numbers: images past what is left for theirs
+        // have no candidates (four million at a thousand keypoints each).
+        const size_t count = std::min(images.size(), size_t(1) << (32 - m_numberBits));
+        size_t keypoints = 0;
+        for (size_t i = 0; i < count; ++i)
+            keypoints += images[i]->Size();
+        m_keyBits = KeyBits(keypoints);
+        const size_t keys = size_t(1) << m_keyBits;
+        m_starts.assign(INDEX_TABLES * keys + 1, 0);
+        m_entries.resize(INDEX_TABLES * keypoints);
 
-    void TKeypointIndex::Find(const TKeypoints & keypoints, std::vector<uint32_t> & images)
-    {
-        images.clear();
-        m_hit.clear();
-        uint64_t bits[KEYPOINT_WORDS];
-        for (size_t i = 0, n = keypoints.Size(); i < n; ++i)
-        {
-            keypoints.Description(i, bits);
-            for (size_t table = 0; table < m_tables; ++table)
+        std::vector<std::thread> workers;
+        for (size_t table = 0; table < INDEX_TABLES; ++table)
+            workers.emplace_back([&, table]()
             {
-                const size_t key = Key(bits, table);
-                for (uint32_t e = m_starts[key], end = m_starts[key + 1]; e < end; ++e)
-                {
-                    const uint32_t image = m_entries[e];
-                    if (m_hits[image]++ == 0)
-                        m_hit.push_back(image);
-                }
-            }
-        }
-        for (const uint32_t image : m_hit)
-        {
-            if (m_hits[image] >= m_hitsMin)
-                images.push_back(image);
-            m_hits[image] = 0;
-        }
+                // Two passes, counting then filling from each key's end
+                // back, which leaves its entries in the images' order.
+                uint64_t * starts = m_starts.data() + table * keys;
+                uint64_t bits[KEYPOINT_WORDS];
+                for (size_t i = 0; i < count; ++i)
+                    for (size_t k = 0, n = m_images[i]->Size(); k < n; ++k)
+                    {
+                        m_images[i]->Description(k, bits);
+                        ++starts[Key(bits, table) - table * keys];
+                    }
+                uint64_t end = table * keypoints;
+                for (size_t key = 0; key < keys; ++key)
+                    starts[key] = end += starts[key];
+                for (size_t i = count; i-- > 0;)
+                    for (size_t k = m_images[i]->Size(); k-- > 0;)
+                    {
+                        m_images[i]->Description(k, bits);
+                        m_entries[--starts[Key(bits, table) - table * keys]] = uint32_t((i << m_numberBits) | k);
+                    }
+            });
+        for (std::thread & worker : workers)
+            worker.join();
+        m_starts.back() = INDEX_TABLES * keypoints;
     }
-    //-------------------------------------------------------------------------
-    // The nearest and second nearest of to's descriptions to one (its eight
+
+    // The similarity (scale, turn, shift) nearest to the matches given.
+    static bool FitSimilarity(const std::vector<TMatch> & matches, const size_t * chosen, size_t count, TAffine & t)
+    {
+        double mx = 0, my = 0, nx = 0, ny = 0;
+        for (size_t k = 0; k < count; ++k)
+        {
+            const TMatch & m = matches[chosen[k]];
+            mx += m.fromX;
+            my += m.fromY;
+            nx += m.toX;
+            ny += m.toY;
+        }
+        const double n = double(count);
+        mx /= n; my /= n; nx /= n; ny /= n;
+        double dot = 0, cross = 0, norm = 0;
+        for (size_t k = 0; k < count; ++k)
+        {
+            const TMatch & m = matches[chosen[k]];
+            const double ux = m.fromX - mx, uy = m.fromY - my;
+            const double vx = m.toX - nx, vy = m.toY - ny;
+            dot += ux * vx + uy * vy;
+            cross += ux * vy - uy * vx;
+            norm += ux * ux + uy * uy;
+        }
+        if (norm < 1e-6)
+            return false;
+        const double a = dot / norm, b = cross / norm;
+        t.a = a;
+        t.b = -b;
+        t.d = b;
+        t.e = a;
+        t.c = nx - (a * mx - b * my);
+        t.f = ny - (b * mx + a * my);
+        return true;
+    }
+
+    // The nearest and second nearest of to's descriptions to one (its four
     // 32-bit words given), by bits that differ: the nearest's earliest
     // index on ties, and the second counting every other, an equal one too.
     struct TNearest
@@ -553,15 +298,17 @@ namespace ad
         size_t bestIndex;
     };
 
+    static const size_t HALVES = 2 * KEYPOINT_WORDS; // 32-bit words a description takes
+
     static TNearest NearestScalar(const uint32_t * query, const TKeypoints & to)
     {
         TNearest n = { INT32_MAX, INT32_MAX, 0 };
         for (size_t j = 0, m = to.Size(); j < m; ++j)
         {
-            const uint32_t * block = to.words.data() + (j / KEYPOINT_BLOCK) * KEYPOINT_BLOCK * 2 * KEYPOINT_WORDS;
+            const uint32_t * block = to.words.data() + (j / KEYPOINT_BLOCK) * KEYPOINT_BLOCK * HALVES;
             const size_t lane = j % KEYPOINT_BLOCK;
             int d = 0;
-            for (size_t w = 0; w < 2 * KEYPOINT_WORDS; ++w)
+            for (size_t w = 0; w < HALVES; ++w)
                 d += int(__popcnt(query[w] ^ block[w * KEYPOINT_BLOCK + lane]));
             if (d < n.best)
             {
@@ -580,24 +327,24 @@ namespace ad
     // the scalar loop finds. Bits are counted by a nibble table per byte.
     static TNearest NearestAvx2(const uint32_t * query, const TKeypoints & to)
     {
-        static_assert(KEYPOINT_BLOCK == 8 && KEYPOINT_WORDS == 4, "a block is one register of 32-bit words");
+        static_assert(KEYPOINT_BLOCK == 8 && HALVES == 4, "a block is one register of 32-bit words");
         const __m256i table = _mm256_setr_epi8(0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4,
             0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4);
         const __m256i low = _mm256_set1_epi8(0x0f), ones8 = _mm256_set1_epi8(1), ones16 = _mm256_set1_epi16(1);
         const __m256i step = _mm256_set1_epi32(KEYPOINT_BLOCK), none = _mm256_set1_epi32(INT32_MAX);
         const __m256i count = _mm256_set1_epi32(int(to.Size()));
-        __m256i q[8];
-        for (int w = 0; w < 8; ++w)
+        __m256i q[HALVES];
+        for (size_t w = 0; w < HALVES; ++w)
             q[w] = _mm256_set1_epi32(int(query[w]));
         __m256i best = none, second = none, bestIndex = _mm256_setzero_si256();
         __m256i index = _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7);
         const size_t blocks = (to.Size() + KEYPOINT_BLOCK - 1) / KEYPOINT_BLOCK;
         for (size_t b = 0; b < blocks; ++b)
         {
-            const __m256i * t = (const __m256i *)(to.words.data() + b * 64);
-            // At most 8 bits per byte from each of the 8 words: a byte holds the sum.
+            const __m256i * t = (const __m256i *)(to.words.data() + b * KEYPOINT_BLOCK * HALVES);
+            // At most 8 bits per byte from each of the words: a byte holds the sum.
             __m256i sum = _mm256_setzero_si256();
-            for (int w = 0; w < 8; ++w)
+            for (size_t w = 0; w < HALVES; ++w)
             {
                 const __m256i x = _mm256_xor_si256(q[w], _mm256_loadu_si256(t + w));
                 sum = _mm256_add_epi8(sum, _mm256_add_epi8(_mm256_shuffle_epi8(table, _mm256_and_si256(x, low)),
@@ -633,143 +380,514 @@ namespace ad
         }
         return n;
     }
-
-    static bool HasAvx2()
+    static TNearest Nearest(const TKeypoints & from, size_t i, const TKeypoints & to, bool mirrored)
     {
-        int info[4];
-        __cpuid(info, 0);
-        if (info[0] < 7)
-            return false;
-        __cpuid(info, 1);
-        const bool osSaves = (info[2] & (1 << 27)) != 0, avx = (info[2] & (1 << 28)) != 0;
-        if (!osSaves || !avx || (_xgetbv(0) & 6) != 6)
-            return false;
-        __cpuidex(info, 7, 0);
-        return (info[1] & (1 << 5)) != 0;
+        static const bool avx2 = HasAvx2();
+        uint64_t bits[KEYPOINT_WORDS];
+        from.Description(i, bits);
+        if (mirrored)
+            MirrorDescription(bits, bits);
+        uint32_t query[HALVES];
+        memcpy(query, bits, sizeof(query));
+        return avx2 ? NearestAvx2(query, to) : NearestScalar(query, to);
     }
 
-    struct TMatch
+    // Lowe's ratio test: a description nearly as near to another place is
+    // no sign of this one.
+    static bool Stands(const TNearest & nearest)
     {
-        float fromX, fromY, toX, toY;
+        return nearest.best * RATIO_DENOMINATOR < nearest.second * RATIO_NUMERATOR;
+    }
+
+    // A picture's keypoints by the square cells they lie in.
+    struct TCells
+    {
+        float side;
+        int columns, rows;
+        std::vector<uint32_t> starts; // per cell, and the end
+        std::vector<uint16_t> numbers; // the keypoints', cell by cell
+
+        TCells() : side(0) {}
+
+        void Fill(const TKeypoints & keypoints, float cellSide)
+        {
+            side = cellSide;
+            columns = int(keypoints.width / side) + 1;
+            rows = int(keypoints.height / side) + 1;
+            starts.assign(size_t(columns) * rows + 1, 0);
+            numbers.resize(keypoints.Size());
+            const auto cellOf = [&](size_t i)
+            {
+                return size_t(Row(keypoints.Y(i))) * columns + Column(keypoints.X(i));
+            };
+            for (size_t i = 0; i < keypoints.Size(); ++i)
+                ++starts[cellOf(i)];
+            uint32_t sum = 0;
+            for (uint32_t & start : starts)
+                start = sum += start;
+            for (size_t i = keypoints.Size(); i-- > 0;)
+                numbers[--starts[cellOf(i)]] = uint16_t(i);
+        }
+        int Column(float x) const { return std::min(columns - 1, std::max(0, int(floor(x / side)))); }
+        int Row(float y) const { return std::min(rows - 1, std::max(0, int(floor(y / side)))); }
     };
 
-    // The similarity (scale, turn, shift) nearest to the matches given.
-    static bool FitSimilarity(const std::vector<TMatch> & matches, const std::vector<size_t> & chosen, TAffine & t)
+    // Of from's keypoints those that have one of to's with a near
+    // description and their own scale and turn within distance of where t
+    // puts them, each with the nearest by description. froms gets their
+    // numbers.
+    static void FindSupport(const TKeypoints & from, const TKeypoints & to, const TCells & cells, bool mirrored,
+        const TAffine & t, float distance, std::vector<TMatch> & matches, std::vector<size_t> & froms)
     {
-        double mx = 0, my = 0, nx = 0, ny = 0;
-        for (size_t i : chosen)
+        matches.clear();
+        froms.clear();
+        const int scale = int(floor(16 * log2(t.Scale()) + 0.5)), turn = int(floor(atan2(t.d, t.a) * 128 / 3.14159265 + 0.5));
+        for (size_t i = 0; i < from.Size(); ++i)
         {
-            mx += matches[i].fromX;
-            my += matches[i].fromY;
-            nx += matches[i].toX;
-            ny += matches[i].toY;
+            const double fx = mirrored ? double(from.width) - 1 - from.X(i) : from.X(i), fy = from.Y(i);
+            const float x = float(t.a * fx + t.b * fy + t.c), y = float(t.d * fx + t.e * fy + t.f);
+            if (x < 0 || y < 0 || x >= float(to.width) || y >= float(to.height))
+                continue;
+            uint64_t bits[KEYPOINT_WORDS];
+            bool described = false;
+            int best = SUPPORT_BITS_OFF + 1;
+            TMatch match;
+            for (int row = cells.Row(y - distance); row <= cells.Row(y + distance); ++row)
+            {
+                const size_t first = size_t(row) * cells.columns;
+                for (uint32_t k = cells.starts[first + cells.Column(x - distance)], end = cells.starts[first + cells.Column(x + distance) + 1];
+                    k < end; ++k)
+                {
+                    const size_t j = cells.numbers[k];
+                    const float dx = to.X(j) - x, dy = to.Y(j) - y;
+                    if (dx * dx + dy * dy > distance * distance)
+                        continue;
+                    const TMatch m = Match(from, i, to, j, mirrored);
+                    if (abs(m.scale - scale) > OWN_SCALE_OFF || abs(WrapTurn(m.turn - turn)) > OWN_TURN_OFF)
+                        continue;
+                    if (!described)
+                    {
+                        from.Description(i, bits);
+                        if (mirrored)
+                            MirrorDescription(bits, bits);
+                        described = true;
+                    }
+                    uint64_t others[KEYPOINT_WORDS];
+                    to.Description(j, others);
+                    const int off = int(__popcnt64(bits[0] ^ others[0]) + __popcnt64(bits[1] ^ others[1]));
+                    if (off < best)
+                    {
+                        best = off;
+                        match = m;
+                    }
+                }
+            }
+            if (best > SUPPORT_BITS_OFF)
+                continue;
+            matches.push_back(match);
+            froms.push_back(i);
         }
-        const double n = double(chosen.size());
-        mx /= n; my /= n; nx /= n; ny /= n;
-        double dot = 0, cross = 0, norm = 0;
-        for (size_t i : chosen)
-        {
-            const double ux = matches[i].fromX - mx, uy = matches[i].fromY - my;
-            const double vx = matches[i].toX - nx, vy = matches[i].toY - ny;
-            dot += ux * vx + uy * vy;
-            cross += ux * vy - uy * vx;
-            norm += ux * ux + uy * uy;
-        }
-        if (norm < 1e-6)
-            return false;
-        const double a = dot / norm, b = cross / norm;
-        t.a = a;
-        t.b = -b;
-        t.d = b;
-        t.e = a;
-        t.c = nx - (a * mx - b * my);
-        t.f = ny - (b * mx + a * my);
-        return true;
     }
 
-    static void Inliers(const std::vector<TMatch> & matches, const TAffine & t, std::vector<size_t> & inliers)
+    static bool FitAll(const std::vector<TMatch> & matches, TAffine & t)
+    {
+        std::vector<size_t> all(matches.size());
+        for (size_t i = 0; i < all.size(); ++i)
+            all[i] = i;
+        if (!FitSimilarity(matches, all.data(), all.size(), t))
+            return false;
+        const double scale = t.Scale();
+        return scale >= SCALE_MIN && scale <= SCALE_MAX;
+    }
+
+    // Whether more of two pictures' keypoints agree with the transform a
+    // few matches give: matched among all of the other's, they would have
+    // to be the nearest there as well. Says nearly always what
+    // FindTransform would, for a small part of its time: only the keypoints
+    // that lie right are matched with all others. matches is used up.
+    static bool Supported(const TKeypoints & from, const TKeypoints & to, const TCells & cells, bool mirrored,
+        std::vector<TMatch> & matches)
+    {
+        std::vector<size_t> froms;
+        for (const float distance : SUPPORT_DISTANCES)
+        {
+            TAffine t;
+            if (matches.size() < HITS_AGREEING_MIN || !FitAll(matches, t))
+                return false;
+            FindSupport(from, to, cells, mirrored, t, distance, matches, froms);
+        }
+        // As FindTransform: the picture with fewer keypoints asks.
+        const bool swapped = from.Size() > to.Size();
+        std::set<size_t> standing;
+        for (size_t i = 0; i < matches.size() && standing.size() + matches.size() - i >= SUPPORT_MIN; ++i)
+        {
+            const size_t asking = swapped ? matches[i].to : froms[i], asked = swapped ? froms[i] : matches[i].to;
+            const TNearest nearest = swapped ? Nearest(to, asking, from, mirrored) : Nearest(from, asking, to, mirrored);
+            if (nearest.bestIndex == asked && Stands(nearest))
+                standing.insert(asked);
+            if (standing.size() >= SUPPORT_MIN)
+                return true;
+        }
+        return false;
+    }
+
+    // Whether the hits between two images, or the clearest of many, hold enough
+    // that agree on one transform, over enough of either image, and more of
+    // the two images' keypoints with them.
+    static bool HitsAgree(const TKeypointIndex::THit * hits, size_t count, const TKeypoints & own, const TKeypoints & other, bool mirrored)
+    {
+        TMatch matches[HITS_LOOKED_AT];
+        uint16_t numbers[HITS_LOOKED_AT];
+        const size_t n = std::min(count, HITS_LOOKED_AT);
+        std::vector<std::pair<uint32_t, uint32_t>> clearest; // how many hits share a hit's keypoints, and the hit
+        if (count > n)
+        {
+            // Of many, those whose keypoints have the fewest others: a
+            // repeated pattern's are hit by every other of its repeats.
+            std::unordered_map<uint32_t, uint32_t> shared;
+            for (size_t i = 0; i < count; ++i)
+            {
+                ++shared[hits[i].own];
+                ++shared[0x10000u | hits[i].other];
+            }
+            for (size_t i = 0; i < count; ++i)
+                clearest.push_back(std::make_pair(shared[hits[i].own] + shared[0x10000u | hits[i].other], uint32_t(i)));
+            std::partial_sort(clearest.begin(), clearest.begin() + n, clearest.end());
+        }
+        for (size_t i = 0; i < n; ++i)
+        {
+            const TKeypointIndex::THit & hit = hits[count > n ? clearest[i].second : i];
+            matches[i] = Match(own, hit.own, other, hit.other, mirrored);
+            numbers[i] = hit.own;
+        }
+        TCells cells[2]; // own's, other's; filled when wanted
+        std::vector<uint64_t> tried; // the sets of hits that had no support
+        for (size_t i = 0; i < n; ++i)
+        {
+            float c, s;
+            Own(matches[i], c, s);
+            float box[2][4] = { { 1e9f, 1e9f, -1e9f, -1e9f }, { 1e9f, 1e9f, -1e9f, -1e9f } };
+            size_t agreeing[HITS_LOOKED_AT], kept = 0;
+            for (size_t j = 0; j < n; ++j)
+            {
+                const TMatch & m = matches[j];
+                if (!RoughlyAgrees(matches[i], c, s, m))
+                    continue;
+                // Two hits of one keypoint count once.
+                bool again = false;
+                for (size_t k = 0; k < kept && !again; ++k)
+                    again = numbers[agreeing[k]] == numbers[j] || matches[agreeing[k]].to == m.to;
+                if (again)
+                    continue;
+                agreeing[kept++] = j;
+                const float at[2][2] = { { m.fromX, m.fromY }, { m.toX, m.toY } };
+                for (int k = 0; k < 2; ++k)
+                {
+                    box[k][0] = std::min(box[k][0], at[k][0]);
+                    box[k][1] = std::min(box[k][1], at[k][1]);
+                    box[k][2] = std::max(box[k][2], at[k][0]);
+                    box[k][3] = std::max(box[k][3], at[k][1]);
+                }
+            }
+            if (kept < HITS_AGREEING_MIN)
+                continue;
+            const TKeypoints * sets[2] = { &own, &other };
+            bool wide = false;
+            for (int k = 0; k < 2; ++k)
+                wide = wide || hypot(box[k][2] - box[k][0], box[k][3] - box[k][1]) >=
+                    HITS_EXTENT_MIN * hypot(float(sets[k]->width), float(sets[k]->height));
+            uint64_t set = 0;
+            for (size_t k = 0; k < kept; ++k)
+                set |= uint64_t(1) << agreeing[k];
+            if (!wide || std::find(tried.begin(), tried.end(), set) != tried.end())
+                continue;
+            // Towards the picture that shows the scene smaller, where the
+            // few hits' similarity is off by fewer pixels.
+            const bool swapped = c * c + s * s > 1;
+            std::vector<TMatch> agreed(kept);
+            for (size_t k = 0; k < kept; ++k)
+                agreed[k] = swapped ? Match(other, matches[agreeing[k]].to, own, numbers[agreeing[k]], mirrored) : matches[agreeing[k]];
+            const TKeypoints & to = swapped ? own : other;
+            TCells & toCells = cells[swapped ? 0 : 1];
+            if (toCells.side == 0)
+                toCells.Fill(to, SUPPORT_DISTANCES[0]);
+            if (Supported(swapped ? other : own, to, toCells, mirrored, agreed))
+                return true;
+            tried.push_back(set);
+        }
+        return false;
+    }
+
+    void TKeypointIndex::Find(size_t image, bool mirrored, std::vector<uint32_t> & images, std::vector<THit> & hits) const
+    {
+        images.clear();
+        hits.clear();
+        if (m_entries.empty() || image >= size_t(1) << (32 - m_numberBits))
+            return;
+        const TKeypoints & own = *m_images[image];
+        const uint32_t mask = (uint32_t(1) << m_numberBits) - 1;
+        uint64_t bits[KEYPOINT_WORDS];
+        for (size_t i = 0, n = own.Size(); i < n; ++i)
+        {
+            own.Description(i, bits);
+            if (mirrored)
+                MirrorDescription(bits, bits);
+            for (size_t table = 0; table < INDEX_TABLES; ++table)
+            {
+                const size_t key = Key(bits, table);
+                const uint64_t start = m_starts[key], end = m_starts[key + 1];
+                if (end - start > m_entriesPerKey)
+                    continue;
+                // The images after this one are at the end.
+                for (uint64_t e = end; e-- > start;)
+                {
+                    const uint32_t found = m_entries[e] >> m_numberBits, number = m_entries[e] & mask;
+                    if (found <= image)
+                        break;
+                    uint64_t others[KEYPOINT_WORDS];
+                    m_images[found]->Description(number, others);
+                    if (__popcnt64(bits[0] ^ others[0]) + __popcnt64(bits[1] ^ others[1]) > uint64_t(HIT_BITS_OFF))
+                        continue;
+                    const THit hit = { found, uint16_t(i), uint16_t(number) };
+                    hits.push_back(hit);
+                }
+            }
+        }
+        std::sort(hits.begin(), hits.end(), [](const THit & a, const THit & b)
+            { return a.image != b.image ? a.image < b.image : a.own != b.own ? a.own < b.own : a.other < b.other; });
+        hits.erase(std::unique(hits.begin(), hits.end(), [](const THit & a, const THit & b)
+            { return a.image == b.image && a.own == b.own && a.other == b.other; }), hits.end());
+        for (size_t from = 0, to; from < hits.size(); from = to)
+        {
+            for (to = from + 1; to < hits.size() && hits[to].image == hits[from].image;)
+                ++to;
+            if (to - from >= HITS_AGREEING_MIN &&
+                HitsAgree(hits.data() + from, to - from, own, *m_images[hits[from].image], mirrored))
+                images.push_back(hits[from].image);
+        }
+    }
+    //-------------------------------------------------------------------------
+    // The matches a similarity lays within INLIER_DISTANCE, whose own scale
+    // and turn are about its own, each keypoint of to's counted once.
+    static void Inliers(const std::vector<TMatch> & matches, const TAffine & t, std::vector<size_t> & inliers, std::vector<uint32_t> & taken)
     {
         inliers.clear();
-        const double limit = INLIER_DISTANCE * INLIER_DISTANCE;
+        taken.clear();
+        TMatch own;
+        const double scale = t.Scale();
+        own.scale = int(floor(log2(scale) * 16 + 0.5));
+        own.turn = WrapTurn(int(floor(atan2(t.d, t.a) * (128 / 3.14159265) + 0.5)));
+        const double off = INLIER_DISTANCE * std::max(1.0, scale), limit = off * off;
         for (size_t i = 0; i < matches.size(); ++i)
         {
             const TMatch & m = matches[i];
             const double dx = t.a * m.fromX + t.b * m.fromY + t.c - m.toX;
             const double dy = t.d * m.fromX + t.e * m.fromY + t.f - m.toY;
-            if (dx * dx + dy * dy <= limit)
+            if (dx * dx + dy * dy <= limit && SameOwn(own, m))
+            {
+                // The few keypoints of to's that two of from's match are
+                // found among the inliers alone: these are few, or true.
+                if (inliers.size() < VOTERS_MAX)
+                {
+                    if (std::find(taken.begin(), taken.end(), m.to) != taken.end())
+                        continue;
+                    taken.push_back(m.to);
+                }
                 inliers.push_back(i);
+            }
         }
     }
 
     static bool Plausible(const TAffine & t)
     {
-        const double scale = sqrt(t.a * t.a + t.d * t.d);
-        return scale >= SCALE_MIN && scale <= SCALE_MAX && fabs(atan2(t.d, t.a)) <= TURN_MAX;
+        const double scale = t.Scale();
+        int quarters;
+        bool mirrored;
+        double rest;
+        NearestTurn(t, quarters, mirrored, rest);
+        return scale >= SCALE_MIN && scale <= SCALE_MAX && fabs(rest) <= TURN_MAX;
     }
 
-    bool FindTransform(const TKeypoints & from, const TKeypoints & to, TAffine & transform, size_t * pInliers)
+    void NearestTurn(const TAffine & t, int & quarters, bool & mirrored, double & rest)
     {
-        static const bool avx2 = HasAvx2();
-        std::vector<TMatch> matches;
-        uint64_t bits[KEYPOINT_WORDS];
-        for (size_t i = 0, n = from.Size(), m = to.Size(); i < n; ++i)
+        // x' = turn(mirror(x)): where the mirrored x axis goes gives the turn.
+        mirrored = t.Mirrors();
+        const double turn = mirrored ? atan2(-t.d, -t.a) : atan2(t.d, t.a);
+        const double quarter = 3.14159265358979 / 2;
+        const int nearest = int(floor(turn / quarter + 0.5));
+        rest = turn - nearest * quarter;
+        quarters = nearest & 3;
+    }
+
+    // The area of the points' convex hull (Andrew's monotone chain).
+    static double HullArea(std::vector<std::pair<float, float>> points)
+    {
+        if (points.size() < 3)
+            return 0;
+        std::sort(points.begin(), points.end());
+        std::vector<std::pair<float, float>> hull(2 * points.size());
+        auto left = [](const std::pair<float, float> & o, const std::pair<float, float> & a, const std::pair<float, float> & b)
         {
-            from.Description(i, bits);
-            const uint32_t * query = (const uint32_t *)bits;
-            const TNearest nearest = avx2 ? NearestAvx2(query, to) : NearestScalar(query, to);
-            if (m >= 2 && nearest.best * RATIO_DENOMINATOR < nearest.second * RATIO_NUMERATOR)
+            return (double(a.first) - o.first) * (double(b.second) - o.second) - (double(a.second) - o.second) * (double(b.first) - o.first);
+        };
+        size_t k = 0;
+        for (size_t i = 0; i < points.size(); ++i)
+        {
+            while (k >= 2 && left(hull[k - 2], hull[k - 1], points[i]) <= 0)
+                --k;
+            hull[k++] = points[i];
+        }
+        for (size_t i = points.size() - 1, lower = k + 1; i-- > 0;)
+        {
+            while (k >= lower && left(hull[k - 2], hull[k - 1], points[i]) <= 0)
+                --k;
+            hull[k++] = points[i];
+        }
+        double area = 0;
+        for (size_t i = 0; i + 1 < k; ++i)
+            area += double(hull[i].first) * hull[i + 1].second - double(hull[i + 1].first) * hull[i].second;
+        return fabs(area) / 2;
+    }
+
+    static void FindMatches(const TKeypoints & from, const TKeypoints & to, bool mirrored, std::vector<TMatch> & matches)
+    {
+        matches.clear();
+        if (to.Size() < 2)
+            return;
+        for (size_t i = 0, n = from.Size(); i < n; ++i)
+        {
+            const TNearest nearest = Nearest(from, i, to, mirrored);
+            if (Stands(nearest))
+                matches.push_back(Match(from, i, to, nearest.bestIndex, mirrored));
+        }
+    }
+
+    // The similarity most matches agree on. First the match whose own scale
+    // and turn put the most others about where they are, then, of the pairs
+    // among those, the one whose similarity lays the most exactly.
+    static bool FitMatches(const std::vector<TMatch> & matches, TAffine & transform, std::vector<size_t> & best)
+    {
+        best.clear();
+        if (matches.size() < INLIERS_MIN)
+            return false;
+        const size_t voters = std::min(matches.size(), VOTERS_MAX);
+        size_t most = 0, leader = 0;
+        for (size_t i = 0; i < voters; ++i)
+        {
+            const TMatch & by = matches[i * matches.size() / voters];
+            float c, s;
+            Own(by, c, s);
+            size_t votes = 0;
+            for (size_t j = 0; j < voters; ++j)
+                votes += RoughlyAgrees(by, c, s, matches[j * matches.size() / voters]);
+            if (votes > most)
             {
-                TMatch match = { from.X(i), from.Y(i), to.X(nearest.bestIndex), to.Y(nearest.bestIndex) };
-                matches.push_back(match);
+                most = votes;
+                leader = i * matches.size() / voters;
             }
         }
-        if (matches.size() < MATCHES_MIN)
+        std::vector<size_t> near;
+        float c, s;
+        Own(matches[leader], c, s);
+        for (size_t i = 0; i < matches.size(); ++i)
+            if (RoughlyAgrees(matches[leader], c, s, matches[i]))
+                near.push_back(i);
+        if (near.size() < 2)
             return false;
 
-        // The same pairs for the same images: a fixed seed.
+        // Every pair of a few, and as many at random of more: the same for
+        // the same images, by a fixed seed.
         uint32_t state = 0x9E3779B9u;
         auto next = [&state](size_t range)
         {
             state = state * 1664525u + 1013904223u;
             return size_t((uint64_t(state) * range) >> 32);
         };
-        std::vector<size_t> sample(2), inliers, best;
-        TAffine t;
-        int rounds = RANSAC_ROUNDS_MAX;
-        for (int round = 0; round < rounds; ++round)
+        const size_t pairs = near.size() * (near.size() - 1) / 2;
+        std::vector<size_t> inliers;
+        std::vector<uint32_t> taken;
+        size_t first = 0, second = 0;
+        for (size_t round = 0, rounds = std::min(pairs, TRIES_MAX); round < rounds; ++round)
         {
-            sample[0] = next(matches.size());
-            sample[1] = next(matches.size());
-            if (sample[0] == sample[1] || !FitSimilarity(matches, sample, t) || !Plausible(t))
+            if (pairs <= TRIES_MAX)
+            {
+                if (++second >= near.size())
+                {
+                    ++first;
+                    second = first + 1;
+                }
+            }
+            else
+            {
+                first = next(near.size());
+                second = next(near.size());
+            }
+            const size_t chosen[2] = { near[first], near[second] };
+            TAffine t;
+            if (first == second || !FitSimilarity(matches, chosen, 2, t) || !Plausible(t))
                 continue;
-            Inliers(matches, t, inliers);
+            Inliers(matches, t, inliers, taken);
             if (inliers.size() > best.size())
             {
                 best.swap(inliers);
+                // As many again as would have found it, were only its
+                // inliers right.
                 const double share = double(best.size()) / matches.size();
-                const double miss = 1 - share * share;
-                if (miss <= 0)
-                    break;
-                rounds = std::min(rounds, int(ceil(log(1 - RANSAC_CONFIDENCE) / log(miss))));
+                if (pairs > TRIES_MAX && share > 0.2)
+                    rounds = std::min(rounds, round + size_t(6 / (share * share)));
             }
         }
-        if (best.size() < INLIERS_MIN)
-            return false;
         // Twice: the fit to all inliers finds a few more.
+        TAffine t;
         for (int i = 0; i < 2; ++i)
         {
-            if (!FitSimilarity(matches, best, t))
+            if (best.size() < INLIERS_MIN || !FitSimilarity(matches, best.data(), best.size(), t))
                 return false;
-            Inliers(matches, t, inliers);
-            if (inliers.size() < INLIERS_MIN)
-                return false;
+            Inliers(matches, t, inliers, taken);
             best.swap(inliers);
         }
-        if (!Plausible(t))
+        if (best.size() < INLIERS_MIN || !Plausible(t))
             return false;
         transform = t;
-        if (pInliers)
-            *pInliers = best.size();
+        return true;
+    }
+
+    bool FindTransform(const TKeypoints & from, const TKeypoints & to, bool mirrored, TAffine & transform, TAgreement * pAgreement)
+    {
+        // The picture with fewer keypoints asks: a crop's are mostly in the
+        // whole, the whole's mostly not in the crop.
+        const bool swapped = from.Size() > to.Size();
+        const TKeypoints & asking = swapped ? to : from;
+        const TKeypoints & asked = swapped ? from : to;
+        std::vector<TMatch> matches;
+        std::vector<size_t> inliers;
+        FindMatches(asking, asked, mirrored, matches);
+        TAffine t;
+        if (!FitMatches(matches, t, inliers))
+            return false;
+
+        // Different pictures share spots: a logo, a pattern, an eye drawn
+        // the same. A copy agrees over the overlap.
+        std::vector<std::pair<float, float>> points;
+        for (const size_t i : inliers)
+            points.push_back(std::make_pair(matches[i].fromX, matches[i].fromY));
+        const TBox box = OverlapBox(t, asking.width, asking.height, asked.width, asked.height);
+        const double area = double(box.Width()) * box.Height();
+        const double spread = area > 0 ? std::min(1.0, HullArea(points) / area) : 0;
+        if (spread < SPREAD_MIN)
+            return false;
+
+        if (mirrored)
+        {
+            const TAffine mirror = { -1, 0, double(asking.width) - 1, 0, 1, 0 };
+            t = t.After(mirror);
+        }
+        transform = swapped ? t.Inverse() : t;
+        if (pAgreement)
+        {
+            pAgreement->inliers = inliers.size();
+            pAgreement->spread = spread;
+        }
         return true;
     }
 
@@ -791,6 +909,8 @@ namespace ad
             set.width = set.height = 1000;
             set.x.assign(keypoints, 0);
             set.y.assign(keypoints, 0);
+            set.size.assign(keypoints, 0);
+            set.direction.assign(keypoints, 0);
             set.SetDescriptions(bits);
         }
         threads = std::max<size_t>(threads, 1);
@@ -808,7 +928,7 @@ namespace ad
                 {
                     TAffine t;
                     for (size_t r = 0; r < repeats; ++r)
-                        FindTransform(sets[0], sets[1], t, NULL);
+                        FindTransform(sets[0], sets[1], false, t, NULL);
                 });
             for (std::thread & worker : workers)
                 worker.join();

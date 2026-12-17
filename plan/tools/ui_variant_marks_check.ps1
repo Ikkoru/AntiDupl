@@ -209,7 +209,7 @@ try {
     # (9)
     $readings = $action.pairs[0]
     $settings = $action.settings
-    Say ($action.schema -eq 10 -and $action.filter -eq 'Marked' -and $action.rows -eq $marked.Count -and $action.rowsAll -eq $all.Count -and
+    Say ($action.schema -eq 11 -and $action.filter -eq 'Marked' -and $action.rows -eq $marked.Count -and $action.rowsAll -eq $all.Count -and
         (Test-Marked $readings) -and $settings.tileMarks -eq $true -and $settings.tilePairs -eq $false) `
         "(9) the log: schema $($action.schema), filter $($action.filter), row $($action.row) of $($action.rows), $($action.rowsAll) in all, sharedTiles $($readings.sharedTiles), largestDifference $($readings.largestDifference)"
     Stop-AdBuild $p $main

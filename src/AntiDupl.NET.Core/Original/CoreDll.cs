@@ -241,6 +241,13 @@ namespace AntiDupl.NET.Core.Original
             MirrorTurn_270 = 7,
         }
 
+        public enum AlignedType : int
+        {
+            Not = 0,
+            Laid = 1,
+            Over = 2,
+        }
+
         public enum HintType : int
         {
             None = 0,
@@ -336,6 +343,7 @@ namespace AntiDupl.NET.Core.Original
             public int butteraugliPeak;
             public int tileMarks;
             public int tilePairs;
+            public int alignedPairs;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -352,6 +360,7 @@ namespace AntiDupl.NET.Core.Original
             public ulong usedSeconds;
             public ulong topSeconds;
             public ulong limitSeconds;
+            public ulong loadSeconds;
             public ulong imageCount;
             public ulong alignedImages;
             public ulong alignedSeconds;
@@ -481,6 +490,7 @@ namespace AntiDupl.NET.Core.Original
             public double peak;
             public double sharedTiles;
             public int largestDifference;
+            public AlignedType aligned;
         }
 
         [StructLayout(LayoutKind.Sequential)]

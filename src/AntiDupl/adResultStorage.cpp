@@ -76,7 +76,8 @@ namespace ad
         double plainDifference,
         double peak,
         double sharedTiles,
-        TInt32 largestDifference)
+        TInt32 largestDifference,
+        adAlignedType aligned)
     {
         // Before the lock, as it opens both files. Hard links have one size,
         // so that spares nearly every other pair the opening.
@@ -89,6 +90,7 @@ namespace ad
             peak = 0;
             sharedTiles = 0;
             largestDifference = 0;
+            aligned = AD_ALIGNED_NOT;
             transform = AD_TRANSFORM_TURN_0;
         }
 
@@ -109,9 +111,14 @@ namespace ad
         pResult->peak = peak;
         pResult->sharedTiles = sharedTiles;
         pResult->largestDifference = largestDifference;
+        pResult->aligned = aligned;
         pResult->transform = transform;
         if((m_pOptions->advanced.mistakeDataBase == TRUE && m_pMistakeStorage->IsHas(pResult->first, pResult->second)) ||
-           (m_pOptions->compare.transformedImage == TRUE && m_pDuplResultFilter->AlreadyHas(pResult)))
+           // The same pair turned, or found by the pictures' keypoints as
+           // well as by its thumbnails or its tiles.
+           ((m_pOptions->compare.transformedImage == TRUE ||
+               m_pOptions->compare.algorithmComparing == AD_COMPARING_BUTTERAUGLI_ALIGNED) &&
+               m_pDuplResultFilter->AlreadyHas(pResult)))
         {
             delete pResult;
             return false;

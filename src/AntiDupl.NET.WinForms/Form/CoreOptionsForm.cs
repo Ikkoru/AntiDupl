@@ -199,6 +199,7 @@ namespace AntiDupl.NET.WinForms
         private CheckBox m_butteraugliPeakCheckBox;
         private CheckBox m_tileMarksCheckBox;
         private CheckBox m_tilePairsCheckBox;
+        private CheckBox m_alignedPairsCheckBox;
         private LabeledIntegerEdit m_minimalImageSizeLabeledIntegerEdit;
         private LabeledIntegerEdit m_maximalImageSizeLabeledIntegerEdit;
         private CheckBox m_compareInsideOneFolderCheckBox;
@@ -364,7 +365,7 @@ namespace AntiDupl.NET.WinForms
             m_compareTabPage = new TabPage();
             m_mainTabControl.Controls.Add(m_compareTabPage);
 
-            TableLayoutPanel checkTableLayoutPanel = InitFactory.Layout.Create(1, 19, 5); //column, row, padding
+            TableLayoutPanel checkTableLayoutPanel = InitFactory.Layout.Create(1, 20, 5); //column, row, padding
             checkTableLayoutPanel.AutoScroll = true;
             m_compareTabPage.Controls.Add(checkTableLayoutPanel);
 
@@ -425,23 +426,26 @@ namespace AntiDupl.NET.WinForms
             m_tilePairsCheckBox = InitFactory.CheckBox.Create(OnOptionChanged);
             checkTableLayoutPanel.Controls.Add(m_tilePairsCheckBox, 0, 13);
 
+            m_alignedPairsCheckBox = InitFactory.CheckBox.Create(OnOptionChanged);
+            checkTableLayoutPanel.Controls.Add(m_alignedPairsCheckBox, 0, 14);
+
             m_minimalImageSizeLabeledIntegerEdit = new LabeledIntegerEdit(COMBO_BOX_WIDTH, COMBO_BOX_HEIGHT, OnOptionChanged);
             m_minimalImageSizeLabeledIntegerEdit.Min = 0;
             m_minimalImageSizeLabeledIntegerEdit.Default = m_defaultCoreOptions.compareOptions.minimalImageSize;
-            checkTableLayoutPanel.Controls.Add(m_minimalImageSizeLabeledIntegerEdit, 0, 14);
+            checkTableLayoutPanel.Controls.Add(m_minimalImageSizeLabeledIntegerEdit, 0, 15);
 
             m_maximalImageSizeLabeledIntegerEdit = new LabeledIntegerEdit(COMBO_BOX_WIDTH, COMBO_BOX_HEIGHT, OnOptionChanged);
             m_maximalImageSizeLabeledIntegerEdit.Min = 0;
             m_maximalImageSizeLabeledIntegerEdit.Default = m_defaultCoreOptions.compareOptions.maximalImageSize;
-            checkTableLayoutPanel.Controls.Add(m_maximalImageSizeLabeledIntegerEdit, 0, 15);
+            checkTableLayoutPanel.Controls.Add(m_maximalImageSizeLabeledIntegerEdit, 0, 16);
 
             m_compareInsideOneFolderCheckBox = InitFactory.CheckBox.Create(OnOptionChanged);
-            checkTableLayoutPanel.Controls.Add(m_compareInsideOneFolderCheckBox, 0, 16);
+            checkTableLayoutPanel.Controls.Add(m_compareInsideOneFolderCheckBox, 0, 17);
             m_compareInsideOneSearchPathCheckBox = InitFactory.CheckBox.Create(OnOptionChanged);
-            checkTableLayoutPanel.Controls.Add(m_compareInsideOneSearchPathCheckBox, 0, 17);
+            checkTableLayoutPanel.Controls.Add(m_compareInsideOneSearchPathCheckBox, 0, 18);
 
             m_skipHardlinksCheckBox = InitFactory.CheckBox.Create(OnOptionChanged);
-            checkTableLayoutPanel.Controls.Add(m_skipHardlinksCheckBox, 0, 18);
+            checkTableLayoutPanel.Controls.Add(m_skipHardlinksCheckBox, 0, 19);
         }
 
         private void InitilizeDefectTabPage()
@@ -844,6 +848,7 @@ namespace AntiDupl.NET.WinForms
             m_butteraugliPeakCheckBox.Checked = m_newCoreOptions.compareOptions.butteraugliPeak;
             m_tileMarksCheckBox.Checked = m_newCoreOptions.compareOptions.tileMarks;
             m_tilePairsCheckBox.Checked = m_newCoreOptions.compareOptions.tilePairs;
+            m_alignedPairsCheckBox.Checked = m_newCoreOptions.compareOptions.alignedPairs;
             m_minimalImageSizeLabeledIntegerEdit.Value = m_newCoreOptions.compareOptions.minimalImageSize;
             m_maximalImageSizeLabeledIntegerEdit.Value = m_newCoreOptions.compareOptions.maximalImageSize;
             m_compareInsideOneFolderCheckBox.Checked = m_newCoreOptions.compareOptions.compareInsideOneFolder;
@@ -920,6 +925,7 @@ namespace AntiDupl.NET.WinForms
             m_newCoreOptions.compareOptions.butteraugliPeak = m_butteraugliPeakCheckBox.Checked;
             m_newCoreOptions.compareOptions.tileMarks = m_tileMarksCheckBox.Checked;
             m_newCoreOptions.compareOptions.tilePairs = m_tilePairsCheckBox.Checked;
+            m_newCoreOptions.compareOptions.alignedPairs = m_alignedPairsCheckBox.Checked;
             m_newCoreOptions.compareOptions.minimalImageSize = m_minimalImageSizeLabeledIntegerEdit.Value;
             m_newCoreOptions.compareOptions.maximalImageSize = m_maximalImageSizeLabeledIntegerEdit.Value;
             m_newCoreOptions.compareOptions.compareInsideOneFolder = m_compareInsideOneFolderCheckBox.Checked;
@@ -1002,6 +1008,7 @@ namespace AntiDupl.NET.WinForms
             m_butteraugliPeakCheckBox.Text = s.CoreOptionsForm_ButteraugliPeakCheckBox_Text;
             m_tileMarksCheckBox.Text = s.CoreOptionsForm_TileMarksCheckBox_Text;
             m_tilePairsCheckBox.Text = s.CoreOptionsForm_TilePairsCheckBox_Text;
+            m_alignedPairsCheckBox.Text = s.CoreOptionsForm_AlignedPairsCheckBox_Text;
             m_minimalImageSizeLabeledIntegerEdit.Text = s.CoreOptionsForm_MinimalImageSizeLabeledIntegerEdit_Text;
             m_maximalImageSizeLabeledIntegerEdit.Text = s.CoreOptionsForm_MaximalImageSizeLabeledIntegerEdit_Text;
             m_compareInsideOneFolderCheckBox.Text = s.CoreOptionsForm_CompareInsideOneFolderCheckBox_Text;
@@ -1140,6 +1147,8 @@ namespace AntiDupl.NET.WinForms
             m_tileMarksCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
             m_tilePairsCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality &&
               m_newCoreOptions.compareOptions.tileMarks;
+            m_alignedPairsCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality &&
+              m_newCoreOptions.compareOptions.algorithmComparing == AlgorithmComparing.ButteraugliAligned;
             m_compareInsideOneFolderCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
             m_compareInsideOneSearchPathCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
             m_skipHardlinksCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;

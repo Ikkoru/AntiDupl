@@ -103,6 +103,8 @@ namespace AntiDupl.NET.WinForms
         private string m_peakToolTipFormat;
         private string m_partToolTipFormat;
         private string m_sharedToolTipFormat;
+        private string m_laidToolTipFormat;
+        private string m_overToolTipFormat;
 
         public ResultRowSetter(AntiDupl.NET.WinForms.Options options, DataGridView dataGridView)
         {
@@ -208,6 +210,8 @@ namespace AntiDupl.NET.WinForms
             m_peakToolTipFormat = s.ResultRowSetter_Difference_Peak_ToolTip_Format;
             m_partToolTipFormat = s.ResultRowSetter_Difference_Part_ToolTip_Format;
             m_sharedToolTipFormat = s.ResultRowSetter_Difference_Shared_ToolTip_Format;
+            m_laidToolTipFormat = s.ResultRowSetter_Difference_Laid_ToolTip_Format;
+            m_overToolTipFormat = s.ResultRowSetter_Difference_Over_ToolTip_Format;
         }
 
         public void Set(CoreResult result, DataGridViewCustomRow row) 
@@ -405,6 +409,8 @@ namespace AntiDupl.NET.WinForms
             if (ResultMarks.Part(result) || ResultMarks.Shared(result))
                 differenceToolTip = string.Format(ResultMarks.Part(result) ? m_partToolTipFormat : m_sharedToolTipFormat,
                     differenceToolTip, Math.Floor(result.sharedTiles * 100).ToString("F0"));
+            if (result.aligned != CoreDll.AlignedType.Not)
+                differenceToolTip = string.Format(ResultMarks.Aligned(result) ? m_overToolTipFormat : m_laidToolTipFormat, differenceToolTip);
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Difference].ToolTipText = differenceToolTip;
 
             cells[(int)ResultsListView.ColumnsTypeHorizontal.Defect] = new DataGridViewTextBoxCell();

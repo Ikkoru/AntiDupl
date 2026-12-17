@@ -60,6 +60,8 @@ namespace ad
         // reading.
         double sharedTiles;
         TInt32 largestDifference;
+        // Whether the difference is of what both show, laid over each other.
+        adAlignedType aligned;
 		// Флаг значит, что файл удаляется по автоматической подсказке а не в ручную пользователем.
 		bool deleteByHint;
 

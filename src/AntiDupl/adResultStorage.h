@@ -53,7 +53,7 @@ namespace ad
 
         bool AddDuplImagePair(const TImageInfoPtr first, const TImageInfoPtr second, 
             double difference, TTransformType transform, double plainDifference = 0, double peak = 0,
-            double sharedTiles = 0, TInt32 largestDifference = 0);
+            double sharedTiles = 0, TInt32 largestDifference = 0, adAlignedType aligned = AD_ALIGNED_NOT);
         // Whether the list has reached half of what it may hold
         // (resultCountMax), where a search stops.
         bool HalfFull();

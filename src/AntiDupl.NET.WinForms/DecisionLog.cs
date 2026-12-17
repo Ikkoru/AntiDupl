@@ -28,6 +28,7 @@ using System.Text.Json;
 using System.Windows.Forms;
 
 using AntiDupl.NET.Core;
+using AntiDupl.NET.Core.Enums;
 using AntiDupl.NET.Core.Original;
 
 namespace AntiDupl.NET.WinForms
@@ -48,7 +49,7 @@ namespace AntiDupl.NET.WinForms
     static public class DecisionLog
     {
         // Written on every line; lines without it are version 1.
-        public const int SCHEMA = 10;
+        public const int SCHEMA = 11;
 
         /// <summary>The results list's scale marks, for each pair's record (ResultsListView sets it).</summary>
         static public ScaleMarks ScaleMarks;
@@ -261,6 +262,8 @@ namespace AntiDupl.NET.WinForms
             }
             w.WriteBoolean("tileMarks", compare.tileMarks);
             w.WriteBoolean("tilePairs", compare.tilePairs);
+            if (compare.algorithmComparing == AlgorithmComparing.ButteraugliAligned)
+                w.WriteBoolean("alignedPairs", compare.alignedPairs);
             if (full)
             {
                 w.WriteBoolean("checkOnEquality", compare.checkOnEquality);
@@ -292,6 +295,8 @@ namespace AntiDupl.NET.WinForms
                 w.WriteNumber("sharedTiles", result.sharedTiles);
             if (result.largestDifference > 0)
                 w.WriteNumber("largestDifference", result.largestDifference);
+            if (result.aligned != CoreDll.AlignedType.Not)
+                w.WriteString("aligned", result.aligned.ToString());
             w.WriteString("transform", result.transform.ToString());
             w.WriteString("hint", result.hint.ToString());
             WriteImage(w, "first", result.first);

@@ -75,6 +75,12 @@
             a pair in the results whatever their difference.
             </summary>
         </member>
+        <member name="F:AntiDupl.NET.Core.CoreCompareOptions.alignedPairs">
+            <summary>
+            The aligned search: two images that lie on each other, line for
+            line, are a pair in the results whatever their difference.
+            </summary>
+        </member>
         <member name="F:AntiDupl.NET.Core.CoreCompareOptions.ALIGNED_LEVEL_COUNT">
             <summary>The core's ALIGN_LEVEL_COUNT.</summary>
         </member>
@@ -427,6 +433,14 @@
             <summary>
             The largest difference of one colour channel in one pixel, read
             when half the tiles are shared; 0 without a reading.
+            </summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreResult.aligned">
+            <summary>
+            Whether the difference is of the two files as they stand or of
+            what both show, laid over each other (the aligned search): Laid
+            within the threshold, Over in the results because the two align,
+            whatever they differ by (CoreCompareOptions.alignedPairs).
             </summary>
         </member>
         <member name="F:AntiDupl.NET.Core.Enums.AlgorithmComparing.LocalColor">

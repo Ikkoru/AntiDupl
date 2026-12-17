@@ -106,6 +106,7 @@ namespace AntiDupl.NET.WinForms
             s.CoreOptionsForm_ButteraugliPeakCheckBox_Text = "Butteraugli: отмечать пары, у которых отличие сосредоточено в одном месте (!)";
             s.CoreOptionsForm_TileMarksCheckBox_Text = "Отмечать пары, файлы которых совпадают местами, но не везде (# =)";
             s.CoreOptionsForm_TilePairsCheckBox_Text = "Показывать такие пары и выше порога (больше вариантов)";
+            s.CoreOptionsForm_AlignedPairsCheckBox_Text = "Поиск с выравниванием: показывать совпадающие при наложении пары и выше порога (~, больше вариантов)";
             s.CoreOptionsForm_MinimalImageSizeLabeledIntegerEdit_Text = "Минимальная ширина/высота картинок";
             s.CoreOptionsForm_MaximalImageSizeLabeledIntegerEdit_Text = "Максимальная ширина/высота картинок";
             s.CoreOptionsForm_CompareInsideOneSearchPathCheckBox_Text = "Сравнивать картинки из одного пути поиска друг с другом";
@@ -138,11 +139,11 @@ namespace AntiDupl.NET.WinForms
             s.CoreOptionsForm_IgnoreTransparentCheckBox_Text = "Игнорировать прозрачные области в обеих картинках";
             s.CoreOptionsForm_AlignedLevelLabeledComboBox_Text = "Мин. находимая обрезка (поиск с выравниванием)";
             s.CoreOptionsForm_AlignedLevelLabeledComboBox_Auto = "Авто: ограничено памятью и временем";
-            s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level1 = "1/10 картинки, 0,6 ГБ / 10\u202F000 файлов";
-            s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level2 = "1/20 картинки, 1,1 ГБ / 10\u202F000 файлов";
-            s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level3 = "1/50 картинки, 2,1 ГБ / 10\u202F000 файлов";
-            s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level4 = "1/100 картинки, 4,0 ГБ / 10\u202F000 файлов";
-            s.CoreOptionsForm_AlignedTimeLimitLabeledIntegerEdit_Text = "Лимит времени поиска с выравниванием, мин (0 = нет)";
+            s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level1 = "1/50 картинки, 0,7 ГБ / 10\u202F000 файлов";
+            s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level2 = "1/70 картинки, 1,4 ГБ / 10\u202F000 файлов";
+            s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level3 = "1/90 картинки, 2,8 ГБ / 10\u202F000 файлов";
+            s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level4 = "1/100 картинки, 4,4 ГБ / 10\u202F000 файлов";
+            s.CoreOptionsForm_AlignedTimeLimitLabeledIntegerEdit_Text = "Лимит времени наложения картинок, мин (0 = нет)";
             s.CoreOptionsForm_UseLibJpegTurboCheckBox_Text = "Использовать libjpeg-turbo";
             s.CoreOptionsForm_ButteraugliCacheSizeLabeledIntegerEdit_Text = "Предел ОЗУ для изображений Butteraugli, МБ (0: нет)";
             s.CoreOptionsForm_ButteraugliCachePercentLabeledIntegerEdit_Text = "ОЗУ для изображений Butteraugli, % свободной";
@@ -215,9 +216,9 @@ namespace AntiDupl.NET.WinForms
             s.AlignedMemoryForm_ChoicesForced = "Можно:\n\u2022 дождаться медленного окончания поиска;\n\u2022 остановить поиск и искать в меньшем числе папок за раз;\n\u2022 остановить поиск, закрыть другие программы, чтобы освободить память, и начать поиск заново;\n\u2022 остановить поиск, выбрать «Авто» в Опции > Дополнительные > Мин. находимая обрезка и начать поиск заново.";
             s.AlignedMemoryForm_ChoicesLowest = "Можно:\n\u2022 дождаться медленного окончания поиска;\n\u2022 остановить поиск и искать в меньшем числе папок за раз;\n\u2022 остановить поиск, закрыть другие программы, чтобы освободить память, и начать поиск заново.";
             s.AlignedMemoryForm_TimeText = "Недостаточно времени для самых малых фрагментов";
-            s.AlignedMemoryForm_TimeNeeded = "Нужно времени: ~{0} (для наименьшего фрагмента ~{1}).";
-            s.AlignedMemoryForm_TimeNeededLowest = "Нужно времени: ~{0} (для самой лёгкой настройки: наименьший фрагмент ~{1}).";
-            s.AlignedMemoryForm_TimeLimit = "Лимит времени: {0} (Опции > Дополнительные > Лимит времени поиска с выравниванием).";
+            s.AlignedMemoryForm_TimeNeeded = "Нужно времени на наложение: ~{0} (для наименьшего фрагмента ~{1}).";
+            s.AlignedMemoryForm_TimeNeededLowest = "Нужно времени на наложение: ~{0} (для самой лёгкой настройки: наименьший фрагмент ~{1}).";
+            s.AlignedMemoryForm_TimeLimit = "Лимит времени: {0} (Опции > Дополнительные > Лимит времени наложения картинок).";
             s.AlignedMemoryForm_TimeInstead = "Вместо этого ищутся фрагменты от ~{0} (нужно ~{1}).";
             s.AlignedMemoryForm_TimeContinuesForced = "Поиск продолжится с вашей настройкой.";
             s.AlignedMemoryForm_TimeContinuesLowest = "Поиск продолжится с самой лёгкой настройкой.";
@@ -227,9 +228,9 @@ namespace AntiDupl.NET.WinForms
             s.AlignedMemoryForm_Gigabytes = "{0:0.0} ГБ";
             s.AlignedMemoryForm_StopButton_Text = "Остановить поиск";
             s.AlignedMemoryForm_CloseButton_Text = "Закрыть";
-            s.AlignedMemoryForm_Level1 = "1/10";
-            s.AlignedMemoryForm_Level2 = "1/20";
-            s.AlignedMemoryForm_Level3 = "1/50";
+            s.AlignedMemoryForm_Level1 = "1/50";
+            s.AlignedMemoryForm_Level2 = "1/70";
+            s.AlignedMemoryForm_Level3 = "1/90";
             s.AlignedMemoryForm_Level4 = "1/100";
             s.AlignedSearch_Minutes = "{0} мин";
             s.AlignedSearch_Hours = "{0} ч {1} мин";
@@ -287,9 +288,11 @@ namespace AntiDupl.NET.WinForms
             s.ResultRowSetter_Difference_Peak_ToolTip_Format = "{0}\n! Отличие сосредоточено в одном месте (на {1} выше остальных отличий изображения): возможна небольшая правка";
             s.ResultRowSetter_Difference_Part_ToolTip_Format = "{0}\n# {1} % изображения совпадает в обоих файлах, а остальное нет: изменена часть";
             s.ResultRowSetter_Difference_Shared_ToolTip_Format = "{0}\n= {1} % изображения совпадает в обоих файлах: остальное изменено или файл пересохранён с теми же настройками";
+            s.ResultRowSetter_Difference_Laid_ToolTip_Format = "{0}\nИзмерено по общей части наложенных картинок: одна обрезана или сдвинута";
+            s.ResultRowSetter_Difference_Over_ToolTip_Format = "{0}\n~ Выше порога, но при наложении картинки совпадают: одна перекрашена, помечена или изменена, либо это её обрезка";
 
             s.ResultsFilter_Title_Text = "Показывать пары";
-            s.ResultsFilter_ToolTip_Text = "Показывать пары: все, без отметки варианта (! # =) или с ней";
+            s.ResultsFilter_ToolTip_Text = "Показывать пары: все, без отметки варианта (! # = ~) или с ней";
             s.ResultsFilter_All_Text = "Все";
             s.ResultsFilter_Unmarked_Text = "Без отметки";
             s.ResultsFilter_Marked_Text = "С отметкой";

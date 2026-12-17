@@ -29,6 +29,7 @@
 #include <set>
 #include <vector>
 
+#include "adButteraugli.h"
 #include "adConfig.h"
 #include "adPixelData.h"
 #include "adTiles.h"
@@ -111,11 +112,15 @@ namespace ad
         // The largest reading of where the difference sits that a comparison
         // of the pair being judged had (Butteraugli); 0 without one.
         double m_peak;
+        // Whether the difference of the pair being judged is of the two
+        // laid over each other (the aligned search).
+        bool m_aligned;
+        adAlignedType AlignedType() const { return m_aligned ? AD_ALIGNED_LAID : AD_ALIGNED_NOT; }
 
         // Puts a pair in the results, with what its files share bit for bit
         // (adCompareOptions::tileMarks) when neither is turned.
         void AddPair(TImageDataPtr pFirst, TImageDataPtr pSecond, double difference, adTransformType transform,
-            double plainDifference = 0, double peak = 0);
+            double plainDifference = 0, double peak = 0, adAlignedType aligned = AD_ALIGNED_NOT);
 
         // Pairs that share tiles (adCompareOptions::tilePairs): an image is
         // also compared by its tiles with every image of its size in this
@@ -344,6 +349,8 @@ namespace ad
         virtual double Explained(TImageDataPtr pSecond, double score);
         // Where the pair's difference sits (TButteraugliStore::Peak).
         virtual double Peak(TImageDataPtr pSecond);
+        // Whether the pair's score is of the two laid over each other.
+        virtual bool ByAlignment() const { return false; }
         // Transparent areas ignored: local colour's masked difference as the
         // candidate test, then Butteraugli on the two laid over each other
         // (TButteraugliStore::MaskedScore).
@@ -369,9 +376,11 @@ namespace ad
     // Butteraugli scores what the two have in common, laid over each other
     // (TButteraugliStore::AlignedScore). Of the pairs local colour lets
     // through, the ones that score badly get the same second look, so a
-    // pair's difference doesn't depend on which way it was found. Not for
-    // turned or mirrored images, whose keypoints don't match; their reduced
-    // images still pair them as in Butteraugli's search.
+    // pair's difference doesn't depend on which way it was found. Turned and
+    // mirrored images too, with the option that looks for them
+    // (adCompareOptions::transformedImage). With alignedPairs, a pair that
+    // surely shows one picture is in the results however it scores: an
+    // edited or recoloured crop.
     class TImageComparer_ButteraugliAligned : public TImageComparer_Butteraugli
     {
     public:
@@ -390,21 +399,32 @@ namespace ad
         virtual double Score(TImageDataPtr pSecond);
         virtual double Explained(TImageDataPtr pSecond, double score);
         virtual double Peak(TImageDataPtr pSecond);
+        virtual bool ByAlignment() const { return m_byAlignment; }
         // Kept until Finish: the pair may align.
         virtual void TilePair(TImageDataPtr pFirst, TImageDataPtr pSecond) { m_tilePairsLater.push_back(std::make_pair(pFirst, pSecond)); }
 
     private:
-        // With the pair's plain difference and reading left in
-        // m_plainDifference and m_peak.
-        bool IsAlignedPair(TImageDataPtr pFirst, TImageDataPtr pSecond, double *pDifference);
+        // What laying one image over another gave.
+        struct TLaid
+        {
+            adAlignedType type; // AD_ALIGNED_NOT: nothing for the results
+            double difference, plainDifference, peak;
+            adTransformType transform;
+            size_t inliers;
 
-        // The pair's score laid over each other, as the last Score left it;
-        // negative when it wasn't asked for or the two don't align.
+            bool Better(const TLaid & other) const;
+        };
+        void Lay(TImageDataPtr pFirst, TImageDataPtr pSecond, bool mirrored, TLaid & laid);
+
+        // The pair laid over each other, as the last Score left it: its
+        // score, negative when it wasn't asked for or the two don't align.
+        TAlignedPair m_alignedPair;
         double m_alignedScore;
         // Whether the pair's difference is of the two laid over each other,
         // and not of the two files as they stand.
         bool m_byAlignment;
-        std::vector<TImageDataPtr> m_candidates;
+        std::vector<TImageDataPtr> m_candidates[2]; // as they are, mirrored
+        std::vector<TKeypointIndex::THit> m_hits;
         std::vector<TImageDataPtr> m_own;
         std::vector<std::pair<TImageDataPtr, TImageDataPtr> > m_tilePairsLater;
     };

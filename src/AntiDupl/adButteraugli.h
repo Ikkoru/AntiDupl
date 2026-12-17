@@ -28,7 +28,7 @@
 #include <memory>
 #include <condition_variable>
 #include <mutex>
-#include <unordered_set>
+#include <set>
 #include <unordered_map>
 
 #include "adAlign.h"
@@ -42,6 +42,29 @@ namespace ad
     struct TOptions;
     class TEngine;
     typedef TImageData* TImageDataPtr;
+    //-------------------------------------------------------------------------
+    // How one picture lies on another, by their keypoints.
+    struct TAlignment
+    {
+        // How the first picture is turned and mirrored (AD_TRANSFORM_*) to
+        // show the scene upright to the second.
+        adTransformType turn;
+        // The sizes the keypoints were found at, the first's so turned, and
+        // the transform from the second's pixels to the first's there.
+        size_t firstWidth, firstHeight, secondWidth, secondHeight;
+        TAffine transform;
+        TAgreement agreement;
+    };
+
+    // Two images that align, in the order the store keeps scores in.
+    struct TAlignedPair
+    {
+        TImageDataPtr pFirst, pSecond;
+        TAlignment alignment;
+
+        // How one of the two is turned to show the scene as the other does.
+        adTransformType Turn(TImageDataPtr pImageData) const;
+    };
     //-------------------------------------------------------------------------
     // What the Butteraugli comparers of one search share: the images decoded
     // at the working size, and the scores of pairs, kept in the user folder
@@ -89,27 +112,41 @@ namespace ad
         // (its comparer, when made) and queues its images for the keypoint
         // index as they come; when its queue is done, it waits in Gather
         // until every thread has come, and the last one builds the index in
-        // path order; then each looks its own images up in the whole index
-        // (Candidates) and scores a pair only if it claims it first, as
-        // both images of a pair may find each other.
+        // path order; then each looks its own images up in the whole index.
+        // Candidates are those after the image in path order, as it is or
+        // mirrored, so that each pair comes up at one of its images only;
+        // hits is room kept between calls. Claim is for a pair that may
+        // reach the results another way too: true for whoever asks first.
         void Join();
         void Queue(TImageDataPtr pImageData);
         // False when the search was stopped while waiting.
         bool Gather();
-        void Candidates(TImageDataPtr pImageData, std::vector<TImageDataPtr> & candidates);
+        void Candidates(TImageDataPtr pImageData, bool mirrored, std::vector<TImageDataPtr> & candidates,
+            std::vector<TKeypointIndex::THit> & hits) const;
         bool Claim(TImageDataPtr pFirst, TImageDataPtr pSecond);
         // An image aligned with all its candidates, for the progress.
         void Aligned() { ++m_alignedImages; }
 
-        // Butteraugli's score for what the two images show in common, each
-        // laid over the other; negative when they don't align, share too
-        // little, or differ too much there for a score to be worth its time.
-        double AlignedScore(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background);
+        // Lays two images over each other by their keypoints, the one as it
+        // is or mirrored. False when they don't align or share too little.
+        bool Align(TImageDataPtr pFirst, TImageDataPtr pSecond, bool mirrored, TAlignedPair & pair);
+
+        // Butteraugli's score for what both images show; negative when a
+        // file can't be decoded or too little is left. alike: whether the
+        // two are near enough there for the score to be a copy's at all
+        // (BUTTERAUGLI_CANDIDATE_THRESHOLD, on that part).
+        double AlignedScore(const TAlignedPair & pair, const TBackground & background, bool & alike);
+
+        // How far the two show the same lines where they overlap, -1 to 1:
+        // near 0 for two pictures that share a part, a logo or a frame,
+        // which is enough to align them; high for one picture recoloured,
+        // marked or redrawn in places.
+        double AlignedLikeness(const TAlignedPair & pair, const TBackground & background);
 
         // Explained and Peak, below, for two images laid over each other:
         // on what both show, aligned being their AlignedScore.
-        double AlignedExplained(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background, double aligned);
-        double AlignedPeak(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background, double aligned);
+        double AlignedExplained(const TAlignedPair & pair, const TBackground & background, double aligned);
+        double AlignedPeak(const TAlignedPair & pair, const TBackground & background, double aligned);
 
         // The lowest score the pair gets with one image made to look like
         // the other by what saving a copy does to a picture (adExplain.h);
@@ -203,34 +240,25 @@ namespace ad
         double Compute(const TView & first, const TView & second, adTransformType transform) const;
         double ComputeExplained(TImageDataPtr pFirst, TImageDataPtr pSecond, const TView & first, const TView & second,
             adTransformType transform, const TBackground & background, double plain, bool colour, double & peak) const;
-        double AlignedReading(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background,
+        double AlignedReading(const TAlignedPair & pair, const TBackground & background,
             double aligned, bool colour, double & peak);
-        double ComputeAlignedReading(TImageDataPtr pFirst, TImageDataPtr pSecond, const TAffine & transform,
-            const TKeypoints & firstKeypoints, const TKeypoints & secondKeypoints, const TBackground & background,
+        double ComputeAlignedReading(const TAlignedPair & pair, const TBackground & background,
             double aligned, bool colour, double & peak);
         static bool Keyed(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background);
         bool Stored(const TKey & key, double & score);
-        double ComputeAligned(const TView & first, const TView & second, const TAffine & transform) const;
-        std::shared_ptr<const TKeypoints> Keypoints(TImageDataPtr pImageData);
+        double ComputeAligned(const TView & first, const TView & second, const TAffine & transform, bool & alike) const;
+        TInt32 Level() const { return m_pLevel ? TInt32(m_pLevel - ALIGN_LEVELS) : 0; }
+        std::shared_ptr<const TKeypoints> Keypoints(TImageDataPtr pImageData) const;
         // The setting's level, or for Auto the highest whose keypoints for
         // so many images fit in the memory free now, less a reserve and
         // the decoded images' cache, and whose search fits in the time
         // limit; the lowest when none does.
         void ChooseLevel(size_t imageCount);
-        // The whole search's estimated time at a level: every pair's
-        // keypoints matched, at the pace measured on this machine as the
-        // search starts, and each image's own work.
-        double LevelSeconds(const TAlignLevel & level, size_t imageCount, size_t threads, double pairSeconds) const;
+        // The whole search's estimated time at a level: the keypoints of the
+        // pairs the index passes on matched, at the pace measured on this
+        // machine as the search starts, and each image's own work.
         void Load();
         void Save() const;
-        // A pair's key for the pairs without an alignment: its score's key
-        // and the level's keypoint settings, hashed.
-        uint64_t FailedKey(const TKey & key) const;
-        bool Failed(uint64_t key);
-        void AddFailed(uint64_t key);
-        size_t FailedBytes() const; // what the kept pairs take during a search
-        void LoadFailed();
-        void SaveFailed();
 
         const TOptions *m_pOptions;
         TString m_path;
@@ -243,16 +271,8 @@ namespace ad
         bool m_changed;
         TString m_keypointPath;
         TUInt32 m_today;
-        // The pairs without an alignment as loaded, sorted, and read only
-        // during the search; a bit per entry for those looked up; the new
-        // ones not yet written to the chunk file beside m_failedPath.
-        TString m_failedPath;
-        std::vector<uint64_t> m_failed;
-        std::vector<uint64_t> m_failedUsed;
-        std::vector<uint64_t> m_failedNew;
-        size_t m_failedSpilled;
 
-        std::mutex m_keypointMutex;
+        mutable std::mutex m_keypointMutex;
         std::unordered_map<TImageDataPtr, std::shared_ptr<const TKeypoints>> m_keypoints;
         // The keypoints' file's entries at this search's level for its
         // images (by size, read once), and those found in it; written back
@@ -268,7 +288,7 @@ namespace ad
         std::unique_ptr<TKeypointIndex> m_pIndex; // NULL but in the aligned search
         std::vector<TImageDataPtr> m_indexed; // by the index's image numbers, in path order once built
         std::unordered_map<TImageDataPtr, uint32_t> m_number; // the index's number of each image
-        std::unordered_set<uint64_t> m_claimed; // pairs of index numbers, the smaller first
+        std::set<std::pair<TImageDataPtr, TImageDataPtr>> m_claimed; // the lesser pointer first
         std::atomic<uint64_t> m_alignedImages; // aligned with all their candidates
         std::atomic<long long> m_alignStart; // steady_clock ticks when the index was built; 0 before
     };

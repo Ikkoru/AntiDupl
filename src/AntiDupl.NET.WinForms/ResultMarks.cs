@@ -56,6 +56,12 @@ namespace AntiDupl.NET.WinForms
         public const string PART = "#";
         /// <summary>A fifth of the picture or more is the same bit for bit in both files; given where PART is not.</summary>
         public const string SHARED = "=";
+        /// <summary>
+        /// The two pictures line up, laid over each other, and differ by
+        /// more than the threshold. In the results only with
+        /// CoreCompareOptions.alignedPairs.
+        /// </summary>
+        public const string ALIGNED = "~";
 
         /// <summary>
         /// CoreResult.peak, measured on copies and versions that score
@@ -95,10 +101,15 @@ namespace AntiDupl.NET.WinForms
             return !Part(result) && result.sharedTiles >= SHARED_MIN && result.sharedTiles < 1;
         }
 
+        public static bool Aligned(CoreResult result)
+        {
+            return result.aligned == CoreDll.AlignedType.Over;
+        }
+
         /// <summary>Whether a pair has a variant mark.</summary>
         public static bool Marked(CoreResult result)
         {
-            return result.type == CoreDll.ResultType.DuplImagePair && (Peak(result) || Part(result) || Shared(result));
+            return result.type == CoreDll.ResultType.DuplImagePair && (Peak(result) || Part(result) || Shared(result) || Aligned(result));
         }
 
         public static bool Shown(CoreResult result, ResultsFilter filter)
@@ -109,7 +120,7 @@ namespace AntiDupl.NET.WinForms
         /// <summary>The variant marks of a pair, or an empty string.</summary>
         public static string Variant(CoreResult result)
         {
-            return (Peak(result) ? PEAK : "") + (Part(result) ? PART : Shared(result) ? SHARED : "");
+            return (Peak(result) ? PEAK : "") + (Part(result) ? PART : Shared(result) ? SHARED : "") + (Aligned(result) ? ALIGNED : "");
         }
     }
 }

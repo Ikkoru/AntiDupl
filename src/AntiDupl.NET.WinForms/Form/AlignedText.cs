@@ -65,6 +65,12 @@ namespace AntiDupl.NET.WinForms
             return string.Format(s.AlignedSearch_Days, hours / 24, hours % 24);
         }
 
+        /// <summary>The whole search's estimated time, reading the files included.</summary>
+        public static double WholeSeconds(CoreDll.adAlignedSearch search)
+        {
+            return (double)search.loadSeconds + search.usedSeconds;
+        }
+
         /// <summary>
         /// The time the aligning has left: done images leave less to do for
         /// the rest, each pair being matched once, so the work done after k
@@ -75,7 +81,7 @@ namespace AntiDupl.NET.WinForms
         /// </summary>
         public static double SecondsLeft(CoreDll.adAlignedSearch search, double secondsRun)
         {
-            double estimated = Math.Max(0, search.usedSeconds - secondsRun);
+            double estimated = Math.Max(0, WholeSeconds(search) - secondsRun);
             if (search.alignedImages == 0 || search.imageCount == 0)
                 return estimated;
             double left = 1 - Math.Min(1.0, (double)search.alignedImages / search.imageCount);

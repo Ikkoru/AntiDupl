@@ -349,6 +349,14 @@ extern "C"
         AD_TRANSFORM_SIZE
     };
 
+    enum adAlignedType : adInt32
+    {
+        AD_ALIGNED_NOT = 0, // the two files as they stand
+        AD_ALIGNED_LAID = 1, // what both show, laid over each other
+        AD_ALIGNED_OVER = 2, // the same, over the threshold: in the results because the two align (adCompareOptions::alignedPairs)
+        AD_ALIGNED_SIZE
+    };
+
     enum adHintType : adInt32
     {
         AD_HINT_NONE = 0,
@@ -460,6 +468,7 @@ extern "C"
         adBool butteraugliPeak; // a Butteraugli pair in the results gets a reading of how far its difference sits in one place
         adBool tileMarks; // a pair of one size in the results gets a reading of how much the two files share bit for bit
         adBool tilePairs; // with tileMarks: a pair that shares enough is in the results whatever its difference
+        adBool alignedPairs; // the aligned search: a pair whose pictures lie on each other is in the results whatever its difference
     };
     typedef adCompareOptions* adCompareOptionsPtr;
 
@@ -474,10 +483,11 @@ extern "C"
         adUInt64 wantedBytes; // the most the wanted level's keypoints take
         adUInt64 usedBytes; // the most the used level's take
         adUInt64 freeBytes; // what the search may use of the memory free at its start
-        adUInt64 wantedSeconds; // the whole search's estimated time at the wanted level
+        adUInt64 wantedSeconds; // the estimated time of the aligning at the wanted level
         adUInt64 usedSeconds; // and at the used one
         adUInt64 topSeconds; // and at the highest level, which finds the smallest crops
-        adUInt64 limitSeconds; // the time limit, 0: none
+        adUInt64 limitSeconds; // the aligning's time limit, 0: none
+        adUInt64 loadSeconds; // the estimated time before the aligning, the same at every level
         adUInt64 imageCount; // the images the estimates are for
         // Once every image's keypoints are in, the images aligned with all
         // others so far, and the seconds since aligning began.
@@ -656,6 +666,9 @@ extern "C"
         // The largest difference of one colour channel in one pixel, read
         // when half the tiles are shared; 0 without a reading.
         adInt32 largestDifference;
+        // Whether the difference is of the two files as they stand or of
+        // what both show, laid over each other (the aligned search).
+        adAlignedType aligned;
     };
     typedef adResultA* adResultPtrA;
 
@@ -689,6 +702,9 @@ extern "C"
         // The largest difference of one colour channel in one pixel, read
         // when half the tiles are shared; 0 without a reading.
         adInt32 largestDifference;
+        // Whether the difference is of the two files as they stand or of
+        // what both show, laid over each other (the aligned search).
+        adAlignedType aligned;
     };
     typedef adResultW* adResultPtrW;
 

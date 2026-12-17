@@ -109,6 +109,7 @@ namespace AntiDupl.NET.WinForms
         public string CoreOptionsForm_ButteraugliPeakCheckBox_Text;
         public string CoreOptionsForm_TileMarksCheckBox_Text;
         public string CoreOptionsForm_TilePairsCheckBox_Text;
+        public string CoreOptionsForm_AlignedPairsCheckBox_Text;
         public string CoreOptionsForm_MinimalImageSizeLabeledIntegerEdit_Text;
         public string CoreOptionsForm_MaximalImageSizeLabeledIntegerEdit_Text;
         public string CoreOptionsForm_CompareInsideOneFolderCheckBox_Text;
@@ -290,6 +291,8 @@ namespace AntiDupl.NET.WinForms
         public string ResultRowSetter_Difference_Peak_ToolTip_Format;
         public string ResultRowSetter_Difference_Part_ToolTip_Format;
         public string ResultRowSetter_Difference_Shared_ToolTip_Format;
+        public string ResultRowSetter_Difference_Laid_ToolTip_Format;
+        public string ResultRowSetter_Difference_Over_ToolTip_Format;
 
         public string ResultsFilter_Title_Text;
         public string ResultsFilter_ToolTip_Text;

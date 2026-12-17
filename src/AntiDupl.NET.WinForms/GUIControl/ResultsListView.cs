@@ -1161,7 +1161,7 @@ namespace AntiDupl.NET.WinForms
             // A two-digit difference with the marks a pair can have, whatever
             // width the profile holds: cut off, it would lose its digits.
             Columns[(int)ColumnsTypeVertical.Difference].MinimumWidth =
-                TextRenderer.MeasureText(ResultMarks.PEAK + ResultMarks.PART + " 00.00" + ResultMarks.EXPLAINED, Font).Width + 4;
+                TextRenderer.MeasureText(ResultMarks.PEAK + ResultMarks.PART + ResultMarks.ALIGNED + " 00.00" + ResultMarks.EXPLAINED, Font).Width + 4;
             RowTemplate = new DataGridViewCustomRow();
             RowTemplate.Height = Rows[0].Cells[0].PreferredSize.Height;
             Rows.Clear();

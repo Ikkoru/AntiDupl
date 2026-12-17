@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <future>
 #include <unordered_set>
 #include <intrin.h>
 
@@ -68,12 +69,18 @@ namespace ad
     // Added to either for a pair laid over each other, whose third byte
     // holds the level, as its score's does.
     static const TInt32 OVERLAY_KIND = 1 << 24;
+    // For a pair whose keypoints don't align, with the level; its transform
+    // says whether one was mirrored.
+    static const TInt32 UNALIGNED_KIND = (2 << 24) | ALIGNED_SCORE_VERSION;
+    // For how alike two laid over each other are (AlignedLikeness).
+    static const TInt32 LIKENESS_KIND = (3 << 24) | ALIGNED_SCORE_VERSION;
     // The stored keypoints' file: this signature, the format and
     // ALIGN_KEYPOINTS_VERSION, then per file and level a TKeypointRecord,
-    // its points' x and y (16 bits each, in steps of the record's unit) and
-    // their descriptions in blocks (TKeypoints::words), to the end.
+    // its points' x and y (16 bits each, in steps of the record's unit),
+    // sizes and directions (8 bits each) and their descriptions in blocks
+    // (TKeypoints::words), to the end.
     static const TUInt32 KEYPOINT_FILE_SIGNATURE = 0x4B424441; // "ADBK"
-    static const TUInt32 KEYPOINT_FILE_FORMAT = 2;
+    static const TUInt32 KEYPOINT_FILE_FORMAT = 3;
 
     // The description words of so many keypoints, the last block padded.
     static size_t DescriptionWords(size_t count)
@@ -83,7 +90,7 @@ namespace ad
 
     static size_t KeypointBytes(size_t count)
     {
-        return count * 2 * sizeof(uint16_t) + DescriptionWords(count) * sizeof(uint32_t);
+        return count * (2 * sizeof(uint16_t) + 2 * sizeof(uint8_t)) + DescriptionWords(count) * sizeof(uint32_t);
     }
 
     // Days since 1601, by the system clock.
@@ -96,9 +103,6 @@ namespace ad
         t.HighPart = time.dwHighDateTime;
         return TUInt32(t.QuadPart / 864000000000ULL);
     }
-    static const TUInt32 ALIGN_FAILED_FILE_SIGNATURE = 0x46414441; // "ADAF"
-    // Part of every key too: a new version leaves the old pairs unmatched.
-    static const TUInt32 ALIGN_FAILED_FILE_VERSION = 1;
 
     // Butteraugli wants linear light, 1.0 for white, which it takes to be
     // shown at BUTTERAUGLI_INTENSITY_TARGET.
@@ -263,7 +267,7 @@ namespace ad
         const size_t h = std::max<size_t>(1, size_t(gray.height * scale + 0.5));
         TView copy(w, h, TView::Gray8);
         AreaResize(gray, copy);
-        FindKeypoints(copy.data, w, h, copy.stride, level.keypointsMax, level.pyramidLevels, keypoints);
+        FindKeypoints(copy.data, w, h, copy.stride, level.keypointsMax, keypoints);
     }
 
     // The most memory the keypoints of so many images take at a level,
@@ -274,15 +278,59 @@ namespace ad
             TKeypointIndex::Bytes(imageCount, level.keypointsMax);
     }
 
-    // Whether two pictures, by their keypoints' transform from the second to
-    // the first, share enough of the smaller one to compare.
-    static bool EnoughOverlap(const TKeypoints & first, const TKeypoints & second, const TAffine & transform)
+    // From a picture's pixels to those it has when turned as Transform does.
+    static TAffine TurnPixels(size_t width, size_t height, adTransformType transform)
     {
-        const TBox box = OverlapBox(transform, second.width, second.height, first.width, first.height);
+        TAffine t = { 1, 0, 0, 0, 1, 0 };
+        if (transform >= AD_TRANSFORM_MIRROR_TURN_0)
+        {
+            const TAffine mirror = { -1, 0, double(width) - 1, 0, 1, 0 };
+            t = mirror;
+        }
+        for (int i = 0; i < int(transform) % 4; ++i)
+        {
+            const TAffine turn = { 0, 1, 0, -1, 0, double(width) - 1 };
+            t = turn.After(t);
+            std::swap(width, height);
+        }
+        return t;
+    }
+
+    // How the first picture lies on the second, by their keypoints, as it
+    // is or mirrored. False when they don't align, or share too little of
+    // the smaller one to compare.
+    static bool AlignPictures(const TKeypoints & first, const TKeypoints & second, bool mirrored, TAlignment & alignment)
+    {
+        TAffine transform;
+        if (!FindTransform(second, first, mirrored, transform, &alignment.agreement))
+            return false;
+        // Of the four ways to turn it, the one that leaves the least turn.
+        double upright = 0;
+        for (int i = 0; i < 4; ++i)
+        {
+            const adTransformType turn = adTransformType((mirrored ? AD_TRANSFORM_MIRROR_TURN_0 : AD_TRANSFORM_TURN_0) + i);
+            const TAffine turned = TurnPixels(first.width, first.height, turn).After(transform);
+            if (i > 0 && turned.a + turned.e <= upright)
+                continue;
+            upright = turned.a + turned.e;
+            alignment.turn = turn;
+            alignment.transform = turned;
+            alignment.firstWidth = i % 2 ? first.height : first.width;
+            alignment.firstHeight = i % 2 ? first.width : first.height;
+        }
+        alignment.secondWidth = second.width;
+        alignment.secondHeight = second.height;
+
+        const TBox box = OverlapBox(alignment.transform, second.width, second.height, alignment.firstWidth, alignment.firstHeight);
         const double area = double(box.Width()) * box.Height();
         const double secondShare = area / (double(second.width) * second.height);
         const double firstShare = area * Simd::Square(transform.Scale()) / (double(first.width) * first.height);
         return std::max(firstShare, secondShare) >= ALIGN_OVERLAP_MIN;
+    }
+
+    adTransformType TAlignedPair::Turn(TImageDataPtr pImageData) const
+    {
+        return pImageData == pFirst ? alignment.turn : Inverse(alignment.turn);
     }
     //-------------------------------------------------------------------------
     bool TButteraugliStore::TKey::operator==(const TKey & key) const
@@ -313,18 +361,17 @@ namespace ad
         , m_changed(false)
         , m_keypointPath(pEngine->UserPath() + TEXT("\\keypoints.adk"))
         , m_today(Today())
-        , m_failedPath(pEngine->UserPath() + TEXT("\\aligned-failed.adp"))
-        , m_failedSpilled(0)
         , m_alignedImages(0)
         , m_alignStart(0)
     {
         static_assert(sizeof(TKey) == 40, "TKey is written to the file as it is");
         if (m_pOptions->compare.algorithmComparing == AD_COMPARING_BUTTERAUGLI_ALIGNED)
         {
-            // Before the level: the pairs kept take memory the keypoints can't.
-            LoadFailed();
+            // Builds before the index kept the pairs that don't align in a
+            // file of their own, which can be large; nothing reads it.
+            ::DeleteFile((pEngine->UserPath() + TEXT("\\aligned-failed.adp")).c_str());
             ChooseLevel(imageCount);
-            m_pIndex.reset(new TKeypointIndex(imageCount, ALIGN_INDEX_KEY_ENTRIES_MAX, ALIGN_INDEX_HITS_MIN));
+            m_pIndex.reset(new TKeypointIndex(ALIGN_INDEX_KEY_ENTRIES_MAX));
         }
         Load();
         if (m_pIndex)
@@ -339,7 +386,7 @@ namespace ad
         {
             const size_t reserve = std::max(ALIGN_MEMORY_RESERVE_BYTES,
                 size_t(double(status.ullTotalPhys) * ALIGN_MEMORY_RESERVE_SHARE));
-            const size_t taken = reserve + std::min(m_cacheBytes, ALIGN_CACHE_FLOOR_BYTES) + FailedBytes();
+            const size_t taken = reserve + std::min(m_cacheBytes, ALIGN_CACHE_FLOOR_BYTES);
             // Memory is allocated against the commit limit (the memory and
             // the page file together), which other programs can have taken
             // more of than they use: what is free there can be less.
@@ -354,10 +401,12 @@ namespace ad
             ::GetSystemInfo(&info);
             threads = std::max<size_t>(info.dwNumberOfProcessors, 1);
         }
+        // The aligning's time, which the level decides; what comes before it
+        // takes the same at any, so that no limit would shorten it.
+        const double work = 0.5 * double(imageCount) * (double(imageCount) - 1) * ALIGN_PAIR_WORK;
         double seconds[ALIGN_LEVEL_COUNT];
         for (size_t i = 0; i < ALIGN_LEVEL_COUNT; ++i)
-            seconds[i] = LevelSeconds(ALIGN_LEVELS[i], imageCount, threads,
-                MatchingSeconds(ALIGN_LEVELS[i].keypointsMax, threads));
+            seconds[i] = work * MatchingSeconds(ALIGN_LEVELS[i].keypointsMax, threads);
         const double limit = 60.0 * std::max(m_pOptions->compare.alignedTimeLimit, 0);
 
         size_t memoryLevel = ALIGN_LEVEL_COUNT, timeLevel = ALIGN_LEVEL_COUNT;
@@ -382,15 +431,8 @@ namespace ad
         m_alignedSearch.usedSeconds = adUInt64(seconds[used - 1] + 0.5);
         m_alignedSearch.topSeconds = adUInt64(seconds[ALIGN_LEVEL_COUNT - 1] + 0.5);
         m_alignedSearch.limitSeconds = adUInt64(limit);
+        m_alignedSearch.loadSeconds = adUInt64(imageCount * ALIGN_IMAGE_SECONDS / threads + 0.5);
         m_alignedSearch.imageCount = imageCount;
-    }
-
-    double TButteraugliStore::LevelSeconds(const TAlignLevel & level, size_t imageCount, size_t threads, double pairSeconds) const
-    {
-        // The index lets nearly every pair through: drawings by one artist
-        // share keypoint descriptions.
-        const double pairs = 0.5 * double(imageCount) * (double(imageCount) - 1);
-        return pairs * pairSeconds + imageCount * level.imageSeconds / threads;
     }
 
     void TButteraugliStore::AlignedProgress(adAlignedSearch & report) const
@@ -409,16 +451,7 @@ namespace ad
         if (m_changed)
             Save();
         if (m_pLevel)
-        {
             SaveKeypoints();
-            // The keypoints' memory goes first: the pairs kept are all
-            // loaded to be merged.
-            m_storedKeypoints.clear();
-            m_pIndex.reset();
-            m_keypoints.clear();
-            m_images.clear();
-            SaveFailed();
-        }
     }
 
     size_t TButteraugliStore::TWorkImage::Bytes() const
@@ -657,7 +690,7 @@ namespace ad
         return key;
     }
 
-    std::shared_ptr<const TKeypoints> TButteraugliStore::Keypoints(TImageDataPtr pImageData)
+    std::shared_ptr<const TKeypoints> TButteraugliStore::Keypoints(TImageDataPtr pImageData) const
     {
         std::lock_guard<std::mutex> lock(m_keypointMutex);
         auto it = m_keypoints.find(pImageData);
@@ -686,9 +719,8 @@ namespace ad
             return false;
         if (++m_arrived == m_participants)
         {
-            // A key full of images stops counting, so the images in the
-            // index when one is looked up decide its candidates: all of
-            // them, added in an order that doesn't depend on the threads.
+            // An image finds those numbered after it: the numbers must
+            // not depend on the threads.
             std::sort(m_indexed.begin(), m_indexed.end(), [](TImageDataPtr a, TImageDataPtr b)
                 { return TPath::LesserByPath(a->path, b->path); });
             std::vector<std::shared_ptr<const TKeypoints>> keypoints(m_indexed.size());
@@ -697,7 +729,7 @@ namespace ad
                 keypoints[i] = Keypoints(m_indexed[i]);
                 m_number[m_indexed[i]] = uint32_t(i);
             }
-            m_pIndex->Build(keypoints.size(), [&](size_t i) -> const TKeypoints & { return *keypoints[i]; });
+            m_pIndex->Build(keypoints, m_pLevel->keypointsMax);
             m_indexBuilt = true;
             m_alignStart = std::max<long long>(1, std::chrono::steady_clock::now().time_since_epoch().count());
             m_gathered.notify_all();
@@ -712,28 +744,24 @@ namespace ad
         return true;
     }
 
-    void TButteraugliStore::Candidates(TImageDataPtr pImageData, std::vector<TImageDataPtr> & candidates)
+    // Once Gather has returned, nothing changes the index: no lock.
+    void TButteraugliStore::Candidates(TImageDataPtr pImageData, bool mirrored, std::vector<TImageDataPtr> & candidates,
+        std::vector<TKeypointIndex::THit> & hits) const
     {
         candidates.clear();
-        const std::shared_ptr<const TKeypoints> keypoints = Keypoints(pImageData);
-        if (!keypoints || keypoints->Size() == 0 || !m_pIndex)
-            return;
-        std::vector<uint32_t> found;
-        std::lock_guard<std::mutex> lock(m_indexMutex);
         auto self = m_number.find(pImageData);
         if (!m_indexBuilt || self == m_number.end())
             return;
-        m_pIndex->Find(*keypoints, found);
+        std::vector<uint32_t> found;
+        m_pIndex->Find(self->second, mirrored, found, hits);
         for (const uint32_t image : found)
-            if (image != self->second)
-                candidates.push_back(m_indexed[image]);
+            candidates.push_back(m_indexed[image]);
     }
 
     bool TButteraugliStore::Claim(TImageDataPtr pFirst, TImageDataPtr pSecond)
     {
         std::lock_guard<std::mutex> lock(m_indexMutex);
-        const uint64_t a = m_number[pFirst], b = m_number[pSecond];
-        return m_claimed.insert(a < b ? (a << 32) | b : (b << 32) | a).second;
+        return m_claimed.insert(std::minmax(pFirst, pSecond)).second;
     }
 
     // From pixels of a picture of one size to those of another: pixel
@@ -745,91 +773,213 @@ namespace ad
         return t;
     }
 
-    double TButteraugliStore::AlignedScore(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background)
+    bool TButteraugliStore::Align(TImageDataPtr pFirst, TImageDataPtr pSecond, bool mirrored, TAlignedPair & pair)
     {
         if (Before(pSecond, pFirst))
             std::swap(pFirst, pSecond);
-        // Each level's keypoints give their own transform, and so their own
-        // score; the level goes above the background's bits (Key).
-        const TInt32 level = TInt32(m_pLevel ? m_pLevel - ALIGN_LEVELS : 0);
-        const TKey key = Key(pFirst, pSecond, AD_TRANSFORM_TURN_0, ALIGNED_SCORE_VERSION | (level << 16), background);
-        const bool keyed = Keyed(pFirst, pSecond, background);
+        pair.pFirst = pFirst;
+        pair.pSecond = pSecond;
+        // A pair that doesn't align is kept under the score of one that
+        // can't be compared: most candidates are such pairs. Each level's
+        // keypoints align others; the level goes above the background's
+        // bits (Key).
+        const TBackground asStored = TBackground();
+        const TKey key = Key(pFirst, pSecond, mirrored ? AD_TRANSFORM_MIRROR_TURN_0 : AD_TRANSFORM_TURN_0,
+            UNALIGNED_KIND | (Level() << 16), asStored);
+        const bool keyed = Keyed(pFirst, pSecond, asStored);
         double stored;
         if (keyed && Stored(key, stored))
-            return stored;
+            return false;
 
-        // Most candidates end here, and are kept apart from the scores, by
-        // level: another level's keypoints can align them.
-        const uint64_t failedKey = keyed && m_pLevel ? FailedKey(key) : 0;
-        if (failedKey && Failed(failedKey))
-            return -1;
         const std::shared_ptr<const TKeypoints> firstKeypoints = Keypoints(pFirst), secondKeypoints = Keypoints(pSecond);
         if (!firstKeypoints || !secondKeypoints)
-            return -1;
-        TAffine transform;
-        const TKeypoints & a = *firstKeypoints, & b = *secondKeypoints;
-        if (!FindTransform(b, a, transform, NULL) || !EnoughOverlap(a, b, transform))
+            return false;
+        if (AlignPictures(*firstKeypoints, *secondKeypoints, mirrored, pair.alignment))
+            return true;
+        if (keyed)
         {
-            if (failedKey)
-                AddFailed(failedKey);
-            return -1;
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_scores[key] = TStoredScore{ -1, m_today };
+            m_changed = true;
+        }
+        return false;
+    }
+
+    // The transform between two pictures of an aligned pair, of any size,
+    // the first turned.
+    static TAffine AtSizes(const TAlignment & alignment, const TView & first, const TView & second)
+    {
+        return Rescale(alignment.firstWidth, alignment.firstHeight, first.width, first.height).After(alignment.transform).After(
+            Rescale(second.width, second.height, alignment.secondWidth, alignment.secondHeight));
+    }
+
+    // A picture turned, or itself: turned holds what is made.
+    static const TView & Turned(const TView & view, adTransformType turn, TView & turned)
+    {
+        if (turn == AD_TRANSFORM_TURN_0)
+            return view;
+        Transform(view, turned, turn);
+        return turned;
+    }
+
+    double TButteraugliStore::AlignedScore(const TAlignedPair & pair, const TBackground & background, bool & alike)
+    {
+        // A score of two that aren't alike is kept as -2 less itself.
+        const TKey key = Key(pair.pFirst, pair.pSecond, pair.alignment.turn, ALIGNED_SCORE_VERSION | (Level() << 16), background);
+        const bool keyed = Keyed(pair.pFirst, pair.pSecond, background);
+        double score;
+        if (keyed && Stored(key, score))
+        {
+            alike = score >= 0;
+            return score <= -2 ? -2 - score : score;
         }
 
-        TWorkImagePtr first = Image(pFirst), second = Image(pSecond);
+        alike = false;
+        TWorkImagePtr first = Image(pair.pFirst), second = Image(pair.pSecond);
         if (!first->bgr || !second->bgr)
             return -1;
-        TView firstBlend, secondBlend;
-        const double score = ComputeAligned(Shown(*first, background, firstBlend), Shown(*second, background, secondBlend),
-            Rescale(a.width, a.height, first->bgr->width, first->bgr->height).After(transform).After(
-                Rescale(second->bgr->width, second->bgr->height, b.width, b.height)));
+        TView firstBlend, secondBlend, firstTurned;
+        const TView & a = Turned(Shown(*first, background, firstBlend), pair.alignment.turn, firstTurned);
+        const TView & b = Shown(*second, background, secondBlend);
+        score = ComputeAligned(a, b, AtSizes(pair.alignment, a, b), alike);
 
         if (keyed)
         {
             std::lock_guard<std::mutex> lock(m_mutex);
-            m_scores[key] = TStoredScore{ score, m_today };
+            m_scores[key] = TStoredScore{ alike || score < 0 ? score : -2 - score, m_today };
             m_changed = true;
         }
         return score;
     }
 
-    double TButteraugliStore::AlignedExplained(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background,
-        double aligned)
+    // Two pictures laid over each other.
+    struct TOverlay
     {
-        double peak;
-        return AlignedReading(pFirst, pSecond, background, aligned, true, peak);
+        const TView * pOther; // the one that stays as it is
+        TView warped; // the other one, on its pixels
+        bool firstIsLarger; // first shows the picture larger: other is second
+        bool reduced; // the larger one was area-reduced before the warp: the two differ in scale
+        TAffine toLarger; // other's pixels to the unreduced larger image's
+        TBox box; // what both show, in other's pixels
+    };
+    static bool Overlay(const TView & first, const TView & second, const TAffine & transform, double frame, TOverlay & overlay);
+
+    // A picture's lines: the Laplacian of its grey values, blurred a little
+    // first, so that neither fine grain nor a hair's misplacement counts.
+    static void Lines(const TView & bgr, std::vector<float> & lines)
+    {
+        static const float KERNEL[] = { 0.2659f, 0.2129f, 0.1093f, 0.0360f, 0.0076f }; // a Gaussian of 1.5 pixels
+        const ptrdiff_t reach = sizeof(KERNEL) / sizeof(KERNEL[0]) - 1;
+        const ptrdiff_t w = bgr.width, h = bgr.height;
+        TView gray(w, h, TView::Gray8);
+        Simd::BgrToGray(bgr, gray);
+        std::vector<float> across(w * h), blurred(w * h);
+        const auto inside = [](ptrdiff_t i, ptrdiff_t n) { return std::min(n - 1, std::max<ptrdiff_t>(0, i)); };
+        for (ptrdiff_t y = 0; y < h; ++y)
+        {
+            const TUInt8 * p = gray.data + y * gray.stride;
+            for (ptrdiff_t x = 0; x < w; ++x)
+            {
+                float sum = KERNEL[0] * p[x];
+                for (ptrdiff_t k = 1; k <= reach; ++k)
+                    sum += KERNEL[k] * (p[inside(x - k, w)] + p[inside(x + k, w)]);
+                across[y * w + x] = sum;
+            }
+        }
+        for (ptrdiff_t y = 0; y < h; ++y)
+        {
+            for (ptrdiff_t x = 0; x < w; ++x)
+            {
+                float sum = KERNEL[0] * across[y * w + x];
+                for (ptrdiff_t k = 1; k <= reach; ++k)
+                    sum += KERNEL[k] * (across[inside(y - k, h) * w + x] + across[inside(y + k, h) * w + x]);
+                blurred[y * w + x] = sum;
+            }
+        }
+        lines.resize(w * h);
+        for (ptrdiff_t y = 0; y < h; ++y)
+            for (ptrdiff_t x = 0; x < w; ++x)
+                lines[y * w + x] = blurred[inside(y - 1, h) * w + x] + blurred[inside(y + 1, h) * w + x] +
+                    blurred[y * w + inside(x - 1, w)] + blurred[y * w + inside(x + 1, w)] - 4 * blurred[y * w + x];
     }
 
-    double TButteraugliStore::AlignedPeak(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background,
-        double aligned)
+    static double Correlation(const std::vector<float> & a, const std::vector<float> & b)
+    {
+        double sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+        const double n = double(a.size());
+        for (size_t i = 0; i < a.size(); ++i)
+        {
+            sa += a[i];
+            sb += b[i];
+            saa += double(a[i]) * a[i];
+            sbb += double(b[i]) * b[i];
+            sab += double(a[i]) * b[i];
+        }
+        const double va = saa - sa * sa / n, vb = sbb - sb * sb / n;
+        return va > 0 && vb > 0 ? (sab - sa * sb / n) / sqrt(va * vb) : 0;
+    }
+
+    double TButteraugliStore::AlignedLikeness(const TAlignedPair & pair, const TBackground & background)
+    {
+        const TKey key = Key(pair.pFirst, pair.pSecond, pair.alignment.turn, LIKENESS_KIND | (Level() << 16), background);
+        const bool keyed = Keyed(pair.pFirst, pair.pSecond, background);
+        double likeness = 0;
+        if (keyed && Stored(key, likeness))
+            return likeness;
+
+        TWorkImagePtr first = Image(pair.pFirst), second = Image(pair.pSecond);
+        if (!first->bgr || !second->bgr)
+            return 0;
+        TView firstBlend, secondBlend, firstTurned;
+        const TView & a = Turned(Shown(*first, background, firstBlend), pair.alignment.turn, firstTurned);
+        const TView & b = Shown(*second, background, secondBlend);
+        TOverlay overlay;
+        if (Overlay(a, b, AtSizes(pair.alignment, a, b), m_pOptions->advanced.ignoreFrameWidth / double(DENOMINATOR), overlay))
+        {
+            const TBox & box = overlay.box;
+            std::vector<float> lines[2];
+            Lines(overlay.warped.Region(box.left, box.top, box.right, box.bottom), lines[0]);
+            Lines(overlay.pOther->Region(box.left, box.top, box.right, box.bottom), lines[1]);
+            likeness = Correlation(lines[0], lines[1]);
+        }
+        if (keyed)
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_scores[key] = TStoredScore{ likeness, m_today };
+            m_changed = true;
+        }
+        return likeness;
+    }
+
+    double TButteraugliStore::AlignedExplained(const TAlignedPair & pair, const TBackground & background, double aligned)
+    {
+        double peak;
+        return AlignedReading(pair, background, aligned, true, peak);
+    }
+
+    double TButteraugliStore::AlignedPeak(const TAlignedPair & pair, const TBackground & background, double aligned)
     {
         if (aligned <= BUTTERAUGLI_PEAK_FLOOR)
             return 0;
         double peak;
-        AlignedReading(pFirst, pSecond, background, aligned, false, peak);
+        AlignedReading(pair, background, aligned, false, peak);
         return peak;
     }
 
     // The explained score with colour, which brings the reading with it;
     // without, only the reading.
-    double TButteraugliStore::AlignedReading(TImageDataPtr pFirst, TImageDataPtr pSecond, const TBackground & background,
+    double TButteraugliStore::AlignedReading(const TAlignedPair & pair, const TBackground & background,
         double aligned, bool colour, double & peak)
     {
-        if (Before(pSecond, pFirst))
-            std::swap(pFirst, pSecond);
-        const TInt32 overlay = OVERLAY_KIND | (TInt32(m_pLevel ? m_pLevel - ALIGN_LEVELS : 0) << 16);
-        const TKey scoreKey = Key(pFirst, pSecond, AD_TRANSFORM_TURN_0, EXPLAINED_KIND | overlay, background);
-        const TKey peakKey = Key(pFirst, pSecond, AD_TRANSFORM_TURN_0, PEAK_KIND | overlay, background);
-        const bool keyed = Keyed(pFirst, pSecond, background);
+        const TInt32 overlay = OVERLAY_KIND | (Level() << 16);
+        const TKey scoreKey = Key(pair.pFirst, pair.pSecond, pair.alignment.turn, EXPLAINED_KIND | overlay, background);
+        const TKey peakKey = Key(pair.pFirst, pair.pSecond, pair.alignment.turn, PEAK_KIND | overlay, background);
+        const bool keyed = Keyed(pair.pFirst, pair.pSecond, background);
         double score = aligned;
         peak = 0;
         if (keyed && Stored(peakKey, peak) && (!colour || Stored(scoreKey, score)))
             return score;
-
-        const std::shared_ptr<const TKeypoints> firstKeypoints = Keypoints(pFirst), secondKeypoints = Keypoints(pSecond);
-        TAffine transform;
-        if (!firstKeypoints || !secondKeypoints || !FindTransform(*secondKeypoints, *firstKeypoints, transform, NULL))
-            return aligned;
-        score = ComputeAlignedReading(pFirst, pSecond, transform, *firstKeypoints, *secondKeypoints, background, aligned, colour, peak);
+        score = ComputeAlignedReading(pair, background, aligned, colour, peak);
 
         if (keyed)
         {
@@ -1224,17 +1374,6 @@ namespace ad
         return sqrt(double(worst) / (block * block * 3)) * DENOMINATOR / PIXEL_MAX_DIFFERENCE;
     }
 
-    // Two pictures laid over each other.
-    struct TOverlay
-    {
-        const TView * pOther; // the one that stays as it is
-        TView warped; // the other one, on its pixels
-        bool firstIsLarger; // first shows the picture larger: other is second
-        bool reduced; // the larger one was area-reduced before the warp: the two differ in scale
-        TAffine toLarger; // other's pixels to the unreduced larger image's
-        TBox box; // what both show, in other's pixels
-    };
-
     // The image that shows the picture smaller stays as it is and the other
     // is reduced and laid over it, as in Compute: blowing an image up blurs
     // it, which Butteraugli would score. That isn't always the one with fewer
@@ -1287,16 +1426,16 @@ namespace ad
         return true;
     }
 
-    double TButteraugliStore::ComputeAligned(const TView & first, const TView & second, const TAffine & transform) const
+    double TButteraugliStore::ComputeAligned(const TView & first, const TView & second, const TAffine & transform, bool & alike) const
     {
+        alike = false;
         TOverlay overlay;
         if (!Overlay(first, second, transform, m_pOptions->advanced.ignoreFrameWidth / double(DENOMINATOR), overlay))
             return -1;
         const TBox & box = overlay.box;
         const TView a = overlay.warped.Region(box.left, box.top, box.right, box.bottom);
         const TView b = overlay.pOther->Region(box.left, box.top, box.right, box.bottom);
-        if (LocalColor(a, b) > BUTTERAUGLI_CANDIDATE_THRESHOLD)
-            return -1;
+        alike = LocalColor(a, b) <= BUTTERAUGLI_CANDIDATE_THRESHOLD;
         // Two pictures at one scale have no reference by size, and which
         // of them was warped hangs on a scale a hair over or under 1: the
         // higher of the two directions, as Compute scores two images of
@@ -1417,27 +1556,27 @@ namespace ad
     // each filter and laid on the other's own pixels, and only then are
     // both brought to the scale the aligned score is taken at, by one area
     // average on one grid.
-    double TButteraugliStore::ComputeAlignedReading(TImageDataPtr pFirst, TImageDataPtr pSecond, const TAffine & transform,
-        const TKeypoints & firstKeypoints, const TKeypoints & secondKeypoints, const TBackground & background,
+    double TButteraugliStore::ComputeAlignedReading(const TAlignedPair & pair, const TBackground & background,
         double aligned, bool colour, double & peak)
     {
         peak = 0;
-        TWorkImagePtr images[2] = { Image(pFirst), Image(pSecond) };
+        TWorkImagePtr images[2] = { Image(pair.pFirst), Image(pair.pSecond) };
         if (!images[0]->bgr || !images[1]->bgr)
             return aligned;
-        TView blends[2];
-        const TView * work[2] = { &Shown(*images[0], background, blends[0]), &Shown(*images[1], background, blends[1]) };
+        // The first turned as the second lies, here and as its file has it.
+        const adTransformType turns[2] = { pair.alignment.turn, AD_TRANSFORM_TURN_0 };
+        TView blends[2], workTurned;
+        const TView * work[2] = { &Turned(Shown(*images[0], background, blends[0]), turns[0], workTurned),
+            &Shown(*images[1], background, blends[1]) };
         TOverlay overlay;
-        if (!Overlay(*work[0], *work[1],
-            Rescale(firstKeypoints.width, firstKeypoints.height, work[0]->width, work[0]->height).After(transform).After(
-                Rescale(work[1]->width, work[1]->height, secondKeypoints.width, secondKeypoints.height)),
+        if (!Overlay(*work[0], *work[1], AtSizes(pair.alignment, *work[0], *work[1]),
             m_pOptions->advanced.ignoreFrameWidth / double(DENOMINATOR), overlay))
             return aligned;
 
         // Each picture as its file has it.
-        const TImageDataPtr data[2] = { pFirst, pSecond };
+        const TImageDataPtr data[2] = { pair.pFirst, pair.pSecond };
         TWorkImage decoded[2];
-        TView fileBlends[2];
+        TView fileBlends[2], fileTurned;
         const TView * files[2] = { work[0], work[1] };
         for (int i = 0; i < 2; ++i)
         {
@@ -1445,7 +1584,7 @@ namespace ad
                 continue;
             Decode(data[i], decoded[i], false);
             if (decoded[i].bgr)
-                files[i] = &Shown(decoded[i], background, fileBlends[i]);
+                files[i] = &Turned(Shown(decoded[i], background, fileBlends[i]), turns[i], fileTurned);
         }
 
         // From the other's pixels to the larger's, as files; then from the
@@ -1697,15 +1836,30 @@ namespace ad
             keypoints->unit = record.unit;
             keypoints->x.resize(n);
             keypoints->y.resize(n);
+            keypoints->size.resize(n);
+            keypoints->direction.resize(n);
             keypoints->words.resize(DescriptionWords(n));
             file.read((char*)keypoints->x.data(), n * sizeof(uint16_t));
             file.read((char*)keypoints->y.data(), n * sizeof(uint16_t));
+            file.read((char*)keypoints->size.data(), n);
+            file.read((char*)keypoints->direction.data(), n);
             file.read((char*)keypoints->words.data(), keypoints->words.size() * sizeof(uint32_t));
             if (!file)
                 break;
             const TKeypointKey key = { record.crc, record.shown, record.size, record.level };
             m_storedKeypoints[key] = TStoredKeypoints{ keypoints, record.day };
         }
+
+        // The images known already take next to no time.
+        sizes.clear();
+        for (const auto & entry : m_storedKeypoints)
+            sizes.insert(entry.first.size);
+        size_t known = 0;
+        for (TImageDataPtr pImageData : *pEngine->ImageDataPtrs())
+            known += sizes.count(pImageData->size);
+        if (m_alignedSearch.imageCount > 0)
+            m_alignedSearch.loadSeconds = adUInt64(double(m_alignedSearch.loadSeconds) *
+                (1 - std::min(1.0, double(known) / double(m_alignedSearch.imageCount))));
     }
 
     // The old file's entries of other images while fresh, then this search's,
@@ -1748,6 +1902,8 @@ namespace ad
                 out.write((const char*)&record, sizeof(record));
                 out.write((const char*)k.x.data(), k.Size() * sizeof(uint16_t));
                 out.write((const char*)k.y.data(), k.Size() * sizeof(uint16_t));
+                out.write((const char*)k.size.data(), k.Size());
+                out.write((const char*)k.direction.data(), k.Size());
                 out.write((const char*)k.words.data(), k.words.size() * sizeof(uint32_t));
             }
             if (!out)
@@ -1756,127 +1912,6 @@ namespace ad
         ::MoveFileEx(temporary.c_str(), m_keypointPath.c_str(), MOVEFILE_REPLACE_EXISTING);
     }
 
-    static inline uint64_t Mix(uint64_t h)
-    {
-        // splitmix64's finaliser: each input bit moves about half the output's.
-        h ^= h >> 30;
-        h *= 0xBF58476D1CE4E5B9ull;
-        h ^= h >> 27;
-        h *= 0x94D049BB133111EBull;
-        return h ^ (h >> 31);
-    }
-
-    // 64 bits: a pair's lookup finds another's key with odds of the pairs
-    // kept over 2^64, and that pair then goes unaligned; for 10,000 images'
-    // pairs, all kept and all looked up, once in several thousand searches.
-    uint64_t TButteraugliStore::FailedKey(const TKey & key) const
-    {
-        uint64_t words[sizeof(TKey) / sizeof(uint64_t)];
-        memcpy(words, &key, sizeof(words));
-        uint64_t h = Mix(ALIGN_FAILED_FILE_VERSION);
-        for (const uint64_t w : words)
-            h = Mix(h ^ w);
-        h = Mix(h ^ m_pLevel->area);
-        h = Mix(h ^ m_pLevel->keypointsMax);
-        return Mix(h ^ m_pLevel->pyramidLevels);
-    }
-
-    bool TButteraugliStore::Failed(uint64_t key)
-    {
-        auto it = std::lower_bound(m_failed.begin(), m_failed.end(), key);
-        if (it == m_failed.end() || *it != key)
-            return false;
-        const size_t i = size_t(it - m_failed.begin());
-        _InterlockedOr64((volatile long long *)&m_failedUsed[i / 64], (long long)(uint64_t(1) << (i % 64)));
-        return true;
-    }
-
-    // A chunk at a time to the file beside the kept pairs, merged with them
-    // when the search ends; one left by a search that didn't end is dropped
-    // on the next load.
-    void TButteraugliStore::AddFailed(uint64_t key)
-    {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        m_failedNew.push_back(key);
-        if (m_failedNew.size() < ALIGN_FAILED_CHUNK)
-            return;
-        std::ofstream file((m_failedPath + TEXT(".new")).c_str(), std::ios::binary | std::ios::app);
-        file.write((const char*)m_failedNew.data(), m_failedNew.size() * sizeof(uint64_t));
-        if (file)
-            m_failedSpilled += m_failedNew.size();
-        m_failedNew.clear();
-    }
-
-    size_t TButteraugliStore::FailedBytes() const
-    {
-        return m_failed.size() * sizeof(uint64_t) + m_failedUsed.size() * sizeof(uint64_t) +
-            ALIGN_FAILED_CHUNK * sizeof(uint64_t);
-    }
-
-    void TButteraugliStore::LoadFailed()
-    {
-        ::DeleteFile((m_failedPath + TEXT(".new")).c_str());
-        std::ifstream file(m_failedPath.c_str(), std::ios::binary);
-        if (!file)
-            return;
-        TUInt32 header[2] = { 0 };
-        TUInt64 count = 0;
-        file.read((char*)header, sizeof(header));
-        file.read((char*)&count, sizeof(count));
-        if (!file || header[0] != ALIGN_FAILED_FILE_SIGNATURE || header[1] != ALIGN_FAILED_FILE_VERSION)
-            return;
-        m_failed.resize((size_t)count);
-        file.read((char*)m_failed.data(), m_failed.size() * sizeof(uint64_t));
-        if (!file || !std::is_sorted(m_failed.begin(), m_failed.end()))
-        {
-            m_failed.clear();
-            m_failed.shrink_to_fit();
-            return;
-        }
-        m_failedUsed.assign((m_failed.size() + 63) / 64, 0);
-    }
-
-    void TButteraugliStore::SaveFailed()
-    {
-        const TString chunks = m_failedPath + TEXT(".new");
-        if (m_failedNew.empty() && m_failedSpilled == 0)
-            return;
-        std::vector<uint64_t> all;
-        all.reserve(m_failedSpilled + m_failedNew.size() + m_failed.size());
-        if (m_failedSpilled)
-        {
-            std::ifstream file(chunks.c_str(), std::ios::binary);
-            all.resize(m_failedSpilled);
-            file.read((char*)all.data(), all.size() * sizeof(uint64_t));
-            if (!file)
-                all.clear();
-        }
-        all.insert(all.end(), m_failedNew.begin(), m_failedNew.end());
-        const bool prune = m_failed.size() + all.size() > ALIGN_FAILED_MAX;
-        for (size_t i = 0; i < m_failed.size(); ++i)
-            if (!prune || (m_failedUsed[i / 64] >> (i % 64) & 1))
-                all.push_back(m_failed[i]);
-        m_failed.clear();
-        m_failed.shrink_to_fit();
-        std::sort(all.begin(), all.end());
-        all.erase(std::unique(all.begin(), all.end()), all.end());
-
-        const TString temporary = m_failedPath + TEXT(".tmp");
-        {
-            std::ofstream file(temporary.c_str(), std::ios::binary | std::ios::trunc);
-            if (!file)
-                return;
-            const TUInt32 header[2] = { ALIGN_FAILED_FILE_SIGNATURE, ALIGN_FAILED_FILE_VERSION };
-            const TUInt64 count = all.size();
-            file.write((const char*)header, sizeof(header));
-            file.write((const char*)&count, sizeof(count));
-            file.write((const char*)all.data(), all.size() * sizeof(uint64_t));
-            if (!file)
-                return;
-        }
-        ::MoveFileEx(temporary.c_str(), m_failedPath.c_str(), MOVEFILE_REPLACE_EXISTING);
-        ::DeleteFile(chunks.c_str());
-    }
     //-------------------------------------------------------------------------
     void DifferenceMap(const TView & first, const TView & second, size_t width, size_t height, float * pMap)
     {
@@ -1924,26 +1959,32 @@ namespace ad
     bool AlignedDifferenceMaps(const TView & first, const TView & second, size_t firstWidth, size_t firstHeight, float * pFirstMap,
         size_t secondWidth, size_t secondHeight, float * pSecondMap)
     {
-        TView firstGray(first.width, first.height, TView::Gray8), secondGray(second.width, second.height, TView::Gray8);
-        Simd::BgraToGray(first, firstGray);
-        Simd::BgraToGray(second, secondGray);
-        // The lowest level: one pair, already known to be alike.
-        TKeypoints a, b;
-        ImageKeypoints(firstGray, ALIGN_LEVELS[0], a);
-        ImageKeypoints(secondGray, ALIGN_LEVELS[0], b);
-        TAffine transform;
-        if (!FindTransform(b, a, transform, NULL) || !EnoughOverlap(a, b, transform))
+        // The highest level, whatever the search ran at: it is one pair.
+        const auto keypointsOf = [](const TView & bgra)
+        {
+            TView gray(bgra.width, bgra.height, TView::Gray8);
+            Simd::BgraToGray(bgra, gray);
+            TKeypoints keypoints;
+            ImageKeypoints(gray, ALIGN_LEVELS[ALIGN_LEVEL_COUNT - 1], keypoints);
+            return keypoints;
+        };
+        std::future<TKeypoints> ofSecond = std::async(std::launch::async, [&]() { return keypointsOf(second); });
+        const TKeypoints a = keypointsOf(first), b = ofSecond.get();
+        // As they are, and mirrored only where that fails: a symmetrical
+        // picture aligns both ways.
+        TAlignment alignment;
+        if (!AlignPictures(a, b, false, alignment) && !AlignPictures(a, b, true, alignment))
             return false;
 
-        TView firstImage, secondImage;
-        ToWorkImage(first, firstWidth, firstHeight, firstImage);
+        TView firstAsIs, firstTurned, secondImage;
+        ToWorkImage(first, firstWidth, firstHeight, firstAsIs);
         ToWorkImage(second, secondWidth, secondHeight, secondImage);
+        const TView & firstImage = Turned(firstAsIs, alignment.turn, firstTurned);
         TOverlay overlay;
-        if (!Overlay(firstImage, secondImage, Rescale(a.width, a.height, firstWidth, firstHeight).After(transform).After(
-            Rescale(secondWidth, secondHeight, b.width, b.height)), 0, overlay))
+        if (!Overlay(firstImage, secondImage, AtSizes(alignment, firstImage, secondImage), 0, overlay))
             return false;
         const TView & other = *overlay.pOther, & larger = overlay.firstIsLarger ? firstImage : secondImage;
-        if (StretchFits(overlay.toLarger, other, larger))
+        if (alignment.turn == AD_TRANSFORM_TURN_0 && StretchFits(overlay.toLarger, other, larger))
             return false;
 
         const TBox & box = overlay.box;
@@ -1954,8 +1995,11 @@ namespace ad
 
         std::fill(pFirstMap, pFirstMap + firstWidth * firstHeight, 0.0f);
         std::fill(pSecondMap, pSecondMap + secondWidth * secondHeight, 0.0f);
-        float * pOtherMap = overlay.firstIsLarger ? pSecondMap : pFirstMap;
-        float * pLargerMap = overlay.firstIsLarger ? pFirstMap : pSecondMap;
+        // The first's map is made as the picture was turned, then put back.
+        std::vector<float> turnedMap(alignment.turn == AD_TRANSFORM_TURN_0 ? 0 : firstWidth * firstHeight, 0.0f);
+        float * pFirstLaid = turnedMap.empty() ? pFirstMap : turnedMap.data();
+        float * pOtherMap = overlay.firstIsLarger ? pSecondMap : pFirstLaid;
+        float * pLargerMap = overlay.firstIsLarger ? pFirstLaid : pSecondMap;
         for (ptrdiff_t y = box.top; y < box.bottom; ++y)
             memcpy(pOtherMap + y * other.width + box.left, diffmap.Row(y - box.top), box.Width() * sizeof(float));
         const TAffine back = overlay.toLarger.Inverse();
@@ -1967,6 +2011,18 @@ namespace ad
                 const ptrdiff_t oy = ptrdiff_t(floor(back.d * x + back.e * y + back.f + 0.5));
                 if (ox >= box.left && ox < box.right && oy >= box.top && oy < box.bottom)
                     pLargerMap[y * larger.width + x] = diffmap.Row(oy - box.top)[ox - box.left];
+            }
+        }
+        if (!turnedMap.empty())
+        {
+            const TAffine turn = TurnPixels(firstWidth, firstHeight, alignment.turn);
+            for (size_t y = 0; y < firstHeight; ++y)
+            {
+                for (size_t x = 0; x < firstWidth; ++x)
+                {
+                    const size_t tx = size_t(turn.a * x + turn.b * y + turn.c), ty = size_t(turn.d * x + turn.e * y + turn.f);
+                    pFirstMap[y * firstWidth + x] = turnedMap[ty * firstImage.width + tx];
+                }
             }
         }
         return true;
