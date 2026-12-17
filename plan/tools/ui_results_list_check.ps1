@@ -6,8 +6,8 @@
 # sideways, and the wheel over a tooltip scrolls the list under it. Prints
 # ok/FAIL per check and PASS or FAIL at the end.
 #   pwsh -File ui_results_list_check.ps1 -Exe <bin\Release\AntiDupl.NET.WinForms.exe> -s <new scratch folder> -Folder <images>
-# <images>: enough duplicate pairs for the list to scroll (C:\ad\test-images
-# on the workspace's PC). Messages are posted, so the real mouse and keyboard
+# <images>: enough duplicate pairs for the list to scroll (the workspace's
+# test-images folder). Messages are posted, so the real mouse and keyboard
 # are not used; the box opens at wherever the real pointer is.
 param([string]$Exe, [string]$s, [string]$Folder)
 . (Join-Path $PSScriptRoot 'ui_automation.ps1')
