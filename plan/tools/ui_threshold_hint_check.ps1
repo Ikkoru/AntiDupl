@@ -111,6 +111,8 @@ try {
             Select-AdListItem $dAlgorithm $a
             foreach ($size in $expected.Keys) {
                 Select-AdListItem $dSize $size
+                # The size may be on another page than the hint's.
+                Show-AdElement $dAlgorithm
                 Check "$language, $a, $size" (Get-HintValues $dialog) $expected[$size]
             }
             $hint = Get-Hint $dialog
