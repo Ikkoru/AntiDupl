@@ -3,7 +3,9 @@
 # let go), a right click on a header opens a box for its exact width (the
 # column follows the typed digits; Enter keeps the width, Esc puts the old
 # one back, and the click does not sort), Shift with the wheel scrolls
-# sideways, and the wheel over a tooltip scrolls the list under it. Prints
+# sideways, and the wheel over a tooltip scrolls the list under it; a press
+# in a column's middle after an edge was hovered resizes nothing, and the
+# box's wheel steps one pixel. Prints
 # ok/FAIL per check and PASS or FAIL at the end.
 #   pwsh -File ui_results_list_check.ps1 -Exe <bin\Release\AntiDupl.NET.WinForms.exe> -s <new scratch folder> -Folder <images>
 # <images>: enough duplicate pairs for the list to scroll (the workspace's
@@ -133,6 +135,25 @@ try {
     $after = Width-Of $grid $name
     Check 'and keeps that width when let go' ([string]($after -ge $before + 30 -and [Math]::Abs($after - $during) -le 1)) 'True'
 
+    # After the pointer has been on an edge, the middle of a column is no
+    # edge: a press there and a small move (within the drag threshold, so no
+    # column is moved) leave both widths alone.
+    $hs = Get-Headers $grid; $r1 = $hs[0].Current.BoundingRectangle; $r2 = $hs[1].Current.BoundingRectangle
+    $w1 = Width-Of $grid $hs[0].Current.Name; $w2 = Width-Of $grid $hs[1].Current.Name
+    $edge = To-Client $gh ($r1.X + $r1.Width - 1) ($r1.Y + $r1.Height / 2)
+    $mid = To-Client $gh ($r2.X + $r2.Width / 2) ($r2.Y + $r2.Height / 2)
+    Post $gh 0x200 0 (Lp $edge.X $edge.Y)        # WM_MOUSEMOVE onto the edge
+    Start-Sleep -Milliseconds 300
+    Post $gh 0x200 0 (Lp $mid.X $mid.Y)          # and on to the next column's middle
+    Start-Sleep -Milliseconds 300
+    Post $gh 0x201 1 (Lp $mid.X $mid.Y)          # WM_LBUTTONDOWN
+    Post $gh 0x200 1 (Lp ($mid.X + 2) $mid.Y)    # WM_MOUSEMOVE, MK_LBUTTON
+    Start-Sleep -Milliseconds 500
+    $moved = "$((Width-Of $grid $hs[0].Current.Name) - $w1) $((Width-Of $grid $hs[1].Current.Name) - $w2)"
+    Post $gh 0x202 0 (Lp ($mid.X + 2) $mid.Y)    # WM_LBUTTONUP (sorts by that column)
+    Start-Sleep -Milliseconds 700
+    Check 'a press in a column''s middle after an edge resizes nothing (width changes)' $moved '0 0'
+
     # The width box on the second column: typed digits apply at once; Esc
     # puts the old width back, Enter keeps the new one.
     $second = (Get-Headers $grid)[1]; $name2 = $second.Current.Name
@@ -159,6 +180,16 @@ try {
         Start-Sleep -Milliseconds 700
         Check 'Enter closes the box' ([string][bool](Get-WidthBox $p)) 'False'
         Check 'Enter keeps the typed width' ([string]((Width-Of $grid $name2) -gt $old + 200)) 'True'
+    }
+    # The wheel in the box: one pixel per notch.
+    $edit = Open-WidthBox $p $gh (Get-Headers $grid | Where-Object { $_.Current.Name -eq $name2 })
+    if ($edit) {
+        $w0 = Width-Of $grid $name2
+        Post $edit 0x20A ((-120) -shl 16) (Lp 0 0)  # WM_MOUSEWHEEL, one notch down
+        Start-Sleep -Milliseconds 500
+        Check 'a notch of the wheel in the box narrows the column by (px)' ([string]($w0 - (Width-Of $grid $name2))) '1'
+        Post $edit 0x100 0x0D ([IntPtr]1)        # WM_KEYDOWN, VK_RETURN
+        Start-Sleep -Milliseconds 700
     }
 
     # Shift with the wheel, down: the list moves left, the widened second
