@@ -130,8 +130,13 @@ function Open-AdOptions($p, $main, [int]$TimeoutSeconds = 30, [string]$Title = '
     Send-AdClick $button $toolbar
     $isWindow = New-AdCondition $AE::ControlTypeProperty $CT::Window
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    # A click right after the main menu was opened and closed is sometimes
+    # lost, so it goes again once; a second click while the dialog is
+    # opening goes nowhere, since the dialog is modal.
+    $again = (Get-Date).AddSeconds(5)
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 1
+        if ($again -and (Get-Date) -gt $again) { Send-AdClick $button $toolbar; $again = $null }
         try {
             # The dialog is a window inside the main window in UI Automation's tree.
             $dialog = @($main.FindAll($TS::Children, $isWindow)) | Where-Object { $_.Current.Name -eq $Title } | Select-Object -First 1
@@ -149,7 +154,36 @@ function Send-AdButton($dialog, [string]$Name) {
     [AdUiNative]::PostMessage([IntPtr]$button.Current.NativeWindowHandle, 0x00F5, [IntPtr]0, [IntPtr]0) | Out-Null
 }
 
-function Get-AdLists($root) { @($root.FindAll($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::ComboBox))) }
+# UI Automation finds nothing on a hidden tab page, and a list there can't
+# be opened: the list helpers below bring its page forward first, and
+# Get-AdLists visits every page of a dialog's tabs (the dialog is left on
+# its first page). So a check need not know which page a setting is on.
+function Show-AdElement($element) {
+    $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
+    $child = $element; $parent = $walker.GetParent($child)
+    while ($parent -and $parent.Current.ControlType -ne $CT::Tab) { $child = $parent; $parent = $walker.GetParent($child) }
+    if (-not $parent) { return }
+    $item = $parent.FindFirst($TS::Children, (New-Object Windows.Automation.AndCondition(
+        (New-AdCondition $AE::NameProperty $child.Current.Name), (New-AdCondition $AE::ControlTypeProperty $CT::TabItem))))
+    if (-not $item -or $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { return }
+    Send-AdClick $item $parent
+    Start-Sleep -Milliseconds 600
+}
+
+function Get-AdLists($root) {
+    $isCombo = New-AdCondition $AE::ControlTypeProperty $CT::ComboBox
+    $tab = $root.FindFirst($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::Tab))
+    if (-not $tab) { return @($root.FindAll($TS::Descendants, $isCombo)) }
+    $lists = @()
+    $items = @($tab.FindAll($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::TabItem)))
+    foreach ($item in $items) {
+        Send-AdClick $item $tab
+        Start-Sleep -Milliseconds 600
+        $lists += @($root.FindAll($TS::Descendants, $isCombo)) | Where-Object { $lists -notcontains $_ }
+    }
+    if ($items.Count) { Send-AdClick $items[0] $tab; Start-Sleep -Milliseconds 600 }
+    $lists
+}
 
 # An opened drop-down list's items, once they are there: on a busy machine
 # the list fills later than a fixed wait allows, and an empty read looks
@@ -165,6 +199,7 @@ function Wait-AdListItems($combo) {
 
 # The item names of a drop-down list (opened and closed again to read them).
 function Get-AdListItems($combo) {
+    Show-AdElement $combo
     $ec = $combo.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
     $ec.Expand()
     $names = @(Wait-AdListItems $combo | ForEach-Object { $_.Current.Name })
@@ -174,6 +209,7 @@ function Get-AdListItems($combo) {
 }
 
 function Select-AdListItem($combo, [string]$Name) {
+    Show-AdElement $combo
     $ec = $combo.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
     $ec.Expand()
     $items = @(Wait-AdListItems $combo)
@@ -185,6 +221,7 @@ function Select-AdListItem($combo, [string]$Name) {
 }
 
 function Get-AdListValue($combo) {
+    Show-AdElement $combo
     $o = $null
     if ($combo.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$o)) { return $o.Current.Value }
     if ($combo.TryGetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern, [ref]$o)) {

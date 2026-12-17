@@ -38,6 +38,7 @@ Stop-AdBuild $p $main
 "saved: $(Read-AdProfile $s | Out-String)".Trim()
 
 $p, $main = Start-AdBuild $Exe $s
+Expand-AdWindow $main
 $lists = Get-AdLists $main
 $tbAlgorithm = $lists | Where-Object { (Get-AdListItems $_) -contains 'SSIM' } | Select-Object -First 1
 $tbThreshold = $lists | Where-Object { $_ -ne $tbAlgorithm } | Select-Object -First 1
