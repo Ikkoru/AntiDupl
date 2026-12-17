@@ -62,9 +62,13 @@ namespace AntiDupl.NET.WinForms
             UpdateOptions();
         }
 
+        private const int ROW_HEIGHT = 24;
+
         private void InitializeComponents()
         {
-            ClientSize = new System.Drawing.Size(450, 372);
+            // Each row with its inset border, and the table's margins.
+            int tableHeight = (ROW_HEIGHT + 2) * m_newHotKeyOptions.keys.Length + 20;
+            ClientSize = new System.Drawing.Size(540, tableHeight + 60);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterScreen;
             ShowInTaskbar = false;
@@ -77,8 +81,8 @@ namespace AntiDupl.NET.WinForms
             m_toolTip.ShowAlways = true;
 
             TableLayoutPanel mainTableLayoutPanel = InitFactory.Layout.Create(1, 2, 5);
-            mainTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 80F));
-            mainTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 20F));
+            mainTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, tableHeight));
+            mainTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             Controls.Add(mainTableLayoutPanel);
 
             TableLayoutPanel hotKeysTableLayoutPanel = InitFactory.Layout.Create(4, m_newHotKeyOptions.keys.Length, 5);
@@ -91,11 +95,11 @@ namespace AntiDupl.NET.WinForms
             for (int r = 0; r < m_newHotKeyOptions.keys.Length; r++)
             {
                 if (hotKeysTableLayoutPanel.RowStyles.Count <= r)
-                    hotKeysTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 24F));
+                    hotKeysTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, ROW_HEIGHT));
                 else
                 {
                     hotKeysTableLayoutPanel.RowStyles[r].SizeType = SizeType.Absolute;
-                    hotKeysTableLayoutPanel.RowStyles[r].Height = 24F;
+                    hotKeysTableLayoutPanel.RowStyles[r].Height = ROW_HEIGHT;
                 }
             }
             mainTableLayoutPanel.Controls.Add(hotKeysTableLayoutPanel, 0, 0);

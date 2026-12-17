@@ -1,9 +1,9 @@
 # "Show JPEGs restored" in the running program, in a new scratch settings
 # folder (PowerShell 7). -Pictures is a folder of pictures, at least four,
 # of 620 x 620 px or more: pairs are made of them (a JPEG and a stronger one;
-# a JPEG and a PNG; two grey JPEGs; two large JPEGs). What a panel shows is
+# a JPEG and a PNG; two grey JPEGs; two large JPEGs; two with an edit). What a panel shows is
 # judged by finding a picture in a capture of the window pixel for pixel:
-# the pairs but the last are small enough to be drawn unscaled. The restored
+# all pairs but the large one are small enough to be drawn unscaled. The restored
 # pictures looked for are those JpegRestorer makes in this process (checked
 # against Python's by jpeg_restorer_check.ps1). One line per check, PASS or
 # FAIL:
@@ -17,7 +17,9 @@
 # (7) the choice is kept over a restart, and the program closes at once
 #     while a large picture is being worked on;
 # (8) a file being restored can be deleted;
-# (9) without the networks' files: no button, the menu item is grey, the key
+# (9) with the differences highlighted, an edited pair's frames are in the
+#     same places over the restored pictures as over the files;
+# (10) without the networks' files: no button, the menu item is grey, the key
 #     does nothing.
 #   ui_restore_check.ps1 -Bin <bin\Release> -s <new scratch folder> -Pictures <folder> [-Picture <png>]
 param([string]$Bin, [string]$s, [string]$Pictures, [string]$Picture)
@@ -26,7 +28,7 @@ $Bin = (Resolve-Path -LiteralPath $Bin).Path.TrimEnd('\') + '\'
 $Exe = $Bin + 'AntiDupl.NET.WinForms.exe'
 [AppContext]::SetData('APP_CONTEXT_BASE_DIRECTORY', $Bin)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Runtime, System.Private.Windows.GdiPlus -TypeDefinition @"
+Add-Type -ErrorAction Stop -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Runtime, System.Memory, System.Collections, System.Private.Windows.GdiPlus, System.Private.Windows.Core -TypeDefinition @"
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -61,6 +63,20 @@ public static class AdFind {
         b.UnlockBits(d);
         for (int i = 0; i < p.Length; i++) p[i] &= 0xFFFFFF;
         return p;
+    }
+    // The red frames: where rows of at least 20 red pixels are, as "x,y,length".
+    public static string[] RedRows(string path) {
+        using (Bitmap b = new Bitmap(path)) {
+            int[] p = Pixels(b);
+            var rows = new System.Collections.Generic.List<string>();
+            for (int y = 0; y < b.Height; y++)
+                for (int x = 0, run = 0; x <= b.Width; x++) {
+                    if (x < b.Width && p[y * b.Width + x] == 0xFF0000) { run++; continue; }
+                    if (run >= 20) rows.Add((x - run) + "," + y + "," + run);
+                    run = 0;
+                }
+            return rows.ToArray();
+        }
     }
     // Whether part is in whole, unscaled and pixel for pixel.
     public static bool Contains(Bitmap whole, Bitmap part) {
@@ -123,7 +139,7 @@ function Wait-Restored([int]$Seconds = 40) {
 function Show-Pair([string]$name) {
     [AdUiNative]::PostMessage($h, 0x0100, [IntPtr]0x24, [IntPtr]1) | Out-Null # Home
     Start-Sleep -Milliseconds 400
-    for ($i = 0; $i -lt 8; $i++) {
+    for ($i = 0; $i -lt 9; $i++) {
         if (@(Get-Words | Where-Object { $_ -like "*\$name*" }).Count) { return }
         [AdUiNative]::PostMessage($h, 0x0100, [IntPtr]0x28, [IntPtr]1) | Out-Null # Down
         Start-Sleep -Milliseconds 400
@@ -140,13 +156,15 @@ function Shown($pictures) {
     $whole.Dispose()
     , $found
 }
-function Get-PreviewButtons {
+# The preview's tool bar stands upright, and one of its buttons stays pressed.
+function Get-RestoreButton {
     foreach ($bar in @($main.FindAll($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)))) {
-        foreach ($b in @($bar.FindAll($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::Button)))) { [pscustomobject]@{ Bar = $bar; Button = $b; Help = "$($b.Current.Name) $($b.Current.HelpText)" } }
-        foreach ($b in @($bar.FindAll($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::CheckBox)))) { [pscustomobject]@{ Bar = $bar; Button = $b; Help = "$($b.Current.Name) $($b.Current.HelpText)" } }
+        $box = $bar.Current.BoundingRectangle
+        if ($box.Height -le $box.Width) { continue }
+        $button = $bar.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::CheckBox))
+        if ($button) { return [pscustomobject]@{ Bar = $bar; Button = $button } }
     }
 }
-function Get-RestoreButton { Get-PreviewButtons | Where-Object Help -like '*JPEGs restored*' | Select-Object -First 1 }
 
 $colour = $Bin + 'models\fbcnn_color.onnx'
 $aside = $Bin + 'models\fbcnn_color.aside'
@@ -170,6 +188,9 @@ try {
         $stream = [IO.File]::Create("$images\$name"); $encoder.Save($stream); $stream.Dispose()
     }
     $four = Part $sources[3].FullName 300 290 15; Save-Jpeg $four "$images\four a.jpg" 70; Save-Jpeg $four "$images\four b.jpg" 40
+
+    $five = Part $sources[0].FullName 280 290; $five.RotateFlip('RotateNoneFlipXY'); Save-Jpeg $five "$images\five a.jpg" 80
+    $g = [Drawing.Graphics]::FromImage($five); $g.FillRectangle([Drawing.Brushes]::Green, 90, 100, 60, 50); $g.Dispose(); Save-Jpeg $five "$images\five b.jpg" 80
 
     # The restored pictures to look for.
     [void][System.Runtime.InteropServices.NativeLibrary]::Load($Bin + 'AntiDupl.dll')
@@ -203,6 +224,8 @@ try {
     $options = Join-Path $s 'options.xml'
     $x = [xml](Get-Content -LiteralPath $options -Raw -Encoding utf8)
     foreach ($node in @($x.SelectNodes('//*[translate(local-name(), "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")="stretchsmallimages" or translate(local-name(), "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")="proportionalimagesize"]'))) { $node.InnerText = 'false' }
+    # Room for the pictures beside the list.
+    foreach ($name in 'splitterDistanceVerticalMaximized', 'splitterDistanceVerticalNormal') { $x.SelectSingleNode("//$name").InnerText = '1000' }
     $x.Save($options)
 
     Start-Search
@@ -239,7 +262,7 @@ try {
     $button = Get-RestoreButton
     if ($button) { Send-AdClick $button.Button $button.Bar; Start-Sleep -Seconds 1 }
     $a = Shown ($files + $clean)
-    Say ($button -and ($a -join ' ') -eq 'True True False False' -and -not (Get-Restoring).Count) "(6) the button ($($button.Help)): files shown $($a[0..1] -join ', '), restored shown $($a[2..3] -join ', ')"
+    Say ($button -and ($a -join ' ') -eq 'True True False False' -and -not (Get-Restoring).Count) "(6) the button (found: $([bool]$button)): files shown $($a[0..1] -join ', '), restored shown $($a[2..3] -join ', ')"
 
     [AdFind]::Control($h, 0x52)
     Start-Sleep -Milliseconds 500
@@ -259,6 +282,21 @@ try {
     Say ($words -match 'restoring' -and $gone -eq $true -and -not $p.HasExited) "(8) deleted while '$($words -join ', ')': $gone; then '$($after -join ', ')'"
     Stop-AdBuild $p $main
 
+    $x = [xml](Get-Content -LiteralPath $options -Raw -Encoding utf8)
+    foreach ($node in @($x.SelectNodes('//HighlightDifference'))) { $node.InnerText = 'true' }
+    $x.Save($options)
+    Start-Search
+    Show-Pair 'five a.jpg'
+    $words = Wait-Restored
+    Start-Sleep -Seconds 1
+    [void](Shown @()); $over = [AdFind]::RedRows((Join-Path $s "shot$($script:shots).png"))
+    [AdFind]::Control($h, 0x52)
+    Start-Sleep -Seconds 1
+    [void](Shown @()); $plainly = [AdFind]::RedRows((Join-Path $s "shot$($script:shots).png"))
+    $same = ($over -join ' ') -eq ($plainly -join ' ')
+    Say (($words -join ' ') -eq 'restored restored' -and $plainly.Count -ge 4 -and $same) "(9) frames: $($plainly.Count) red rows over the files, $($over.Count) over the restored pictures, in the same places: $same"
+    Stop-AdBuild $p $main
+
     Move-Item -LiteralPath $colour -Destination $aside
     Start-Search
     Show-Pair 'one a.jpg'
@@ -270,7 +308,7 @@ try {
     $menu.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     Start-Sleep -Milliseconds 700
     $entry = @(Get-AdWindows $p | ForEach-Object { $_.FindAll($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::MenuItem)) }) | Where-Object { $_.Current.Name -like 'Show JPEGs restored*' } | Select-Object -First 1
-    Say (-not $button -and $entry -and -not $entry.Current.IsEnabled -and ($a -join ' ') -eq 'True True' -and -not (Get-Restoring).Count) "(9) no networks: button $([bool]$button), menu '$($entry.Current.Name)' enabled $($entry.Current.IsEnabled), files shown $($a -join ', ')"
+    Say (-not $button -and $entry -and -not $entry.Current.IsEnabled -and ($a -join ' ') -eq 'True True' -and -not (Get-Restoring).Count) "(10) no networks: button $([bool]$button), menu '$($entry.Current.Name)' enabled $($entry.Current.IsEnabled), files shown $($a -join ', ')"
     $menu.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse()
     Stop-AdBuild $p $main
 } finally {

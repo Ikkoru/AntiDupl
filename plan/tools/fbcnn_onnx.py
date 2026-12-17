@@ -15,8 +15,10 @@ half precision moves a picture. Each has
 The weights are stored in half precision, which halves the files and the
 time on a graphics card; inputs and outputs stay 32-bit. --full keeps them
 whole. The size is fixed, since DirectML prepares a network anew for every
-size it meets, which takes longer than several tiles. The exporter is the one that needs no `onnx` package: all that it
-would use the package for is adding custom functions, and there are none.
+size it meets, which takes longer than several tiles.
+
+The `onnx` package isn't needed: the exporter would use it only to add
+custom functions, and there are none.
 """
 import argparse
 import os
