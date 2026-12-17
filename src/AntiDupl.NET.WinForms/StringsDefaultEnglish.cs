@@ -343,6 +343,18 @@ namespace AntiDupl.NET.WinForms
             s.ImagePreviewPanel_ScaleEcho_ToolTip_Text = "resdet's size falls where the larger JPEG's own 8-pixel blocks\nalso leave traces, so there it counts only from 0.75";
             s.ImagePreviewPanel_ScaleGrid_ToolTip_Text = "the 8-pixel blocks of a JPEG at the smaller's size show in the larger:\nstrength {0:F1} across, {1:F1} down (5.0 and over counts)";
             s.ImagePreviewPanel_ScalePending_ToolTip_Text = "Being measured: a mark may follow in a moment";
+            s.ResultsPreviewDuplPair_RestoreJpegsButton_ToolTip_Text = "Show JPEGs restored: without their compression damage, the files unchanged";
+            s.MainMenu_View_RestoreJpegsMenuItem_Text = "Show JPEGs restored";
+            s.MainMenu_View_RestoreJpegsMenuItem_Missing_Text = "The networks' files are missing: fbcnn_color.onnx and fbcnn_gray_double.onnx in {0}";
+            s.ImagePreviewPanel_Restoring_Text = "restoring {0} %";
+            s.ImagePreviewPanel_Restoring_ToolTip_Text = "The file is shown as it is until its restored picture is ready";
+            s.ImagePreviewPanel_Restored_Text = "restored";
+            s.ImagePreviewPanel_Restored_ToolTip_Text = "Shown without its JPEG damage, as a neural network judges it: faint detail can be wrong.\nThe picture looks like quality {0}; the file is saved at about {1}.";
+            s.ImagePreviewPanel_RestoredHeld_ToolTip_Text = "Kept within what the file stores.";
+            s.ImagePreviewPanel_RestoredNotHeld_ToolTip_Text = "It was probably saved before at a lower quality. The file stores that damage as if it were picture, so the restored picture isn't kept to it.";
+            s.ImagePreviewPanel_RestoredOnProcessor_ToolTip_Text = "Done by the processor: the graphics card couldn't be used.";
+            s.ImagePreviewPanel_NotRestored_Text = "as it is";
+            s.ImagePreviewPanel_NotRestored_ToolTip_Text = "Only JPEG files are restored, grey or ordinary colour ones of up to {0} megapixels";
             s.ImagePreviewPanel_Quality_ToolTip_Text ="How the file stores the image:\nlossless;\npalette: lossless, 256 colours or fewer\n(the picture as made, or a copy with its colours reduced);\nq85: a JPEG's quality, from its quantisation table\n(~q85 when the table is a program's own);\nWebP q75, AVIF q60, HEIC q70: the quality on that format's own scale,\nwhich is not a JPEG's (beside a JPEG, WebP q75 is about q60,\nAVIF q60 and HEIC q50 about q75);\nlossy?: another lossy file, quality not read.\nq50 in q90, q60 in LL (lossless): the pixels show an earlier\nJPEG save at q50 or q60, which counts.\nWebP in LL: a lossless file whose pixels look like a lossy WebP's\n(or an AVIF's), WebP? where that is less sure. A guess by a trained\ndetector: it names no quality, misses some, and is wrong for about\none picture in a hundred (WebP?) or a thousand (WebP).\nA file told as WebP without the question mark is marked neither\nas the worse nor as the better one.\nA JPEG's blocks can be removed afterwards (jpegQS), its detail stays:\nthe red mark between two formats is an estimate, made only where\nthe two are far apart; otherwise compare the pictures.\nA re-saved JPEG keeps most of the earlier blocks.\nq90 4:2:0 beside q88 4:4:4: two JPEGs that store colour at different\nresolutions (4:4:4 in full, 4:2:2 at half, 4:2:0 at a quarter).\nBetween two JPEGs a 4:2:2 file counts as 3 points of quality lower\nand a 4:2:0 file as 6: less for a photograph,\nfar more for a small picture with hard colour edges";
 
             s.ResultsListViewContextMenu_DeleteDefectItem_Text = "Delete defect pictures in selected results";

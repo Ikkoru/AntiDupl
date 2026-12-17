@@ -42,6 +42,7 @@ namespace AntiDupl.NET.WinForms
             ShowNeighbours,
             OpenImageDiff,
             OpenImageDiff2,
+            RestoreJpegs,
             Size
         }
         
@@ -84,6 +85,7 @@ namespace AntiDupl.NET.WinForms
             EnsureDefaultIfEmpty(Action.ShowNeighbours, Keys.Control | Keys.Q);
             EnsureDefaultIfEmpty(Action.OpenImageDiff, Keys.Control | Keys.D);
             EnsureDefaultIfEmpty(Action.OpenImageDiff2, Keys.Control | Keys.Shift | Keys.D);
+            EnsureDefaultIfEmpty(Action.RestoreJpegs, Keys.Control | Keys.R);
         }
 
         private void EnsureDefaultIfEmpty(Action action, Keys defaultKey)
@@ -131,6 +133,7 @@ namespace AntiDupl.NET.WinForms
             keys[(int)Action.ShowNeighbours] = Keys.Control | Keys.Q;
             keys[(int)Action.OpenImageDiff] = Keys.Control | Keys.D;
             keys[(int)Action.OpenImageDiff2] = Keys.Control | Keys.Shift | Keys.D;
+            keys[(int)Action.RestoreJpegs] = Keys.Control | Keys.R;
         }
 
         public void SetDefault(Action action)
@@ -156,6 +159,8 @@ namespace AntiDupl.NET.WinForms
 				keys[(int)Action.OpenImageDiff] = Keys.Control | Keys.D;
             if (action == Action.OpenImageDiff2)
                 keys[(int)Action.OpenImageDiff2] = Keys.Control | Keys.Shift | Keys.D;
+            if (action == Action.RestoreJpegs)
+                keys[(int)Action.RestoreJpegs] = Keys.Control | Keys.R;
             /*for(Keys key = Keys.NumPad1; key < Keys.NumPad7; key++)
             {
                 keys[(int)action] = key;

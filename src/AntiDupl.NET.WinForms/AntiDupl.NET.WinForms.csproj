@@ -58,6 +58,17 @@
     </PackageReference>
   </ItemGroup>
 
+  <!-- JpegRestorer runs its networks with ONNX Runtime's DirectML build, which
+       works on any graphics card through Windows' own DirectML.dll. It goes to
+       a folder of its own, since AntiDupl.NET.Onnx puts the CUDA build's DLL of
+       the same name next to the programs. PackageDownload takes the package
+       without its dependency on a 200 MB copy of DirectML.dll. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" Version="1.21.2" />
+    <PackageDownload Include="Microsoft.ML.OnnxRuntime.DirectML" Version="[1.21.1]" />
+    <None Include="$(NuGetPackageRoot)microsoft.ml.onnxruntime.directml\1.21.1\runtimes\win-x64\native\onnxruntime.dll" Link="onnxruntime-directml\onnxruntime.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\AntiDupl.NET.Core\AntiDupl.NET.Core.csproj" />
   </ItemGroup>

@@ -52,6 +52,7 @@ namespace AntiDupl.NET.WinForms
         private ToolStripButton m_openBothImagesButton;
         private ToolStripButton m_openExternDiffImagesButton;
         private ToolStripButton m_openExternDiffImages2Button;
+        private ToolStripButton m_restoreJpegsButton;
 
         private struct RectanglesWithSimilarity
         {
@@ -79,8 +80,13 @@ namespace AntiDupl.NET.WinForms
             Action measured = ShowScaleMarks, switched = OnScaleMarksSwitched;
             m_resultsListView.ScaleMarks.Measured += measured;
             m_options.resultsOptions.OnScaleMarksChange += switched;
+            Action restored = ShowRestored, restoring = OnRestoreJpegsSwitched;
+            m_resultsListView.JpegRestorer.Changed += restored;
+            m_options.resultsOptions.OnRestoreJpegsChange += restoring;
             Disposed += (sender, e) =>
             {
+                m_resultsListView.JpegRestorer.Changed -= restored;
+                m_options.resultsOptions.OnRestoreJpegsChange -= restoring;
                 m_resultsListView.ScaleMarks.Measured -= measured;
                 m_options.resultsOptions.OnScaleMarksChange -= switched;
             };
@@ -90,6 +96,62 @@ namespace AntiDupl.NET.WinForms
         {
             if (m_currentSearchResult != null && !IsDisposed)
                 StartScaleCheck();
+        }
+
+        // How many pairs after the one shown have their JPEGs restored ahead.
+        private const int RESTORED_AHEAD = 2;
+        private JpegRestorer.Item m_firstRestored, m_secondRestored;
+
+        private void OnRestoreJpegsSwitched()
+        {
+            m_restoreJpegsButton.Checked = m_options.resultsOptions.RestoreJpegs;
+            if (m_currentSearchResult != null && !IsDisposed)
+                StartRestoring();
+        }
+
+        // Asks for the restored pictures of the pair shown and, where they
+        // come fast enough, of the next ones.
+        private void StartRestoring()
+        {
+            JpegRestorer restorer = m_resultsListView.JpegRestorer;
+            List<CoreImageInfo> images = new List<CoreImageInfo>();
+            bool on = m_options.resultsOptions.RestoreJpegs && restorer.Available;
+            if (on)
+            {
+                images.Add(m_currentSearchResult.first);
+                images.Add(m_currentSearchResult.second);
+                if (restorer.RestoresAhead)
+                    foreach (CoreResult next in m_resultsListView.ResultsAfterCurrent(RESTORED_AHEAD))
+                        if (next.type == CoreDll.ResultType.DuplImagePair)
+                        {
+                            images.Add(next.first);
+                            images.Add(next.second);
+                        }
+            }
+            // The panels let go of the last pair's pictures before the
+            // restorer may dispose of them.
+            m_firstRestored = m_secondRestored = null;
+            ShowRestored();
+            List<JpegRestorer.Item> items = restorer.Want(images);
+            if (on)
+            {
+                m_firstRestored = items[0];
+                m_secondRestored = items[1];
+                ShowRestored();
+            }
+        }
+
+        private void ShowRestored()
+        {
+            if (IsDisposed)
+                return;
+            m_firstImagePreviewPanel.ShowRestored(m_firstRestored);
+            m_secondImagePreviewPanel.ShowRestored(m_secondRestored);
+        }
+
+        private void OnRestoreJpegsButtonClicked(object sender, System.EventArgs e)
+        {
+            m_options.resultsOptions.RestoreJpegs = m_restoreJpegsButton.Checked;
         }
 
         private void InitializeComponents()
@@ -107,6 +169,11 @@ namespace AntiDupl.NET.WinForms
             m_openBothImagesButton = InitFactory.ToolButton.Create("OpenBothImagesButton.png", null, OnOpenBothImagesButtonClicked);
             m_openExternDiffImagesButton = InitFactory.ToolButton.Create("OpenExternDiffImagesButton.png", null, OnOpenExternDiffImagesClicked);
             m_openExternDiffImages2Button = InitFactory.ToolButton.Create("OpenExternDiffImages2Button.png", null, OnOpenExternDiffImages2Clicked);
+            m_restoreJpegsButton = InitFactory.ToolButton.Create("RestoreJpegsButton.png", null, OnRestoreJpegsButtonClicked);
+            m_restoreJpegsButton.CheckOnClick = true;
+            m_restoreJpegsButton.Checked = m_options.resultsOptions.RestoreJpegs;
+            m_restoreJpegsButton.Visible = m_resultsListView.JpegRestorer.Available;
+            ((ThemedToolStripRenderer)m_toolStrip.Renderer).LitWhenChecked = m_restoreJpegsButton;
 
             /* m_difrentNumericUpDown = new System.Windows.Forms.NumericUpDown();
             m_difrentNumericUpDown.Size = new System.Drawing.Size(62, 17);
@@ -151,6 +218,7 @@ namespace AntiDupl.NET.WinForms
             m_openBothImagesButton.ToolTipText = s.ResultsPreviewDuplPair_OpenBothImagesButton_ToolTip_Text;
             m_openExternDiffImagesButton.ToolTipText = GetToolTip(s.ResultsPreviewDuplPair_ExternDiffImagesButton_ToolTip_Text, HotKeyOptions.Action.OpenImageDiff);
             m_openExternDiffImages2Button.ToolTipText = GetToolTip(s.ResultsPreviewDuplPair_ExternDiffImages2Button_ToolTip_Text, HotKeyOptions.Action.OpenImageDiff2);
+            m_restoreJpegsButton.ToolTipText = GetToolTip(s.ResultsPreviewDuplPair_RestoreJpegsButton_ToolTip_Text, HotKeyOptions.Action.RestoreJpegs);
 
             // Для обновления EXIF.
             if (m_currentSearchResult != null)
@@ -166,6 +234,7 @@ namespace AntiDupl.NET.WinForms
             m_firstImagePreviewPanel.SetResult(m_currentSearchResult);
             m_secondImagePreviewPanel.SetResult(m_currentSearchResult);
             StartScaleCheck();
+            StartRestoring();
             SetDifference();
             SetHint(m_currentSearchResult.hint);
             UpdateNextAndPreviousButtonEnabling();
@@ -375,6 +444,7 @@ namespace AntiDupl.NET.WinForms
             m_toolStrip.Items.Add(m_openBothImagesButton);
             m_toolStrip.Items.Add(m_openExternDiffImagesButton);
             m_toolStrip.Items.Add(m_openExternDiffImages2Button);
+            m_toolStrip.Items.Add(m_restoreJpegsButton);
             m_toolStrip.Items.Add(m_openBothFoldersButton);
             m_toolStrip.Items.Add(new ToolStripSeparator());
             m_toolStrip.Items.Add(m_deleteBothButton);

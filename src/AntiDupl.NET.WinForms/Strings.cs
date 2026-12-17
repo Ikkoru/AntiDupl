@@ -347,6 +347,18 @@ namespace AntiDupl.NET.WinForms
         public string ImagePreviewPanel_ScaleEcho_ToolTip_Text;
         public string ImagePreviewPanel_ScaleGrid_ToolTip_Text;
         public string ImagePreviewPanel_ScalePending_ToolTip_Text;
+        public string ResultsPreviewDuplPair_RestoreJpegsButton_ToolTip_Text;
+        public string MainMenu_View_RestoreJpegsMenuItem_Text;
+        public string MainMenu_View_RestoreJpegsMenuItem_Missing_Text;
+        public string ImagePreviewPanel_Restoring_Text;
+        public string ImagePreviewPanel_Restoring_ToolTip_Text;
+        public string ImagePreviewPanel_Restored_Text;
+        public string ImagePreviewPanel_Restored_ToolTip_Text;
+        public string ImagePreviewPanel_RestoredHeld_ToolTip_Text;
+        public string ImagePreviewPanel_RestoredNotHeld_ToolTip_Text;
+        public string ImagePreviewPanel_RestoredOnProcessor_ToolTip_Text;
+        public string ImagePreviewPanel_NotRestored_Text;
+        public string ImagePreviewPanel_NotRestored_ToolTip_Text;
 
         public string ResultsListViewContextMenu_DeleteDefectItem_Text;
         public string ResultsListViewContextMenu_DeleteFirstItem_Text;

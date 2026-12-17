@@ -79,6 +79,7 @@ namespace AntiDupl.NET.WinForms
         private SelectableLabel m_imageBlocknessLabel;
         private SelectableLabel m_imageBlurringLabel;
         private SelectableLabel m_qualityLabel;
+        private SelectableLabel m_restoredLabel;
         private Label m_imageExifLabel;
         private SelectableLabel m_pathLabel;
         private ToolTip m_toolTip;
@@ -151,6 +152,16 @@ namespace AntiDupl.NET.WinForms
             m_qualityLabel.Margin = new Padding(IBW, 0, 0, 0);
             m_qualityLabel.TextAlign = ContentAlignment.TopCenter;
             m_qualityLabel.AutoSize = true;
+
+            m_restoredLabel = new SelectableLabel();
+            m_restoredLabel.Release = ReleaseLabel;
+            m_restoredLabel.Dock = DockStyle.Fill;
+            ThemeColors.SetBorder(m_restoredLabel);
+            m_restoredLabel.Padding = new Padding(1, 3, 1, 0);
+            m_restoredLabel.Margin = new Padding(IBW, 0, 0, 0);
+            m_restoredLabel.TextAlign = ContentAlignment.TopCenter;
+            m_restoredLabel.AutoSize = true;
+            m_restoredLabel.Visible = false;
 
             m_imageTypeLabel = new SelectableLabel();
             m_imageTypeLabel.Release = ReleaseLabel;
@@ -359,6 +370,47 @@ namespace AntiDupl.NET.WinForms
             m_toolTip.SetToolTip(m_imageSizeLabel, mark == '\0' ? null : tip);
         }
 
+        /// <summary>
+        /// The restored picture of the file, or how far it is; null shows the
+        /// file as it is, with no word of it.
+        /// </summary>
+        public void ShowRestored(JpegRestorer.Item item)
+        {
+            Strings s = Resources.Strings.Current;
+            string text = "", tip = null;
+            Bitmap bitmap = null;
+            switch (item == null ? JpegRestorer.State.AsItIs : item.State)
+            {
+                case JpegRestorer.State.Waiting:
+                case JpegRestorer.State.Working:
+                    text = String.Format(s.ImagePreviewPanel_Restoring_Text, item.Percent);
+                    tip = s.ImagePreviewPanel_Restoring_ToolTip_Text;
+                    break;
+                case JpegRestorer.State.Restored:
+                    bitmap = item.Bitmap;
+                    text = s.ImagePreviewPanel_Restored_Text;
+                    tip = String.Format(s.ImagePreviewPanel_Restored_ToolTip_Text, item.QualityRead, item.QualitySaved) + Environment.NewLine +
+                        (item.Held ? s.ImagePreviewPanel_RestoredHeld_ToolTip_Text : s.ImagePreviewPanel_RestoredNotHeld_ToolTip_Text);
+                    if (item.OnProcessor)
+                        tip += Environment.NewLine + s.ImagePreviewPanel_RestoredOnProcessor_ToolTip_Text;
+                    break;
+                case JpegRestorer.State.Failed:
+                    text = s.ImagePreviewPanel_NotRestored_Text;
+                    tip = item.Error;
+                    break;
+                default:
+                    text = s.ImagePreviewPanel_NotRestored_Text;
+                    tip = String.Format(s.ImagePreviewPanel_NotRestored_ToolTip_Text, JpegRestorer.MAX_MEGAPIXELS);
+                    break;
+            }
+            if (m_restoredLabel.Text != text)
+                m_restoredLabel.Text = text;
+            m_restoredLabel.Visible = item != null;
+            if (m_toolTip.GetToolTip(m_restoredLabel) != (tip ?? ""))
+                m_toolTip.SetToolTip(m_restoredLabel, tip);
+            m_pictureBoxPanel.ShowRestored(bitmap);
+        }
+
         public void SetResult(CoreResult result)
         {
             if(result.type == CoreDll.ResultType.None)
@@ -407,7 +459,7 @@ namespace AntiDupl.NET.WinForms
 
             m_pictureBoxPanel.Position = m_position;
             
-            TableLayoutPanel infoLayout = InitFactory.Layout.Create(8, 1); //number of controls in panel
+            TableLayoutPanel infoLayout = InitFactory.Layout.Create(9, 1); //number of controls in panel
             infoLayout.Height = m_imageSizeLabel.Height;
             if (m_position != Position.Left)
             {
@@ -422,6 +474,7 @@ namespace AntiDupl.NET.WinForms
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//imageBlurringLabel
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//imageTypeLabel
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//jpegQualityLabel
+                infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//restoredLabel
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//imageExifLabel
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));//pathLabel
 
@@ -431,8 +484,9 @@ namespace AntiDupl.NET.WinForms
                 infoLayout.Controls.Add(m_imageBlurringLabel, 3, 0);
                 infoLayout.Controls.Add(m_imageTypeLabel, 4, 0);
                 infoLayout.Controls.Add(m_qualityLabel, 5, 0);
-                infoLayout.Controls.Add(m_imageExifLabel, 6, 0);
-                infoLayout.Controls.Add(m_pathLabel, 7, 0);
+                infoLayout.Controls.Add(m_restoredLabel, 6, 0);
+                infoLayout.Controls.Add(m_imageExifLabel, 7, 0);
+                infoLayout.Controls.Add(m_pathLabel, 8, 0);
             }
             else
             {
@@ -443,6 +497,7 @@ namespace AntiDupl.NET.WinForms
 
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));//pathLabel
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//jpegQualityLabel
+                infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//restoredLabel
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//imageExifLabel
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//imageTypeLabel
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//imageBlurringLabel
@@ -451,13 +506,14 @@ namespace AntiDupl.NET.WinForms
                 infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));//fileSizeLabel
 
                 infoLayout.Controls.Add(m_pathLabel, 0, 0);
-                infoLayout.Controls.Add(m_qualityLabel, 1, 0);
-                infoLayout.Controls.Add(m_imageTypeLabel, 2, 0);
-                infoLayout.Controls.Add(m_imageBlurringLabel, 3, 0);
-                infoLayout.Controls.Add(m_imageBlocknessLabel, 4, 0); 
-                infoLayout.Controls.Add(m_imageSizeLabel, 5, 0);
-                infoLayout.Controls.Add(m_imageExifLabel, 6, 0);
-                infoLayout.Controls.Add(m_fileSizeLabel, 7, 0);
+                infoLayout.Controls.Add(m_restoredLabel, 1, 0);
+                infoLayout.Controls.Add(m_qualityLabel, 2, 0);
+                infoLayout.Controls.Add(m_imageTypeLabel, 3, 0);
+                infoLayout.Controls.Add(m_imageBlurringLabel, 4, 0);
+                infoLayout.Controls.Add(m_imageBlocknessLabel, 5, 0);
+                infoLayout.Controls.Add(m_imageSizeLabel, 6, 0);
+                infoLayout.Controls.Add(m_imageExifLabel, 7, 0);
+                infoLayout.Controls.Add(m_fileSizeLabel, 8, 0);
             }
 
             Controls.Clear();

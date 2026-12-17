@@ -153,6 +153,7 @@ namespace AntiDupl.NET.WinForms
             DecisionLog.ScaleMarks = ScaleMarks;
             ScaleMarks.Measured += OnScaleMarksMeasured;
             m_options.resultsOptions.OnScaleMarksChange += RefreshScaleMarks;
+            JpegRestorer = new JpegRestorer(m_core, this);
             m_resultRowSetter = new ResultRowSetter(m_options, this);
             InitializeComponents();
             if(m_options.resultsOptions.viewMode == ResultsOptions.ViewMode.VerticalPairTable)
@@ -518,9 +519,21 @@ namespace AntiDupl.NET.WinForms
                         var result = m_results[m_currentRowIndex];
                         ImageDiffOpener.OpenFiles(result.first.path, result.second.path, m_options.imageDiff2ExecutablePath, m_options.imageDiff2ExecutableArguments);
                     }
+                    else if (hotKey == m_options.hotKeyOptions.Get(HotKeyOptions.Action.RestoreJpegs) && JpegRestorer.Available)
+                        m_options.resultsOptions.RestoreJpegs = !m_options.resultsOptions.RestoreJpegs;
                     return;
                 }
             }
+        }
+
+        /// <summary>The pair preview's restored JPEGs. The main window disposes it before the core.</summary>
+        public JpegRestorer JpegRestorer { get; private set; }
+
+        /// <summary>The results in the rows after the current one, at most count.</summary>
+        public IEnumerable<CoreResult> ResultsAfterCurrent(int count)
+        {
+            for (int i = m_currentRowIndex + 1; i < m_results.Length && i <= m_currentRowIndex + count; i++)
+                yield return m_results[i];
         }
 
         /// <summary>The marks after the image sizes, shared with the pair preview.</summary>

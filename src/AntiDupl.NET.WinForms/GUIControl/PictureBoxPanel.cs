@@ -60,6 +60,10 @@ namespace AntiDupl.NET.WinForms
         private bool m_animationEnable = false;
         private bool m_currentlyAnimating = false;
 
+        // Drawn in place of the file's picture while set; the restorer's own,
+        // never disposed of here. Bitmap stays the file's.
+        private Bitmap m_restoredBitmap;
+
         private Bitmap m_originalBitmap;
         private Rectangle[] m_rectanglesOfDifferences;
         private Pen penForDifferences = new Pen(new SolidBrush(Color.Red), 4);
@@ -213,7 +217,9 @@ namespace AntiDupl.NET.WinForms
                     m_animationEnable = false;
                 }
             }
-            if (m_bitmap != null)
+            if (m_restoredBitmap != null)
+                DrawRestored(e.Graphics);
+            else if (m_bitmap != null)
             {
                 e.Graphics.DrawImage(m_bitmap, m_bitmapRect);
             }
@@ -224,6 +230,28 @@ namespace AntiDupl.NET.WinForms
                 if (m_nextBitmap != null)
                     e.Graphics.DrawImage(m_nextBitmap, m_nextBitmapRect);
             }
+        }
+
+        /// <summary>Shows this picture in place of the file's; null for the file's again.</summary>
+        public void ShowRestored(Bitmap bitmap)
+        {
+            if (m_restoredBitmap == bitmap)
+                return;
+            m_restoredBitmap = bitmap;
+            Invalidate();
+        }
+
+        // The marks of differences are drawn into a copy of the file's
+        // picture (SetDifference): over the restored one they are drawn here.
+        private void DrawRestored(Graphics graphics)
+        {
+            graphics.DrawImage(m_restoredBitmap, m_bitmapRect);
+            if (m_rectanglesOfDifferences == null || m_restoredBitmap.Width == 0 || m_restoredBitmap.Height == 0)
+                return;
+            float scaleX = (float)m_bitmapRect.Width / m_restoredBitmap.Width, scaleY = (float)m_bitmapRect.Height / m_restoredBitmap.Height;
+            using (Pen pen = new Pen(Color.Red, Math.Max(1, penForDifferences.Width * scaleX)))
+                foreach (Rectangle r in m_rectanglesOfDifferences)
+                    graphics.DrawRectangle(pen, m_bitmapRect.X + r.X * scaleX, m_bitmapRect.Y + r.Y * scaleY, r.Width * scaleX, r.Height * scaleY);
         }
 
         private void OnFrameChanged(object sender, EventArgs e)

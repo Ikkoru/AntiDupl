@@ -371,6 +371,26 @@ namespace AntiDupl.NET.WinForms
             }
         }
 
+        public event Action OnRestoreJpegsChange;
+        private bool m_restoreJpegs = false;
+        /// <summary>Shows a pair's JPEGs without their compression damage (JpegRestorer).</summary>
+        public bool RestoreJpegs
+        {
+            get
+            {
+                return m_restoreJpegs;
+            }
+            set
+            {
+                if (m_restoreJpegs != value)
+                {
+                    m_restoreJpegs = value;
+                    if (OnRestoreJpegsChange != null)
+                        OnRestoreJpegsChange();
+                }
+            }
+        }
+
         public struct ColumnOptions
         {
             public bool visible;
@@ -421,6 +441,7 @@ namespace AntiDupl.NET.WinForms
             m_alignImagesToDivider = options.m_alignImagesToDivider;
             m_showNeighboursImages = options.m_showNeighboursImages;
             m_showScaleMarks = options.m_showScaleMarks;
+            m_restoreJpegs = options.m_restoreJpegs;
 
             options.CopyHighlightTo(this);
         }
