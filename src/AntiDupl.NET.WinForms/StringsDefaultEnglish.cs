@@ -146,7 +146,7 @@ namespace AntiDupl.NET.WinForms
             s.CoreOptionsForm_AlignedTimeLimitLabeledIntegerEdit_Text = "Time limit for aligning images, minutes (0 = none)";
             s.CoreOptionsForm_UseLibJpegTurboCheckBox_Text = "Use libjpeg-turbo";
             s.CoreOptionsForm_ButteraugliCacheSizeLabeledIntegerEdit_Text = "RAM limit for Butteraugli's images, MB (0: none)";
-            s.CoreOptionsForm_ButteraugliCachePercentLabeledIntegerEdit_Text = "RAM for Butteraugli's images, % of free";
+            s.CoreOptionsForm_ButteraugliCachePercentLabeledIntegerEdit_Text = "RAM limit for Butteraugli's images, % of free";
 
             s.CoreOptionsForm_HighlightTabPage_Text = "Highlight";
             s.CoreOptionsForm_HighlightDifferenceCheckBox_Text = "Highlight differences";
