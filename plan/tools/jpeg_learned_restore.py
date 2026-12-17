@@ -508,14 +508,16 @@ class Fbcnn:
     from the picture and restores by it; over tiles it would read a
     different one in each, so the picture's quality is the median of three
     tiles' readings (the first, the middle and the last) and every tile
-    is restored by that."""
+    is restored by that. `weights` names another file of the fbcnn folder
+    than the model's own, such as fbcnn_gray_double.pth, the grey model
+    trained on JPEGs saved twice."""
 
-    def __init__(self, a, channels):
+    def __init__(self, a, channels, weights=None):
         import torch
         self.torch = torch
         net = load_module("network_fbcnn", os.path.join(a.pylib, "fbcnn", "models", "network_fbcnn.py"))
         model = net.FBCNN(in_nc=channels, out_nc=channels, nc=[64, 128, 256, 512], nb=4, act_mode="R")
-        weights = os.path.join(a.models, "fbcnn", "fbcnn_color.pth" if channels == 3 else "fbcnn_gray.pth")
+        weights = os.path.join(a.models, "fbcnn", weights or ("fbcnn_color.pth" if channels == 3 else "fbcnn_gray.pth"))
         model.load_state_dict(torch.load(weights, map_location="cpu", weights_only=True), strict=True)
         self.tiles = Tiles(model, a.device, a.tile, a.overlap)
 

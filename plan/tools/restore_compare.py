@@ -22,6 +22,10 @@ opened as it is, read-only.
 
 --with fbcnn and --with swinir run a neural restorer
 (jpeg_learned_restore.py); --with jpegqs runs jpegQS with "-q 3 -n 3".
+FBCNN is two models: the brightness is restored by the grey one trained
+on JPEGs saved twice, from the file's own brightness plane, and the
+colour by the colour model, whose brightness is dropped. Each reads the
+quality from what it is given.
 SwinIR has no model above q40 and is told nothing: its model is chosen by
 the quality FBCNN reads from the picture. --hold says how far a network's
 picture is put back inside what the JPEG stores:
@@ -98,14 +102,23 @@ class Restorer:
         self.a, self.nets = a, {}
 
     def network(self, model):
-        """SwinIR's model for a quality, or FBCNN for 0."""
+        """SwinIR's model for a quality, or FBCNN's "colour" or "grey" one."""
         a = self.a
         if model not in self.nets:
             import torch
             device = "cuda" if torch.cuda.is_available() else "cpu"
             space = types.SimpleNamespace(models=a.models, pylib=a.pylib, device=device, tile=a.tile, overlap=64)
-            self.nets[model] = jlr.Swinir(space, model) if model else jlr.Fbcnn(space, 3)
+            self.nets[model] = (jlr.Fbcnn(space, 3) if model == "colour" else
+                                jlr.Fbcnn(space, 1, "fbcnn_gray_double.pth") if model == "grey" else jlr.Swinir(space, model))
         return self.nets[model]
+
+    def fbcnn(self, j, picture):
+        """Both models' picture, 0-255, and the quality the colour one read."""
+        luma = self.network("grey")(jlr.luma_plane(j).astype(np.float32) / 255)[0].astype(np.float64) * 255
+        if len(j["components"]) == 1:
+            return np.repeat(luma[..., None], 3, axis=2), self.network("colour").quality(picture)
+        colour, read = self.network("colour")(picture)
+        return np.clip(jlr.to_rgb(luma, *jlr.to_ycc(colour.astype(np.float64) * 255)[1:]), 0, 255), read
 
     def __call__(self, jpeg, work):
         """The restored picture of a JPEG file, 8-bit RGB."""
@@ -118,17 +131,16 @@ class Restorer:
         rgb = np.asarray(Image.open(jpeg).convert("RGB"))
         picture = rgb.astype(np.float32) / 255
         if a.method == "fbcnn":
-            free, read = self.network(0)(picture)
+            free, read = self.fbcnn(j, picture)
         else:
-            read = self.network(0).quality(picture)
-            free, _ = self.network(a.model or swinir_model(read))(picture)
+            read = self.network("colour").quality(picture)
+            free = self.network(a.model or swinir_model(read))(picture)[0].astype(np.float64) * 255
         hold = a.hold
         if hold == "auto":
             before = read < table_quality(j) - SAVED_BEFORE
             hold = "none" if before else "encoder"
             if before:
                 print(f"  looks like quality {read:.0f}, saved at {table_quality(j)}: saved before, so not held to the file")
-        free = free.astype(np.float64) * 255
         if hold == "none":
             return jlr.to8(free)
         if hold == "encoder":
@@ -173,7 +185,8 @@ def restored(path, restore, work, clock):
 
 def key(path, a):
     s = os.stat(path)
-    text = f"{os.path.abspath(path).lower()}|{s.st_size}|{s.st_mtime_ns}|{a.method}|{a.hold}|{a.model}"
+    method = "fbcnn-two-models" if a.method == "fbcnn" else a.method  # a change of the method needs a new name here
+    text = f"{os.path.abspath(path).lower()}|{s.st_size}|{s.st_mtime_ns}|{method}|{a.hold}|{a.model}"
     return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:16]
 
 
