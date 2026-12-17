@@ -151,6 +151,8 @@ namespace AntiDupl.NET.WinForms
             m_view_alignImagesMenuItem = InitFactory.MenuItem.Create(null, null, ViewItemCheckChangeAction, m_options.resultsOptions.AlignImagesToDivider);
             m_view_showNeighbourImageMenuItem = InitFactory.MenuItem.Create(null, null, ViewItemCheckChangeAction, m_options.resultsOptions.ShowNeighboursImages);
             m_view_scaleMarksMenuItem = InitFactory.MenuItem.Create(null, null, ViewItemCheckChangeAction, m_options.resultsOptions.ShowScaleMarks);
+            // The Options dialog switches the marks too.
+            m_options.resultsOptions.OnScaleMarksChange += () => m_view_scaleMarksMenuItem.Checked = m_options.resultsOptions.ShowScaleMarks;
             m_view_restoreJpegsMenuItem = InitFactory.MenuItem.Create(null, null, ViewItemCheckChangeAction, m_options.resultsOptions.RestoreJpegs);
             m_view_restoreJpegsMenuItem.Enabled = m_mainSplitContainer.resultsListView.JpegRestorer.Available;
             m_options.resultsOptions.OnRestoreJpegsChange += delegate { m_view_restoreJpegsMenuItem.Checked = m_options.resultsOptions.RestoreJpegs; };
