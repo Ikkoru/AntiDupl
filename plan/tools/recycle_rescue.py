@@ -14,6 +14,12 @@ STORE  the lasting folder: <YYYY-MM>\\<n> <name> per image, and index.tsv,
 --unneeded  prints the stored copies no useful pair needs (to recycle);
        a later run drops the index lines of copies no longer there
 
+STORE\\exclude.txt, when present, lists folders whose deletions are not
+the user's copy-or-variant decisions (one path per line, # for comments;
+a logged path under one, case aside, matches): their images are neither
+copied nor needed, so --unneeded lists the stored ones. Without it, a copy
+recycled from the store would be copied back from the bin by the next run.
+
 Only images in a pair that is not pixel-identical are copied (useful):
 a pair every algorithm gives 0.00 teaches the study nothing.
 
@@ -58,6 +64,22 @@ def stored(store, info, index=None):
     return os.path.join(store, row["stored"]) if row else None
 
 
+def read_excluded(store):
+    """The folder prefixes of STORE\\exclude.txt, lower case, each ending
+    in a separator so that a folder does not match its longer namesakes."""
+    path = os.path.join(store, "exclude.txt")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8-sig") as f:
+        lines = [ln.strip() for ln in f]
+    return [ln.rstrip("\\/").lower() + "\\" for ln in lines if ln and not ln.startswith("#")]
+
+
+def excluded(info, prefixes):
+    p = info["path"].lower().replace("/", "\\")
+    return any(p.startswith(x) for x in prefixes)
+
+
 def useful(p):
     """Whether a pair can teach the study anything: not pixel-identical
     (the GUI's 0.00, DifferenceFormat.IDENTICAL_MAX), which every
@@ -88,10 +110,13 @@ def main():
                 first_seen.setdefault(dc.key(p), e["time"])
     pairs, _ = dc.replay(events)
     moved = dp.renames(events)
+    prefixes = read_excluded(a.store)
     # The images worth keeping: those in at least one useful pair.
     wanted = {}
     for k, p in pairs.items():
         if not p.get("second") or k not in first_seen or (a.since and first_seen[k][:10] < a.since):
+            continue
+        if excluded(p["first"], prefixes) or excluded(p["second"], prefixes):
             continue
         for info, other in ((p["first"], p["second"]["path"]), (p["second"], p["first"]["path"])):
             if useful(p) or identity(info) not in wanted:
