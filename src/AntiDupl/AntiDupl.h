@@ -865,6 +865,24 @@ extern "C"
     DLLAPI adError adScaleCheck(adBitmapPtr pFirst, adBitmapPtr pSecond, adBool firstJpeg, adBool secondJpeg,
         adScaleCheckResultPtr pResult);
 
+    // For a network that removes JPEG artifacts (adJpegRestore.h), on the
+    // bytes of a JPEG file. Grey and YCbCr files only: any other is
+    // AD_ERROR_INVALID_FILE_FORMAT.
+    //
+    // The picture's size, its components (1 or 3) and the quality its luma
+    // table is nearest to, and where the buffers are given, the file's own
+    // brightness (width * height bytes) and the decoded picture (width *
+    // height * 3, R, G, B).
+    DLLAPI adError adJpegRead(const void* pData, adSize size, adUInt32* pWidth, adUInt32* pHeight,
+        adUInt32* pComponents, adUInt32* pQuality, adUInt8* pLuma, adUInt8* pRgb);
+
+    // The restored picture as ARGB32, of the size adJpegRead gave: pLuma the
+    // brightness network's output, pRgb the colour network's R, G and B
+    // planes one after the other (NULL for a grey file), all 0 to 1. hold
+    // keeps the picture within what the file stores.
+    DLLAPI adError adJpegRestored(const void* pData, adSize size, const float* pLuma, const float* pRgb,
+        adBool hold, adBitmapPtr pBitmap);
+
     /*------------Unicode/Ansi defines-------------------------------------------*/
 
 #ifdef UNICODE

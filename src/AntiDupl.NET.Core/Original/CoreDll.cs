@@ -749,6 +749,20 @@ namespace AntiDupl.NET.Core.Original
         [DynamicModuleApi]
         public adScaleCheck_fn adScaleCheck = null;
 
+        // What a network that removes JPEG artifacts needs of the file, and
+        // its output made a picture again (AntiDupl.h). Null pointers leave
+        // the buffers out.
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate Error adJpegRead_fn(IntPtr pData, UIntPtr size, out uint width, out uint height, out uint components,
+            out uint quality, IntPtr pLuma, IntPtr pRgb);
+        [DynamicModuleApi]
+        public adJpegRead_fn adJpegRead = null;
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate Error adJpegRestored_fn(IntPtr pData, UIntPtr size, IntPtr pLuma, IntPtr pRgb, int hold, IntPtr pBitmap);
+        [DynamicModuleApi]
+        public adJpegRestored_fn adJpegRestored = null;
+
         // NEW: adLoadBitmapW + нативные (до ресайза) размеры изображения.
         // pNativeWidth/pNativeHeight — указатели на adUInt32 (NULL = не сообщать).
         [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Unicode)]

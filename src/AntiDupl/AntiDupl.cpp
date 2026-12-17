@@ -64,6 +64,7 @@ typedef ad::TEngine* adEngineHandle;
 #include "adImageUtils.h"
 #include "adButteraugli.h"
 #include "adDataCollector.h"
+#include "adJpegRestore.h"
 #include "adLineDetail.h"
 #include "adResdet.h"
 #include "adRecycleBin.h"
@@ -745,6 +746,55 @@ DLLAPI adError adLineDetail(adBitmapPtr pFirst, adBitmapPtr pSecond, double* pRa
         bool aligned = false;
         *pRatio = ad::LineDetail(first, second, &aligned);
         *pAligned = aligned ? TRUE : FALSE;
+        return AD_OK;
+    }
+    catch (...)
+    {
+        return AD_ERROR_UNKNOWN;
+    }
+}
+
+DLLAPI adError adJpegRead(const void* pData, adSize size, adUInt32* pWidth, adUInt32* pHeight,
+    adUInt32* pComponents, adUInt32* pQuality, adUInt8* pLuma, adUInt8* pRgb)
+{
+    CHECK_POINTER(pData) CHECK_POINTER(pWidth) CHECK_POINTER(pHeight) CHECK_POINTER(pComponents) CHECK_POINTER(pQuality)
+    try
+    {
+        ad::TJpegCoefficients jpeg;
+        const unsigned char* data = (const unsigned char*)pData;
+        if (!ad::ReadCoefficients(data, size, jpeg))
+            return AD_ERROR_INVALID_FILE_FORMAT;
+        *pWidth = (adUInt32)jpeg.width;
+        *pHeight = (adUInt32)jpeg.height;
+        *pComponents = (adUInt32)jpeg.components.size();
+        *pQuality = (adUInt32)ad::NearestQuality(jpeg);
+        if (pLuma)
+            ad::LumaPlane(jpeg, pLuma);
+        if (pRgb && !ad::DecodeRgb(data, size, jpeg.width, jpeg.height, pRgb))
+            return AD_ERROR_CANT_LOAD_IMAGE;
+        return AD_OK;
+    }
+    catch (...)
+    {
+        return AD_ERROR_UNKNOWN;
+    }
+}
+
+DLLAPI adError adJpegRestored(const void* pData, adSize size, const float* pLuma, const float* pRgb,
+    adBool hold, adBitmapPtr pBitmap)
+{
+    CHECK_POINTER(pData) CHECK_POINTER(pLuma) CHECK_POINTER(pBitmap)
+    try
+    {
+        ad::TJpegCoefficients jpeg;
+        if (!ad::ReadCoefficients((const unsigned char*)pData, size, jpeg))
+            return AD_ERROR_INVALID_FILE_FORMAT;
+        if (jpeg.components.size() > 1 && pRgb == NULL)
+            return AD_ERROR_INVALID_POINTER;
+        if (pBitmap->format != AD_PIXEL_FORMAT_ARGB32 || pBitmap->data == NULL || pBitmap->width != jpeg.width ||
+            pBitmap->height != jpeg.height || pBitmap->stride < (adInt32)(jpeg.width * 4))
+            return AD_ERROR_INVALID_BITMAP;
+        ad::RestoredPicture(jpeg, pLuma, pRgb, hold != FALSE, pBitmap->data, pBitmap->stride);
         return AD_OK;
     }
     catch (...)

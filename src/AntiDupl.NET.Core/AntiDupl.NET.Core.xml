@@ -326,6 +326,39 @@
             no state.
             </summary>
         </member>
+        <member name="T:AntiDupl.NET.Core.CoreLib.JpegPicture">
+            <summary>A JPEG as a restoring network needs it (JpegRead).</summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreLib.JpegPicture.Components">
+            <summary>1 for a grey file, else 3.</summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreLib.JpegPicture.Quality">
+            <summary>The quality the file's luma table is nearest to.</summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreLib.JpegPicture.Luma">
+            <summary>The file's own brightness, a byte a pixel.</summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreLib.JpegPicture.Rgb">
+            <summary>The decoded picture: R, G, B.</summary>
+        </member>
+        <member name="P:AntiDupl.NET.Core.CoreLib.SupportsJpegRestore">
+            <summary>True if the core provides what restoring a JPEG needs.</summary>
+        </member>
+        <member name="M:AntiDupl.NET.Core.CoreLib.JpegRead(System.Byte[],System.Int64)">
+            <summary>
+            Reads a JPEG file's bytes; null for one that is neither grey nor
+            YCbCr, can't be read or has more than maxPixels. Safe on any
+            thread, like JpegRestored: the exports hold no state.
+            </summary>
+        </member>
+        <member name="M:AntiDupl.NET.Core.CoreLib.JpegRestored(System.Byte[],System.Single[],System.Single[],System.Boolean,System.Int32,System.Int32,System.IntPtr,System.Int32)">
+            <summary>
+            The networks' output for a JPEG file made into a picture, ARGB32
+            rows of stride bytes at pixels: luma the brightness, rgb the
+            colour network's R, G and B planes (null for a grey file), both 0
+            to 1. hold keeps it within what the file stores.
+            </summary>
+        </member>
         <member name="F:AntiDupl.NET.Core.CoreLib.LineDetailUpscaled">
             <summary>Line detail under this: the larger of a pair was most likely blown up (AntiDupl.h, adLineDetail).</summary>
         </member>

@@ -802,6 +802,79 @@ namespace AntiDupl.NET.Core
             }
         }
 
+        /// <summary>A JPEG as a restoring network needs it (JpegRead).</summary>
+        public class JpegPicture
+        {
+            public int Width, Height;
+            /// <summary>1 for a grey file, else 3.</summary>
+            public int Components;
+            /// <summary>The quality the file's luma table is nearest to.</summary>
+            public int Quality;
+            /// <summary>The file's own brightness, a byte a pixel.</summary>
+            public byte[] Luma;
+            /// <summary>The decoded picture: R, G, B.</summary>
+            public byte[] Rgb;
+        }
+
+        /// <summary>True if the core provides what restoring a JPEG needs.</summary>
+        public bool SupportsJpegRestore => m_dll.adJpegRead != null && m_dll.adJpegRestored != null;
+
+        /// <summary>
+        /// Reads a JPEG file's bytes; null for one that is neither grey nor
+        /// YCbCr, can't be read or has more than maxPixels. Safe on any
+        /// thread, like JpegRestored: the exports hold no state.
+        /// </summary>
+        public JpegPicture JpegRead(byte[] file, long maxPixels)
+        {
+            GCHandle data = GCHandle.Alloc(file, GCHandleType.Pinned), luma = default(GCHandle), rgb = default(GCHandle);
+            try
+            {
+                IntPtr p = data.AddrOfPinnedObject();
+                UIntPtr size = (UIntPtr)file.Length;
+                uint width, height, components, quality;
+                if (m_dll.adJpegRead(p, size, out width, out height, out components, out quality, IntPtr.Zero, IntPtr.Zero) != Error.Ok ||
+                    (long)width * height > maxPixels)
+                    return null;
+                JpegPicture picture = new JpegPicture { Width = (int)width, Height = (int)height, Components = (int)components,
+                    Quality = (int)quality, Luma = new byte[width * height], Rgb = new byte[width * height * 3] };
+                luma = GCHandle.Alloc(picture.Luma, GCHandleType.Pinned);
+                rgb = GCHandle.Alloc(picture.Rgb, GCHandleType.Pinned);
+                return m_dll.adJpegRead(p, size, out width, out height, out components, out quality,
+                    luma.AddrOfPinnedObject(), rgb.AddrOfPinnedObject()) == Error.Ok ? picture : null;
+            }
+            finally
+            {
+                data.Free();
+                if (luma.IsAllocated)
+                    luma.Free();
+                if (rgb.IsAllocated)
+                    rgb.Free();
+            }
+        }
+
+        /// <summary>
+        /// The networks' output for a JPEG file made into a picture, ARGB32
+        /// rows of stride bytes at pixels: luma the brightness, rgb the
+        /// colour network's R, G and B planes (null for a grey file), both 0
+        /// to 1. hold keeps it within what the file stores.
+        /// </summary>
+        public bool JpegRestored(byte[] file, float[] luma, float[] rgb, bool hold, int width, int height, IntPtr pixels, int stride)
+        {
+            CoreDll.adBitmap[] bitmap = { new CoreDll.adBitmap { width = (uint)width, height = (uint)height, stride = stride,
+                format = CoreDll.PixelFormatType.Argb32, data = pixels } };
+            GCHandle data = GCHandle.Alloc(file, GCHandleType.Pinned), y = GCHandle.Alloc(luma, GCHandleType.Pinned),
+                colour = GCHandle.Alloc(rgb, GCHandleType.Pinned), b = GCHandle.Alloc(bitmap, GCHandleType.Pinned);
+            try
+            {
+                return m_dll.adJpegRestored(data.AddrOfPinnedObject(), (UIntPtr)file.Length, y.AddrOfPinnedObject(),
+                    colour.AddrOfPinnedObject(), hold ? 1 : 0, b.AddrOfPinnedObject()) == Error.Ok;
+            }
+            finally
+            {
+                data.Free(); y.Free(); colour.Free(); b.Free();
+            }
+        }
+
         /// <summary>Line detail under this: the larger of a pair was most likely blown up (AntiDupl.h, adLineDetail).</summary>
         public const double LineDetailUpscaled = 0.865;
 
