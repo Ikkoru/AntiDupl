@@ -960,6 +960,32 @@ namespace AntiDupl.NET.WinForms
             m_imageDiffExecutableArgumentsLabeledStringEdit.Text = s.CoreOptionsForm_ImageDiffExecutableArgumentsLabeledStringEdit_Text;
             m_imageDiff2ExecutablePathLabeledStringEdit.Text = s.CoreOptionsForm_ImageDiff2ExecutablePathLabeledStringEdit_Text;
             m_imageDiff2ExecutableArgumentsLabeledStringEdit.Text = s.CoreOptionsForm_ImageDiff2ExecutableArgumentsLabeledStringEdit_Text;
+
+            UpdateToolTips(s);
+        }
+
+        private ToolTip m_toolTip;
+
+        // An explanation for each option, shown over its label and its box
+        // alike: a tooltip shows only over the control it is set on, and a
+        // labelled list or number box is a panel of two controls.
+        private void SetToolTip(Control control, string text)
+        {
+            m_toolTip.SetToolTip(control, text);
+            foreach (Control child in control.Controls)
+                SetToolTip(child, text);
+        }
+
+        private void UpdateToolTips(Strings s)
+        {
+            if (m_toolTip == null)
+            {
+                m_toolTip = new ToolTip();
+                m_toolTip.InitialDelay = 500;
+                // Long enough to read the longest text; the tooltip goes as
+                // soon as the pointer leaves the option.
+                m_toolTip.AutoPopDelay = Int16.MaxValue;
+            }
         }
 
         /// <summary>
