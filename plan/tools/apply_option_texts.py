@@ -122,6 +122,21 @@ def find_line(lines, needle):
     return hits
 
 
+def anchor_of(lines, needle, path):
+    """The line a new one follows: the option's own _Text line, or, for an
+    option that borrows another's label (the scale marks' box shows the
+    View menu's), the file's last line about the dialog."""
+    hits = find_line(lines, needle)
+    if len(hits) == 1:
+        return hits[0]
+    if hits:
+        sys.exit('%s: %s more than once' % (path, needle))
+    hits = find_line(lines, PREFIX)
+    if not hits:
+        sys.exit('%s: nothing about %s to follow' % (path, PREFIX))
+    return hits[-1]
+
+
 def set_assignment(src, key, value):
     """Replaces `s.<key> = ...;` or adds it after the option's _Text line."""
     lines = src.lines()
@@ -134,10 +149,7 @@ def set_assignment(src, key, value):
         lines[i] = '%ss.%s = %s;%s' % (indent, key, value, src.eol)
     else:
         anchor_key = re.sub(r'_ToolTip$', '_Text', key)
-        anchors = find_line(lines, 's.%s = ' % anchor_key)
-        if len(anchors) != 1:
-            sys.exit('%s: no single line for %s to follow' % (src.path, anchor_key))
-        i = anchors[0]
+        i = anchor_of(lines, 's.%s = ' % anchor_key, src.path)
         indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
         lines.insert(i + 1, '%ss.%s = %s;%s' % (indent, key, value, src.eol))
     src.set_lines(lines)
@@ -148,10 +160,7 @@ def declare(src, key):
     if find_line(lines, 'public string %s;' % key):
         return
     anchor = re.sub(r'_ToolTip$', '_Text', key)
-    hits = find_line(lines, 'public string %s;' % anchor)
-    if len(hits) != 1:
-        sys.exit('Strings.cs: no single declaration of %s' % anchor)
-    i = hits[0]
+    i = anchor_of(lines, 'public string %s;' % anchor, src.path)
     indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
     lines.insert(i + 1, '%spublic string %s;%s' % (indent, key, src.eol))
     src.set_lines(lines)
