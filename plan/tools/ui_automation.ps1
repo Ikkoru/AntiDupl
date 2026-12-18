@@ -203,6 +203,14 @@ function Get-AdListItems($combo) {
     $ec = $combo.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
     $ec.Expand()
     $names = @(Wait-AdListItems $combo | ForEach-Object { $_.Current.Name })
+    # The first list read right after the dialog opens sometimes shows no
+    # items; opened a second time it does.
+    if ($names.Count -eq 0) {
+        try { $ec.Collapse() } catch {}
+        Start-Sleep -Milliseconds 500
+        $ec.Expand()
+        $names = @(Wait-AdListItems $combo | ForEach-Object { $_.Current.Name })
+    }
     try { $ec.Collapse() } catch {}
     Start-Sleep -Milliseconds 300
     $names
