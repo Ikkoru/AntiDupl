@@ -153,7 +153,7 @@ namespace AntiDupl.NET.WinForms
                 OnHighlightDifferenceChange();
         }
 
-        private bool m_highlightDifference = false;
+        private bool m_highlightDifference = true;
         public bool HighlightDifference
         {
             get
@@ -186,7 +186,7 @@ namespace AntiDupl.NET.WinForms
         }
 
 
-        private bool m_notHighlightIfFragmentsMoreThan = true;
+        private bool m_notHighlightIfFragmentsMoreThan = false;
         public bool NotHighlightIfFragmentsMoreThan
         {
             get
