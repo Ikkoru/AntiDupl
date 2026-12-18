@@ -7,6 +7,7 @@ Usage:
                           [--transformed]
                           [--images FILE] [--butteraugli-size N] [--frame N]
                           [--any-ratio] [--across] [--shifted] [--compare-hardlinks]
+                          [--hidden]
 
 DLL_DIR     folder holding AntiDupl.dll (e.g. bin\\Release of a build)
 USER_DIR    the engine's user folder (settings, image database); created if
@@ -54,6 +55,8 @@ SEARCH_DIR  folders to search (subfolders included), with compare-inside-one-
             gives what it gave before builds changed their defaults
 --across    compare images of different search folders only
 --compare-hardlinks  turns off "Do not compare hardlinked duplicates"
+--hidden    also searches hidden files and folders ("Search hidden
+            folders/files")
 --shifted   also search shifted copies ("Search shifted image dupls"; mean
             square and SSIM only)
 --paths     prints each image's full path instead of its file name
@@ -128,7 +131,8 @@ import time
 
 MAX_PATH_EX = 32768
 MAX_EXIF_SIZE = 260
-AD_OPTIONS_COMPARE, AD_OPTIONS_DEFECT, AD_OPTIONS_ADVANCED = 1, 2, 3
+AD_OPTIONS_SEARCH, AD_OPTIONS_COMPARE, AD_OPTIONS_DEFECT, AD_OPTIONS_ADVANCED = 0, 1, 2, 3
+SEARCH_HIDDEN_OFFSET = 4                        # adSearchOptions: system, hidden, ...
 AD_PATH_SEARCH = 0
 AD_FILE_RESULT, AD_FILE_IMAGE_DATA_BASE = 1, 3
 AD_LOCAL_ACTION_MISTAKE, AD_TARGET_SELECTED = 13, 1
@@ -401,6 +405,7 @@ def main():
     ap.add_argument("--across", action="store_true")
     ap.add_argument("--shifted", action="store_true")
     ap.add_argument("--compare-hardlinks", action="store_true")
+    ap.add_argument("--hidden", action="store_true")
     ap.add_argument("--paths", action="store_true")
     ap.add_argument("--tsv")
     ap.add_argument("--no-explain", action="store_true")
@@ -534,6 +539,11 @@ def main():
             sys.exit("this build has no pairs that align")
         if bytes(back) != bytes(cmp_buf):
             sys.exit("the core reset a compare option out of its range (the threshold goes to 50 at most)")
+        if a.hidden:
+            search_buf = (ctypes.c_byte * 256)()        # room for the file types any core has
+            core.adOptionsGet(h, AD_OPTIONS_SEARCH, search_buf)
+            ctypes.c_int32.from_buffer(search_buf, SEARCH_HIDDEN_OFFSET).value = 1
+            assert core.adOptionsSet(h, AD_OPTIONS_SEARCH, search_buf) == 0
         adv = AdvancedOptions()
         core.adOptionsGet(h, AD_OPTIONS_ADVANCED, ctypes.byref(adv))
         adv.reducedImageSize = a.size
