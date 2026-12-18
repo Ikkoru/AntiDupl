@@ -41,6 +41,7 @@ How far step 3's range reaches with each mark is measured by `tools/marks_range.
 | Delete-but-keep-metadata: what to carry over | **Missing tags only, including AI-generator data** (prompts, settings, workflows) |
 | Difference display | Sort correctly, keep the column narrow, never show `0.00` for a changed image: **`0.00` only for identical, anything in (0; 0.01] shows `0.01`**, otherwise 2 decimals |
 | Speed | Slower (even "decently") comparisons are fine |
+| What a default should favour (T99) | **Showing more.** Many new users never open Options unless they have to, so a default that sends them there beats one that hides duplicates without their knowing |
 
 ## Findings at a glance
 
