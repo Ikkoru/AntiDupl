@@ -1,0 +1,5 @@
+{
+  "about": "What a new user gets: the settings folder starts empty (settings.ps1 removes its settings, results and mistakes list, and keeps the image database), and the build writes its own defaults. For judging the defaults.",
+  "reset": true,
+  "profile": {}
+}

@@ -114,6 +114,15 @@ SEARCH_DIR  folders to search (subfolders included), with compare-inside-one-
             shows it. The file is read back at once, and the run fails
             unless it gives the same pairs, differences, plain
             differences, peak and tile readings
+--settings defaults|expanded  takes the options below from a settings set
+            (settings/<name>.json): defaults leaves them at the build's own
+            defaults, expanded sets them as that file does (the user's
+            settings without the options that leave pairs out). Each
+            option given on the command line still wins. Without
+            --settings the defaults above stay, so that commands written
+            earlier give what they gave: --size, --threshold, --algorithm,
+            --turbo, the ratio filter (--any-ratio), --max-size, --min-size.
+            The set's name goes to stderr.
 
 Prints one line per pair: difference with full precision, the 2-decimal value
 the UI shows, and the two file names; for a pair found as a rotated or mirrored
@@ -124,6 +133,7 @@ other, "aligns" for two there only because they align. Output is ASCII-only.
 """
 import argparse
 import ctypes
+import json
 import os
 import re
 import sys
@@ -167,6 +177,41 @@ DOUBLE_LAYOUTS = (compare_options(ctypes.c_double, shifted=True), compare_option
 # engine holds tells the layout; the search itself uses the former ones.
 CORE_DEFAULTS = ((8196, 1), (99999, 0))
 MINIMAL_IMAGE_SIZE_FORMER, MAXIMAL_IMAGE_SIZE_FORMER = 64, 8196
+# What a run without --settings uses for the options a set can take.
+FORMER = {"size": 32, "threshold": 1, "algorithm": 1, "turbo": 1, "ratio": 1,
+          "max_size": MAXIMAL_IMAGE_SIZE_FORMER, "min_size": MINIMAL_IMAGE_SIZE_FORMER}
+# A settings set's profile entries that a core search uses, and the option
+# each one fills; the set's other entries are the program's alone.
+SET_OPTIONS = {
+    "compareoptions/algorithmcomparing": ("algorithm", lambda v: ALGORITHMS[v.lower()]),
+    "compareoptions/thresholddifference": ("threshold", float),
+    "compareoptions/ratiocontrol": ("ratio", lambda v: 1 if v.lower() == "true" else 0),
+    "compareoptions/maximalimagesize": ("max_size", int),
+    "compareoptions/minimalimagesize": ("min_size", int),
+    "advancedoptions/reducedimagesize": ("size", int),
+    "advancedoptions/uselibjpegturbo": ("turbo", lambda v: 1 if v.lower() == "true" else 0),
+}
+# The program's names for the algorithms (AlgorithmComparing), lower case.
+ALGORITHMS = {name.lower(): number for name, number in
+              (("SquaredSum", 0), ("SSIM", 1), ("LocalColor", 3), ("Butteraugli", 4), ("ButteraugliAligned", 5))}
+
+
+def settings_options(name):
+    """The options a run takes from settings set name: {} for defaults
+    (the build's own), FORMER when no set is named."""
+    if name is None:
+        return dict(FORMER)
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings", name + ".json")
+    if not os.path.exists(path):
+        sys.exit(f"no settings set '{name}' ({path})")
+    with open(path, encoding="utf-8") as f:
+        spec = json.load(f)
+    out = {}
+    for key, value in spec.get("profile", {}).items():
+        if key.lower() in SET_OPTIONS:
+            option, convert = SET_OPTIONS[key.lower()]
+            out[option] = convert(str(value))
+    return out
 # Builds with Butteraugli (T12) have its working size after the algorithm,
 # in what is padding in the double layout of older builds.
 BUTTERAUGLI_SIZE_OFFSET, BUTTERAUGLI_SIZES = 52, (512, 768)  # the defaults builds have had
@@ -386,12 +431,12 @@ def main():
     ap.add_argument("dll_dir")
     ap.add_argument("user_dir")
     ap.add_argument("search_dir", nargs="+")
-    ap.add_argument("--size", type=int, default=32)
-    ap.add_argument("--threshold", type=float, default=1)
-    ap.add_argument("--turbo", type=int, default=1)
+    ap.add_argument("--size", type=int)
+    ap.add_argument("--threshold", type=float)
+    ap.add_argument("--turbo", type=int)
     ap.add_argument("--cache-mb", type=int)
     ap.add_argument("--cache-percent", type=int)
-    ap.add_argument("--algorithm", type=int, default=1)
+    ap.add_argument("--algorithm", type=int)
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--use-db", action="store_true")
     ap.add_argument("--details", action="store_true")
@@ -425,7 +470,17 @@ def main():
     ap.add_argument("--min-size", type=int)
     ap.add_argument("--filename-filter")
     ap.add_argument("--refresh-filter")
+    ap.add_argument("--settings", choices=("defaults", "expanded"))
     a = ap.parse_args()
+    # The command line's options win over the set's; what neither names is
+    # left as the engine has it (the build's defaults).
+    chosen = settings_options(a.settings)
+    for option in ("size", "threshold", "algorithm", "turbo", "max_size", "min_size"):
+        if getattr(a, option) is None and option in chosen:
+            setattr(a, option, chosen[option])
+    ratio = 0 if a.any_ratio else chosen.get("ratio")
+    if a.settings:
+        print(f"settings: {a.settings}", file=sys.stderr)
 
     real = os.path.normcase(os.path.join(os.environ.get("LOCALAPPDATA", ""), "AntiDupl.NET"))
     if os.path.normcase(os.path.abspath(a.user_dir)).startswith(real):
@@ -456,26 +511,31 @@ def main():
     core.adLoadW.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.c_wchar_p, ctypes.c_int32]
     core.adClear.argtypes = [ctypes.c_void_p, ctypes.c_int32]
     core.adResultApply.argtypes = [ctypes.c_void_p, ctypes.c_int32]
-    db_dir = os.path.join(os.path.abspath(a.user_dir), "images", f"{a.size}x{a.size}")
 
     h = core.adCreateW(os.path.abspath(a.user_dir))
     if not h:
         sys.exit("adCreateW failed")
     try:
         cmp_, cmp_buf = read_compare_options(core, h)
-        if isinstance(cmp_, INT_LAYOUTS) and a.threshold != int(a.threshold):
-            sys.exit("this build takes whole-percent thresholds only")
-        cmp_.thresholdDifference = a.threshold if isinstance(cmp_, DOUBLE_LAYOUTS) else int(a.threshold)
-        cmp_.algorithmComparing = a.algorithm
+        if a.threshold is not None:
+            if isinstance(cmp_, INT_LAYOUTS) and a.threshold != int(a.threshold):
+                sys.exit("this build takes whole-percent thresholds only")
+            cmp_.thresholdDifference = a.threshold if isinstance(cmp_, DOUBLE_LAYOUTS) else int(a.threshold)
+        if a.algorithm is not None:
+            cmp_.algorithmComparing = a.algorithm
         cmp_.compareInsideOneFolder = 1
         cmp_.compareInsideOneSearchPath = 0 if a.across else 1
         cmp_.checkOnEquality = 1
         cmp_.transformedImage = 1 if a.transformed else 0
-        # The former defaults unless asked otherwise, so that a build with
-        # the newer ones gives the same results for the same command.
-        cmp_.ratioControl = 0 if a.any_ratio else 1
-        cmp_.maximalImageSize = a.max_size if a.max_size is not None else MAXIMAL_IMAGE_SIZE_FORMER
-        cmp_.minimalImageSize = a.min_size if a.min_size is not None else MINIMAL_IMAGE_SIZE_FORMER
+        # Without --settings the former defaults unless asked otherwise, so
+        # that a build with the newer ones gives the same results for the
+        # same command (FORMER).
+        if ratio is not None:
+            cmp_.ratioControl = ratio
+        if a.max_size is not None:
+            cmp_.maximalImageSize = a.max_size
+        if a.min_size is not None:
+            cmp_.minimalImageSize = a.min_size
         if a.shifted:
             if not hasattr(cmp_, "shiftedImage"):
                 sys.exit("this build has no shifted search")
@@ -546,8 +606,10 @@ def main():
             assert core.adOptionsSet(h, AD_OPTIONS_SEARCH, search_buf) == 0
         adv = AdvancedOptions()
         core.adOptionsGet(h, AD_OPTIONS_ADVANCED, ctypes.byref(adv))
-        adv.reducedImageSize = a.size
-        adv.useLibJpegTurbo = a.turbo
+        if a.size is not None:
+            adv.reducedImageSize = a.size
+        if a.turbo is not None:
+            adv.useLibJpegTurbo = a.turbo
         adv.mistakeDataBase = 0
         adv.ignoreFrameWidth = a.frame
         if a.collect_threads is not None:
@@ -559,6 +621,8 @@ def main():
         if a.cache_percent is not None:
             adv.butteraugliCachePercent = a.cache_percent
         assert core.adOptionsSet(h, AD_OPTIONS_ADVANCED, ctypes.byref(adv)) == 0
+        db_dir = os.path.join(os.path.abspath(a.user_dir), "images",
+                              f"{adv.reducedImageSize}x{adv.reducedImageSize}")
         if a.cache_mb is not None or a.cache_percent is not None:
             back_adv = AdvancedOptions()
             core.adOptionsGet(h, AD_OPTIONS_ADVANCED, ctypes.byref(back_adv))

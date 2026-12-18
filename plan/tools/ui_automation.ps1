@@ -64,10 +64,66 @@ function Stop-AdStrays() {
     foreach ($p in $script:AdStarted) { if (-not $p.HasExited) { Stop-Process -Id $p.Id; "ended a leftover build ($($p.Id))" } }
 }
 
+# The settings set a check runs with (settings\<name>.json): the
+# environment's AD_SETTINGS, else expanded. A check that needs another
+# assigns $AdSettings after dot-sourcing this file.
+$script:AdSettings = if ($env:AD_SETTINGS) { $env:AD_SETTINGS } else { 'expanded' }
+
+# Puts a settings set into a settings folder, once: settings-set.txt in the
+# folder records it, so a check's own edits between two starts are kept
+# (-Again applies it anyway). A set that resets empties the folder's
+# settings, results and mistakes list; one with values applies them onto
+# the profile the build writes on its first start, which this starts and
+# closes once when the folder has none, since an option missing from the
+# profile would read as 0 or false, not as the build's default.
+function Initialize-AdSettings([string]$Exe, [string]$s, [string]$Set = $script:AdSettings, [switch]$Again) {
+    $file = Join-Path $PSScriptRoot "settings\$Set.json"
+    if (-not (Test-Path -LiteralPath $file)) { throw "no settings set '$Set' ($file)" }
+    $marker = Join-Path $s 'settings-set.txt'
+    if (-not $Again -and (Test-Path -LiteralPath $marker)) { return }
+    $spec = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+    $profilePath = Join-Path $s 'profiles\default.xml'
+    if ($spec.reset) {
+        $own = (Test-Path -LiteralPath (Join-Path $s 'CACHEDIR.TAG')) -or
+            ([IO.Path]::GetFullPath($s).StartsWith([IO.Path]::GetFullPath($env:TEMP), [StringComparison]::OrdinalIgnoreCase))
+        $settingsFiles = @('options.xml', 'mistakes.adm', 'profiles\default.xml', 'profiles\default.adr') |
+            ForEach-Object { Join-Path $s $_ } | Where-Object { Test-Path -LiteralPath $_ }
+        if ($settingsFiles -and -not $own) { throw "refusing to reset $s`: it holds settings and is neither in TEMP nor tagged CACHEDIR.TAG" }
+        foreach ($f in $settingsFiles) { Remove-Item -LiteralPath $f }
+    }
+    $names = @($spec.profile.PSObject.Properties)
+    if ($names) {
+        if (-not (Test-Path -LiteralPath $profilePath)) {
+            $p, $main = Start-AdBuild $Exe $s -NoSettings
+            Stop-AdBuild $p $main | Out-Host
+        }
+        $doc = New-Object Xml.XmlDocument
+        $doc.PreserveWhitespace = $true
+        $doc.Load($profilePath)
+        foreach ($n in $names) {
+            $section, $leaf = $n.Name -split '/', 2
+            # The profile holds each option twice, as a field and as a
+            # property with a capital, and both are read: set every match.
+            $hits = @($doc.DocumentElement.ChildNodes | Where-Object { $_.LocalName -ieq $section } |
+                ForEach-Object { $_.ChildNodes } | Where-Object { $_.LocalName -ieq $leaf })
+            if (-not $hits) { Write-Host "settings: '$($n.Name)' is not in this build's profile"; continue }
+            foreach ($h in $hits) { $h.InnerText = [string]$n.Value }
+        }
+        $w = New-Object Xml.XmlWriterSettings
+        $w.Encoding = New-Object Text.UTF8Encoding($false)
+        $writer = [Xml.XmlWriter]::Create($profilePath, $w)
+        try { $doc.Save($writer) } finally { $writer.Dispose() }
+    }
+    [IO.File]::WriteAllText($marker, "$Set`r`n")
+    Write-Host "settings: $Set"
+}
+
 # Starts the build with a scratch settings folder and waits for its main
-# window (the one with a tool bar). Returns @(process, main window).
-function Start-AdBuild([string]$Exe, [string]$s, [int]$TimeoutSeconds = 40) {
+# window (the one with a tool bar). Returns @(process, main window). The
+# folder gets the check's settings set first (Initialize-AdSettings).
+function Start-AdBuild([string]$Exe, [string]$s, [int]$TimeoutSeconds = 40, [switch]$NoSettings) {
     if (-not (Test-Path -LiteralPath $s -PathType Container)) { throw "no settings folder: $s" }
+    if (-not $NoSettings) { Initialize-AdSettings $Exe $s }
     $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"" -PassThru
     $script:AdStarted.Add($p)
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)

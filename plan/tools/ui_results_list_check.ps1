@@ -98,6 +98,7 @@ function Type-Text($h, [string]$text) {
 }
 
 try {
+    Initialize-AdSettings $Exe $s
     $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"", '-search', "`"$Folder`"", '-start' -PassThru
     $script:AdStarted.Add($p)
     $deadline = (Get-Date).AddSeconds(40); $main = $null

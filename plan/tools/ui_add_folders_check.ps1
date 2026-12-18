@@ -11,6 +11,7 @@ $gone = Join-Path $s 'listed'
 New-Item -ItemType Directory -Force $gone | Out-Null
 $failed = $true
 try {
+    Initialize-AdSettings $Exe $s
     $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"", '-search', "`"$gone`"" -PassThru
     $script:AdStarted.Add($p)
     Start-Sleep -Seconds 6

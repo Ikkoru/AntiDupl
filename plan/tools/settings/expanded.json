@@ -1,0 +1,18 @@
+{
+  "about": "The user's settings without their folders, and without the options that leave pairs out (the size limits, the ratio, size and type checks, pairs inside one folder or search path). For research and for testing a fix. Applied onto a profile the build wrote itself (settings.ps1): an option not named here keeps the build's default.",
+  "profile": {
+    "compareOptions/algorithmComparing": "SSIM",
+    "compareOptions/thresholdDifference": "1",
+    "compareOptions/ratioControl": "false",
+    "compareOptions/sizeControl": "false",
+    "compareOptions/typeControl": "false",
+    "compareOptions/minimalImageSize": "0",
+    "compareOptions/maximalImageSize": "99999",
+    "compareOptions/compareInsideOneFolder": "true",
+    "compareOptions/compareInsideOneSearchPath": "true",
+    "defectOptions/checkOnDefect": "false",
+    "advancedOptions/reducedImageSize": "128",
+    "advancedOptions/useLibJpegTurbo": "true",
+    "advancedOptions/undoQueueSize": "16"
+  }
+}
