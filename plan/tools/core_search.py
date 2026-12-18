@@ -48,15 +48,18 @@ SEARCH_DIR  folders to search (subfolders included), with compare-inside-one-
 --butteraugli-size N  longest side of the images Butteraugli compares
             (builds with T12 only; the build's default otherwise)
 --frame N   Ignore frame width in % (AntiDupl's 0 to 12; default 0)
---any-ratio leaves the core's default "same aspect ratio only" filter off, as
-            the user's settings do; crops and new canvases need it
+--any-ratio turns the "same aspect ratio only" filter off, as the user's
+            settings do; crops and new canvases need it. Without it the
+            filter is on, whatever the build's default, so that a command
+            gives what it gave before builds changed their defaults
 --across    compare images of different search folders only
 --compare-hardlinks  turns off "Do not compare hardlinked duplicates"
 --shifted   also search shifted copies ("Search shifted image dupls"; mean
             square and SSIM only)
 --paths     prints each image's full path instead of its file name
---max-size N  the largest side searched, in pixels (the core's default
-            8196 leaves taller images out; the user's settings say 99999)
+--max-size N  the largest side searched, in pixels (8196 when not given,
+            the core's former default, which leaves taller images out; the
+            user's settings say 99999)
 --alpha-ignored  turns off "Improve transparent image comparison": the
             colour under transparent pixels counts, as before the option
 --ignore-transparent  turns on "Ignore areas with transparency in both
@@ -99,8 +102,9 @@ SEARCH_DIR  folders to search (subfolders included), with compare-inside-one-
             search: files whose name matches R are left out
 --refresh-filter R  sets that filter after the search and refreshes the
             results, as Search > Refresh results does
---min-size N  the smallest side searched, in pixels (the core's default
-            leaves small images out; the user's settings say 1)
+--min-size N  the smallest side searched, in pixels (64 when not given,
+            the core's former default, which leaves small images out; the
+            user's settings say 1)
 --save-results FILE  saves the result list as an AntiDupl results file
             (.adr): saved as <profile>.adr in the profiles folder of a
             scratch settings folder, a build started with -s on that folder
@@ -154,7 +158,11 @@ def compare_options(threshold_type, shifted=False):
 # in the double layout, so there everything after it stays where it was.
 INT_LAYOUTS = (compare_options(ctypes.c_int32, shifted=True), compare_options(ctypes.c_int32))
 DOUBLE_LAYOUTS = (compare_options(ctypes.c_double, shifted=True), compare_options(ctypes.c_double))
-MAXIMAL_IMAGE_SIZE_DEFAULT = 8196
+# The core's defaults: the maximal image size and the aspect ratio filter,
+# as builds before and after the defaults' change set them. What a fresh
+# engine holds tells the layout; the search itself uses the former ones.
+CORE_DEFAULTS = ((8196, 1), (99999, 0))
+MINIMAL_IMAGE_SIZE_FORMER, MAXIMAL_IMAGE_SIZE_FORMER = 64, 8196
 # Builds with Butteraugli (T12) have its working size after the algorithm,
 # in what is padding in the double layout of older builds.
 BUTTERAUGLI_SIZE_OFFSET, BUTTERAUGLI_SIZES = 52, (512, 768)  # the defaults builds have had
@@ -162,16 +170,16 @@ BUTTERAUGLI_SIZE_OFFSET, BUTTERAUGLI_SIZES = 52, (512, 768)  # the defaults buil
 
 def read_compare_options(core, h):
     """The engine's compare options in the layout its build uses, told by
-    where the defaults land on a fresh engine: the maximal image size, and
-    the type filter off beside the aspect ratio filter on, which the shifted
-    flag moves. Also the buffer they are a view of: adOptionsSet gets the
+    where the defaults land on a fresh engine: the maximal image size and
+    the aspect ratio filter (either set of CORE_DEFAULTS), beside the type
+    filter off, which the shifted flag moves. Also the buffer they are a view of: adOptionsSet gets the
     buffer, so fields this script doesn't know keep the values the engine
     gave."""
     buf = (ctypes.c_byte * 128)()  # room for every layout, the core writes the whole struct
     core.adOptionsGet(h, AD_OPTIONS_COMPARE, buf)
     for cls in DOUBLE_LAYOUTS + INT_LAYOUTS:
         options = cls.from_buffer(buf)
-        if options.maximalImageSize == MAXIMAL_IMAGE_SIZE_DEFAULT and options.typeControl == 0 and options.ratioControl == 1:
+        if (options.maximalImageSize, options.ratioControl) in CORE_DEFAULTS and options.typeControl == 0:
             return options, buf
     sys.exit("unknown compare options layout")
 
@@ -458,12 +466,11 @@ def main():
         cmp_.compareInsideOneSearchPath = 0 if a.across else 1
         cmp_.checkOnEquality = 1
         cmp_.transformedImage = 1 if a.transformed else 0
-        if a.any_ratio:
-            cmp_.ratioControl = 0
-        if a.max_size is not None:
-            cmp_.maximalImageSize = a.max_size
-        if a.min_size is not None:
-            cmp_.minimalImageSize = a.min_size
+        # The former defaults unless asked otherwise, so that a build with
+        # the newer ones gives the same results for the same command.
+        cmp_.ratioControl = 0 if a.any_ratio else 1
+        cmp_.maximalImageSize = a.max_size if a.max_size is not None else MAXIMAL_IMAGE_SIZE_FORMER
+        cmp_.minimalImageSize = a.min_size if a.min_size is not None else MINIMAL_IMAGE_SIZE_FORMER
         if a.shifted:
             if not hasattr(cmp_, "shiftedImage"):
                 sys.exit("this build has no shifted search")
