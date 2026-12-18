@@ -1152,10 +1152,13 @@ namespace AntiDupl.NET.WinForms
             m_ratioControlCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality &&
               !m_newCoreOptions.compareOptions.sizeControl;
             m_thresholdDifferenceLabeledComboBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
-            m_butteraugliSizeLabeledComboBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality &&
+            // Not greyed out for the other algorithms: its label names the
+            // algorithm, like the normalized size's beside it, which stays
+            // enabled for Butteraugli.
+            m_butteraugliSizeLabeledComboBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
+            m_butteraugliExplainedCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality &&
               IsButteraugli(m_newCoreOptions.compareOptions.algorithmComparing);
-            m_butteraugliExplainedCheckBox.Enabled = m_butteraugliSizeLabeledComboBox.Enabled;
-            m_butteraugliPeakCheckBox.Enabled = m_butteraugliSizeLabeledComboBox.Enabled;
+            m_butteraugliPeakCheckBox.Enabled = m_butteraugliExplainedCheckBox.Enabled;
             m_tileMarksCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
             m_tilePairsCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality &&
               m_newCoreOptions.compareOptions.tileMarks;
