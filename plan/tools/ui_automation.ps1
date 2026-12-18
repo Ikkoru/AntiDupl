@@ -152,14 +152,17 @@ function Expand-AdWindow($window) {
 
 # Closes the program as the user would; ends it by its process id if it
 # doesn't close within the timeout, and says so.
-function Stop-AdBuild($p, $main, [int]$TimeoutSeconds = 15) {
+function Stop-AdBuild($p, $main, [int]$TimeoutSeconds = 40) {
     # A WM_CLOSE right after a list was used is sometimes lost (seen after
-    # choosing in the tool bar's list), so it goes again once.
+    # choosing in the tool bar's list), so it goes again once. A first
+    # start can take over 20 s to exit after its window has gone: a
+    # shorter wait kills it while it still writes its files.
     $h = [IntPtr]$main.Current.NativeWindowHandle
     [AdUiNative]::PostMessage($h, 0x0010, [IntPtr]0, [IntPtr]0) | Out-Null # WM_CLOSE
     if (-not $p.WaitForExit(5000)) { [AdUiNative]::PostMessage($h, 0x0010, [IntPtr]0, [IntPtr]0) | Out-Null }
     if (-not $p.WaitForExit($TimeoutSeconds * 1000)) {
-        $env:AD_UI_STUCK_PICTURE -and (Save-AdWindowPicture $main $env:AD_UI_STUCK_PICTURE) | Out-Null
+        # The window may be gone already, the process still exiting.
+        if ($env:AD_UI_STUCK_PICTURE) { try { Save-AdWindowPicture $main $env:AD_UI_STUCK_PICTURE } catch {} }
         Stop-Process -Id $p.Id; "did not close; ended by process id"
     }
 }

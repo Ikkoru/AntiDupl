@@ -38,13 +38,21 @@ try {
         try {
             $message = @(Get-AdWindows $p) |
                 Where-Object { $_.Current.ControlType -eq $CT::Window } | Where-Object {
-                    @($_.FindAll($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::Text)) |
+                    # The message box's text shows as a Text or as a Pane.
+                    @($_.FindAll($TS::Descendants, [Windows.Automation.Condition]::TrueCondition) |
                         Where-Object { $_.Current.Name -like '*belongs to the AntiDupl*' }).Count -gt 0
                 } | Select-Object -First 1
         } catch {}
     }
     Check 'a message says the profile belongs to the release' ($null -ne $message)
-    if ($message) { Send-AdButton $message 'OK' }
+    # Its OK button may show as a Pane too; a box with only OK takes
+    # WM_CLOSE as OK.
+    if ($message) {
+        $ok = @($message.FindAll($TS::Descendants, (New-AdCondition $AE::NameProperty 'OK'))) |
+            Where-Object { $_.Current.NativeWindowHandle } | Select-Object -First 1
+        if ($ok) { [AdUiNative]::PostMessage([IntPtr]$ok.Current.NativeWindowHandle, 0x00F5, [IntPtr]0, [IntPtr]0) | Out-Null } # BM_CLICK
+        else { [AdUiNative]::PostMessage([IntPtr]$message.Current.NativeWindowHandle, 0x0010, [IntPtr]0, [IntPtr]0) | Out-Null } # WM_CLOSE
+    }
     $main = $null
     $deadline = (Get-Date).AddSeconds(30)
     while (-not $main -and (Get-Date) -lt $deadline) {
@@ -55,7 +63,7 @@ try {
                 Select-Object -First 1
         } catch {}
     }
-    Stop-AdBuild $p $main
+    if ($main) { Stop-AdBuild $p $main } else { Check 'the main window opens' $false }
     $saved = ([xml](Get-Content -LiteralPath (Join-Path $settings 'options.xml') -Raw -Encoding utf8)).SelectSingleNode('//coreOptionsFileName').InnerText
     Check "options.xml now names this folder's profile ($saved)" ($saved -eq (Join-Path $settings 'profiles\default.xml'))
     Check "the release's profile is unchanged" ((Get-FileHash -LiteralPath $releaseProfile).Hash -eq $before)
