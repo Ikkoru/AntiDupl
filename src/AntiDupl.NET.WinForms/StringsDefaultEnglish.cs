@@ -203,7 +203,7 @@ namespace AntiDupl.NET.WinForms
             s.SearchExecuterForm_AlignedPlan = "crops down to ~{0}, ~{1} total";
             s.SearchExecuterForm_Aligning = "Finding crops down to ~{0}: ~{1} left";
             s.SearchExecuterForm_Stopped = "Stopping of search";
-            s.SearchExecuterForm_ResultLimitMessage = "The search stopped at {0} results, the limit set in {1} > {2} > {3}, so it may have missed more duplicates. Raise the limit and search again to find them.";
+            s.SearchExecuterForm_ResultLimitMessage = "The search stopped at {0} results, due to {1} > {2} > {3}.\nRaise the limit and search again in case it missed more duplicates.";
             s.SearchExecuterForm_MinimizeToTaskbarButton_Text = "Minimize";
             s.SearchExecuterForm_MinimizeToSystrayButton_Text = "Background Mode";
 
