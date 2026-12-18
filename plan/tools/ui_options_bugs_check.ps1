@@ -81,12 +81,12 @@ try {
     Open-Page $dialog 'Image Difftool'
     $path = Get-Text (Get-Edit $dialog $DiffPathLabel)
     $edit = Get-Edit $dialog $DiffPathLabel
-    Set-Text $edit 'C:\no such tool.exe'
+    Set-Text $edit 'no such tool.exe'
     # A key released in the box, as typing ends: a build whose box reports
     # changes only on a key release then takes the text as typed.
     [AdUiNative]::PostMessage([IntPtr]$edit.Current.NativeWindowHandle, 0x0101, [IntPtr]0x23, [IntPtr]0xC0000001) | Out-Null # WM_KEYUP, End
     Start-Sleep -Milliseconds 400
-    Check 'the difftool path took the text' (Get-Text (Get-Edit $dialog $DiffPathLabel)) 'C:\no such tool.exe'
+    Check 'the difftool path took the text' (Get-Text (Get-Edit $dialog $DiffPathLabel)) 'no such tool.exe'
     Check 'difftool path changed alone: OK can be pressed' (Get-OkEnabled $dialog) 'True'
     Close-Dialog $dialog 'Cancel'
 
