@@ -1152,18 +1152,16 @@ namespace AntiDupl.NET.WinForms
             m_ratioControlCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality &&
               !m_newCoreOptions.compareOptions.sizeControl;
             m_thresholdDifferenceLabeledComboBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
-            // Not greyed out for the other algorithms: its label names the
-            // algorithm, like the normalized size's beside it, which stays
-            // enabled for Butteraugli.
+            // Not greyed out for the other algorithms: each label names its
+            // algorithm, like the normalized size's, which stays enabled for
+            // Butteraugli.
             m_butteraugliSizeLabeledComboBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
-            m_butteraugliExplainedCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality &&
-              IsButteraugli(m_newCoreOptions.compareOptions.algorithmComparing);
-            m_butteraugliPeakCheckBox.Enabled = m_butteraugliExplainedCheckBox.Enabled;
+            m_butteraugliExplainedCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
+            m_butteraugliPeakCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
             m_tileMarksCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
             m_tilePairsCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality &&
               m_newCoreOptions.compareOptions.tileMarks;
-            m_alignedPairsCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality &&
-              m_newCoreOptions.compareOptions.algorithmComparing == AlgorithmComparing.ButteraugliAligned;
+            m_alignedPairsCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
             m_compareInsideOneFolderCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
             m_compareInsideOneSearchPathCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
             m_skipHardlinksCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
