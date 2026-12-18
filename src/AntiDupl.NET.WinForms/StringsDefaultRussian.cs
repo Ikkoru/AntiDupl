@@ -203,6 +203,7 @@ namespace AntiDupl.NET.WinForms
             s.SearchExecuterForm_AlignedPlan = "фрагменты от ~{0}, всего ~{1}";
             s.SearchExecuterForm_Aligning = "Поиск фрагментов от ~{0}: осталось ~{1}";
             s.SearchExecuterForm_Stopped = "Остановка поиска";
+            s.SearchExecuterForm_ResultLimitMessage = "Поиск остановился на {0} результатах, пределе из {1} > {2} > {3}, поэтому мог пропустить другие дубликаты. Чтобы найти их, увеличьте предел и повторите поиск.";
             s.SearchExecuterForm_MinimizeToTaskbarButton_Text = "Свернуть";
             s.AlignedMemoryForm_Text = "Недостаточно памяти для самых малых фрагментов";
             s.AlignedMemoryForm_Size = "Размер поиска: {0:N0} файлов.";

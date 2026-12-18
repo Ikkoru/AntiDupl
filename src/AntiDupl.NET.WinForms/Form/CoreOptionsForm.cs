@@ -177,6 +177,9 @@ namespace AntiDupl.NET.WinForms
         private CoreOptions m_newCoreOptions;
         private CoreOptions m_defaultCoreOptions;
         private ResultsOptions m_oldResultsOptions;
+        // Switching the algorithm remembers thresholds as it goes; Cancel
+        // puts these back.
+        private List<ThresholdChoice> m_oldThresholdChoices;
         private bool m_accepted = false;
 
         private Button m_okButton;
@@ -298,6 +301,7 @@ namespace AntiDupl.NET.WinForms
             m_defaultCoreOptions = new CoreOptions(m_core, m_options.onePath); //default options
             m_oldResultsOptions = m_options.resultsOptions.Clone();
             m_newShowScaleMarks = m_options.resultsOptions.ShowScaleMarks;
+            m_oldThresholdChoices = ThresholdChoice.Clone(m_options.thresholdChoices);
             InitializeComponent();
             ThemeColors.Apply(this);
             UpdateStrings();
@@ -710,13 +714,13 @@ namespace AntiDupl.NET.WinForms
             highlightTableLayoutPanel.Controls.Add(m_maxFragmentsForHighlightLabeledIntegerEdit, 0, 6);
 
             m_amountOfFragmentsOnXLabeledIntegerEdit = new LabeledIntegerEdit(COMBO_BOX_WIDTH, COMBO_BOX_HEIGHT, OnHighlightChanged);
-            m_amountOfFragmentsOnXLabeledIntegerEdit.Min = 0;
+            m_amountOfFragmentsOnXLabeledIntegerEdit.Min = 1;
             m_amountOfFragmentsOnXLabeledIntegerEdit.Max = 100;
             m_amountOfFragmentsOnXLabeledIntegerEdit.Value = m_options.resultsOptions.AmountOfFragmentsOnX;
             highlightTableLayoutPanel.Controls.Add(m_amountOfFragmentsOnXLabeledIntegerEdit, 0, 7);
 
             m_amountOfFragmentsOnYLabeledIntegerEdit = new LabeledIntegerEdit(COMBO_BOX_WIDTH, COMBO_BOX_HEIGHT, OnHighlightChanged);
-            m_amountOfFragmentsOnYLabeledIntegerEdit.Min = 0;
+            m_amountOfFragmentsOnYLabeledIntegerEdit.Min = 1;
             m_amountOfFragmentsOnYLabeledIntegerEdit.Max = 100;
             m_amountOfFragmentsOnYLabeledIntegerEdit.Value = m_options.resultsOptions.AmountOfFragmentsOnY;
             highlightTableLayoutPanel.Controls.Add(m_amountOfFragmentsOnYLabeledIntegerEdit, 0, 8);
@@ -801,6 +805,7 @@ namespace AntiDupl.NET.WinForms
                 m_options.resultsOptions.IgnoreCompressionNoise = m_ignoreCompressionNoiseCheckBox.Checked;
                 m_options.resultsOptions.PerceptualDifferenceThreshold = m_perceptualThresholdValue.Value;
                 UpdateHighlightItemsEnabling();
+                UpdateOkButton();
                 m_options.resultsOptions.RaiseEventOnHighlightDifferenceChange();
             }
         }
@@ -986,12 +991,51 @@ namespace AntiDupl.NET.WinForms
             m_newCoreOptions.advancedOptions.butteraugliCachePercent = m_butteraugliCachePercentLabeledIntegerEdit.Value;
             m_newCoreOptions.advancedOptions.ignoreFrameWidth = m_ignoreFrameWidthLabeledComboBox.SelectedValue;
             m_newCoreOptions.advancedOptions.useLibJpegTurbo = m_useLibJpegTurboCheckBox.Checked;
+        }
 
+        // The settings of the program rather than of the core that the dialog
+        // shows: written only on OK, so that Cancel keeps the old ones.
+        private void SetProgramOptions()
+        {
             m_options.imageDiffExecutablePath = m_imageDiffExecutablePathLabeledStringEdit.Value;
             m_options.imageDiffExecutableArguments = m_imageDiffExecutableArgumentsLabeledStringEdit.Value;
             m_options.imageDiff2ExecutablePath = m_imageDiff2ExecutablePathLabeledStringEdit.Value;
             m_options.imageDiff2ExecutableArguments = m_imageDiff2ExecutableArgumentsLabeledStringEdit.Value;
             m_options.rememberThresholds = m_rememberThresholdsCheckBox.Checked;
+        }
+
+        private bool ProgramOptionsChanged()
+        {
+            return m_options.imageDiffExecutablePath != m_imageDiffExecutablePathLabeledStringEdit.Value ||
+                m_options.imageDiffExecutableArguments != m_imageDiffExecutableArgumentsLabeledStringEdit.Value ||
+                m_options.imageDiff2ExecutablePath != m_imageDiff2ExecutablePathLabeledStringEdit.Value ||
+                m_options.imageDiff2ExecutableArguments != m_imageDiff2ExecutableArgumentsLabeledStringEdit.Value ||
+                m_options.rememberThresholds != m_rememberThresholdsCheckBox.Checked;
+        }
+
+        // The highlight settings apply while the dialog is open, so they are
+        // compared with those it opened with.
+        private bool HighlightChanged()
+        {
+            ResultsOptions a = m_oldResultsOptions, b = m_options.resultsOptions;
+            return a.HighlightDifference != b.HighlightDifference ||
+                a.DifferenceThreshold != b.DifferenceThreshold ||
+                a.NotHighlightIfFragmentsMoreThan != b.NotHighlightIfFragmentsMoreThan ||
+                a.NotHighlightMaxFragments != b.NotHighlightMaxFragments ||
+                a.HighlightAllDifferences != b.HighlightAllDifferences ||
+                a.MaxFragmentsForHighlight != b.MaxFragmentsForHighlight ||
+                a.AmountOfFragmentsOnX != b.AmountOfFragmentsOnX ||
+                a.AmountOfFragmentsOnY != b.AmountOfFragmentsOnY ||
+                a.NormalizedSizeOfImage != b.NormalizedSizeOfImage ||
+                a.PenThickness != b.PenThickness ||
+                a.IgnoreCompressionNoise != b.IgnoreCompressionNoise ||
+                a.PerceptualDifferenceThreshold != b.PerceptualDifferenceThreshold;
+        }
+
+        private void UpdateOkButton()
+        {
+            m_okButton.Enabled = !m_oldCoreOptions.Equals(m_newCoreOptions) || ProgramOptionsChanged() || HighlightChanged() ||
+                m_newShowScaleMarks != m_options.resultsOptions.ShowScaleMarks;
         }
 
         private void UpdateStrings()
@@ -1129,7 +1173,10 @@ namespace AntiDupl.NET.WinForms
               m_newCoreOptions.searchOptions.PSD ||
               m_newCoreOptions.searchOptions.DDS ||
               m_newCoreOptions.searchOptions.TGA ||
-              m_newCoreOptions.searchOptions.WEBP))
+              m_newCoreOptions.searchOptions.WEBP ||
+              m_newCoreOptions.searchOptions.HEIF ||
+              m_newCoreOptions.searchOptions.AVIF ||
+              m_newCoreOptions.searchOptions.JXL))
             {
                 m_inited = false;
                 m_newCoreOptions.searchOptions.JPEG = true;
@@ -1137,8 +1184,7 @@ namespace AntiDupl.NET.WinForms
                 m_inited = true;
             }
 
-            m_okButton.Enabled = !m_oldCoreOptions.Equals(m_newCoreOptions) ||
-                m_newShowScaleMarks != m_options.resultsOptions.ShowScaleMarks;
+            UpdateOkButton();
             m_setDefaultButton.Enabled = !m_defaultCoreOptions.Equals(m_newCoreOptions);
 
             m_transformedImageCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
@@ -1274,6 +1320,7 @@ namespace AntiDupl.NET.WinForms
         private void OnOkButtonClick(object sender, EventArgs e)
         {
             SetOptions();
+            SetProgramOptions();
             m_newCoreOptions.CopyTo(ref m_oldCoreOptions);
             m_oldCoreOptions.Validate(m_core, m_options.onePath);
             m_options.resultsOptions.ShowScaleMarks = m_newShowScaleMarks;
@@ -1296,6 +1343,7 @@ namespace AntiDupl.NET.WinForms
         {
             if (!m_accepted)
             {
+                m_options.thresholdChoices = m_oldThresholdChoices;
                 m_oldResultsOptions.CopyHighlightTo(m_options.resultsOptions);
                 m_options.resultsOptions.RaiseEventOnHighlightDifferenceChange();
             }
