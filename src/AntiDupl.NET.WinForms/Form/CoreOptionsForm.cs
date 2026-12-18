@@ -971,9 +971,46 @@ namespace AntiDupl.NET.WinForms
         // labelled list or number box is a panel of two controls.
         private void SetToolTip(Control control, string text)
         {
+            SetWrappedToolTip(control, WrapToolTip(text));
+        }
+
+        private void SetWrappedToolTip(Control control, string text)
+        {
             m_toolTip.SetToolTip(control, text);
             foreach (Control child in control.Controls)
-                SetToolTip(child, text);
+                SetWrappedToolTip(child, text);
+        }
+
+        // A tooltip shows each line of its text whole, as wide as the screen
+        // allows, so a text's longer lines are broken at spaces here. The
+        // text's own line breaks stay.
+        private const int TOOLTIP_LINE_LENGTH = 70;
+
+        private static string WrapToolTip(string text)
+        {
+            StringBuilder wrapped = new StringBuilder();
+            foreach (string line in text.Replace("\r\n", "\n").Split('\n'))
+            {
+                if (wrapped.Length > 0)
+                    wrapped.Append("\r\n");
+                int length = 0;
+                foreach (string word in line.Split(' '))
+                {
+                    if (length > 0 && length + 1 + word.Length > TOOLTIP_LINE_LENGTH)
+                    {
+                        wrapped.Append("\r\n");
+                        length = 0;
+                    }
+                    else if (length > 0)
+                    {
+                        wrapped.Append(' ');
+                        length++;
+                    }
+                    wrapped.Append(word);
+                    length += word.Length;
+                }
+            }
+            return wrapped.ToString();
         }
 
         private void UpdateToolTips(Strings s)
