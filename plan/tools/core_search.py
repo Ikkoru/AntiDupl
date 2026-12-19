@@ -190,6 +190,7 @@ SET_OPTIONS = {
     "compareoptions/minimalimagesize": ("min_size", int),
     "advancedoptions/reducedimagesize": ("size", int),
     "advancedoptions/uselibjpegturbo": ("turbo", lambda v: 1 if v.lower() == "true" else 0),
+    "compareoptions/butterauglisize": ("butteraugli_size", int),
 }
 # The program's names for the algorithms (AlgorithmComparing), lower case.
 ALGORITHMS = {name.lower(): number for name, number in
@@ -475,7 +476,7 @@ def main():
     # The command line's options win over the set's; what neither names is
     # left as the engine has it (the build's defaults).
     chosen = settings_options(a.settings)
-    for option in ("size", "threshold", "algorithm", "turbo", "max_size", "min_size"):
+    for option in ("size", "threshold", "algorithm", "turbo", "max_size", "min_size", "butteraugli_size"):
         if getattr(a, option) is None and option in chosen:
             setattr(a, option, chosen[option])
     ratio = 0 if a.any_ratio else chosen.get("ratio")

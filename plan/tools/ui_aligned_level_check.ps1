@@ -25,9 +25,10 @@
 #   ui_aligned_level_check.ps1 -Exe <exe> -s <new scratch folder> -Many <folder> [-Shots <folder>]
 param([string]$Exe, [string]$s, [string]$Many, [string]$Shots)
 . (Join-Path $PSScriptRoot 'ui_automation.ps1')
-# The steps need the lightest level to fit in the memory free. The
-# expanded set's reduced size of 128 leaves about 1 GB less free with a
-# -Many of 60,000 pictures, and (4) then gets the memory warning.
+# The steps need the lightest level to fit in the memory free, which the
+# expanded set, a copy of the user's profile, need not leave: a normalized
+# image size (Options > Advanced) of 128 leaves about 1 GB less free with
+# a -Many of 60,000 pictures, and (4) then gets the memory warning.
 $AdSettings = 'defaults'
 $Aligned = 'Aligned perceptual (crops, shifts)'
 $Auto = 'Auto: limited by memory and time'
