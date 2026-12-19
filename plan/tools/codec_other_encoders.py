@@ -55,7 +55,7 @@ import codec_header  # noqa: E402
 
 ENDINGS = (".webp", ".avif", ".heic", ".heif")
 COLS = ["path", "bytes", "read", "format", "lossless", "quantiser", "segments", "varies", "chroma", "own",
-        "tool", "version", "codec", "setting", "source", "set"]
+        "matrix", "deltas", "tool", "version", "codec", "setting", "source", "set"]
 
 
 def expected(tool, codec, setting):
@@ -79,7 +79,9 @@ def one(job):
     if r:
         row.update(read=1, format=r["format"], lossless=int(r["lossless"]), quantiser=round(r["quantiser"], 2),
                    segments=" ".join(str(s) for s in r["segments"]), varies=int(bool(r.get("varies"))),
-                   chroma=r.get("chroma", ""), own="" if r["own"] is None else r["own"])
+                   chroma=r.get("chroma", ""), own="" if r["own"] is None else r["own"],
+                   matrix="" if r.get("matrix") is None else r["matrix"],
+                   deltas=" ".join(str(d) for d in r.get("deltas", []) if any(r.get("deltas", []))))
     return row
 
 
@@ -220,6 +222,29 @@ def jpeg_equal(curve, value):
     return points[-1][0]
 
 
+def program_tables(path):
+    """What the program takes each format's number to be worth as a JPEG:
+    the tables of CoreImageInfo.cs, as (number, JPEG quality) points."""
+    import re
+    text = open(path, encoding="utf-8").read()
+    tables = {}
+    for name, fmt in (("WEBP", "webp"), ("AVIF", "avif"), ("HEIC", "heic")):
+        v = [int(x) for x in re.search(name + r"_AS_JPEG = \{([^}]*)\}", text).group(1).split(",")]
+        tables[fmt] = list(zip(v[::2], v[1::2]))
+    return tables
+
+
+def flavour(r):
+    """What of a file's making the headers show beyond the number: the
+    chroma layout, and for an AVIF whether the encoder shaped its steps
+    (a quantiser matrix with a quantiser of its own per block, libaom's
+    tuning for still pictures) or took flat ones."""
+    if r["format"] != "avif":
+        return ""
+    layout = {"11": "4:4:4", "22": "4:2:0", "21": "4:2:2"}.get(r["chroma"], r["chroma"])
+    return layout + (" shaped" if r["matrix"] != "" and r["varies"] == "1" else " blocks differ" if r["varies"] == "1" else "")
+
+
 def measured(a, rows):
     with open(a.scores, encoding="utf-8") as f:
         scores = [r for r in csv.DictReader(f, delimiter="\t") if r["ssimulacra2"]]
@@ -230,27 +255,50 @@ def measured(a, rows):
             curves.setdefault(key, []).append((int(q), float(r["ssimulacra2"])))
         else:
             by_path[r["path"]] = float(r["ssimulacra2"])
-    groups, versions = {}, {}
+    program = program_tables(a.program) if a.program else {}
+    groups, sources = {}, {}
     for r in rows:
         if r["path"] in by_path and r["own"] != "":
-            equal = jpeg_equal(curves[r["set"] + "/" + r["source"]], by_path[r["path"]])
-            key = (r["format"], r["tool"], r["codec"].split("-")[0], r["setting"])
-            groups.setdefault(key, []).append((int(r["own"]), by_path[r["path"]], equal, r["set"]))
-            versions.setdefault(key, {}).setdefault(r["version"], []).append(equal)
-    print("\nAgainst the source: files, the number read (median), SSIMULACRA2 (median), the 4:4:4 JPEG quality "
-          "as close to the source (10th percentile / median / 90th), and its median per set")
+            source = r["set"] + "/" + r["source"]
+            equal = jpeg_equal(curves[source], by_path[r["path"]])
+            key = (r["format"], r["tool"], r["codec"].split("-")[0], r["setting"], flavour(r))
+            groups.setdefault(key, []).append((r["version"], source, equal, r["set"], int(r["own"])))
+            sources.setdefault((r["format"], key[:4]), set()).add(source)
+    # A tool that cropped some sources has no file of them: only sources
+    # every tool of the format has a file of are compared.
+    common = {}
+    for (fmt, _), found in sources.items():
+        common[fmt] = common[fmt] & found if fmt in common else set(found)
+    print("\nAgainst the source, over the sources every tool of the format has a file of ("
+          + ", ".join(f"{fmt} {len(c)}" for fmt, c in sorted(common.items())) + "): per tool, setting, what the "
+          "headers show and the number read (median), the versions, the files, the 4:4:4 JPEG quality as close "
+          "to the source (10th percentile / median / 90th), its median per set, and what the program takes the "
+          "number for")
     for key, found in sorted(groups.items()):
-        equal = sorted(e for _, _, e, _ in found)
+        found = [f for f in found if f[1] in common[key[0]]]
+        if not found:
+            continue
+        equal = sorted(f[2] for f in found)
+        own = statistics.median(f[4] for f in found)
         tenth = statistics.quantiles(equal, n=10) if len(equal) > 1 else [equal[0]] * 9
-        sets = sorted({s for _, _, _, s in found})
-        per_set = ", ".join(f"{s} {statistics.median(e for _, _, e, t in found if t == s):.0f}" for s in sets)
-        print(f"  {key[0]:5} {key[1]:9} {key[2]:11} {key[3]:8} {len(found):5}  {statistics.median(o for o, _, _, _ in found):5g}"
-              f"  {statistics.median(v for _, v, _, _ in found):6.1f}  {tenth[0]:3.0f} / {statistics.median(equal):3.0f} / {tenth[8]:3.0f}"
-              f"   {per_set}")
-    print("\nAgainst the source, by version: the median JPEG quality as close")
-    order = lambda kv: [int(p) if p.isdigit() else 0 for p in kv[0].split(".")]  # noqa: E731
-    for key, found in sorted(versions.items()):
-        print("  " + " ".join(key) + "  " + ", ".join(f"{v}: {statistics.median(e):.0f}" for v, e in sorted(found.items(), key=order)))
+        per_set = ", ".join(f"{s} {statistics.median(f[2] for f in found if f[3] == s):.0f}"
+                            for s in sorted({f[3] for f in found}))
+        order = lambda v: [int(p) if p.isdigit() else 0 for p in v.split(".")]  # noqa: E731
+        versions = sorted({f[0] for f in found}, key=order)
+        span = versions[0] if len(versions) == 1 else f"{versions[0]} to {versions[-1]}"
+        taken = f"{along(program[key[0]], own):.0f}" if key[0] in program else ""
+        print(f"  {key[0]:5} {key[1]:9} {key[2]:9} {key[3]:8} {key[4]:20} {own:3g}  {span:18} {len(found):4}  "
+              f"{tenth[0]:3.0f} / {statistics.median(equal):3.0f} / {tenth[8]:3.0f}   {per_set:34} {taken}")
+
+
+def along(points, x):
+    """Along the points in order of x, level beyond their ends."""
+    if x <= points[0][0]:
+        return points[0][1]
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        if x <= x1:
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return points[-1][1]
 
 
 def spread(values):
@@ -354,6 +402,7 @@ def main():
     r.add_argument("table")
     r.add_argument("--list", type=int, default=40, help="how many unread files to name")
     r.add_argument("--scores", help="the table score wrote, for the part measured against the sources")
+    r.add_argument("--program", help="the checkout's CoreImageInfo.cs, to set its tables beside the measured values")
     m = sub.add_parser("score")
     m.add_argument("folder")
     m.add_argument("table")

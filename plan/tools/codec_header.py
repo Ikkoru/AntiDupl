@@ -506,13 +506,17 @@ def av1_tiles(b, s, width, height):
 
 
 def av1_blocks_differ(b, s, base):
-    """Whether blocks may be coded at another quantiser than base_q_idx:
-    a segment with a quantiser of its own, or a delta sent per superblock.
-    Read from where the frame header's quantiser deltas end; a header cut
-    short says no."""
+    """(whether blocks may be coded at another quantiser than base_q_idx:
+    a segment with a quantiser of its own, or a delta sent per superblock;
+    the luma quantiser matrix's level 0-15, None for flat steps: a lower
+    level takes the high frequencies in coarser steps than base_q_idx
+    says). Read from where the frame header's quantiser deltas end; a
+    header cut short says (False, None)."""
+    matrix = None
     try:
         if b.u(1):  # quantiser matrices
-            b.u(8 + (4 if s["separate_delta"] else 0))
+            matrix = b.u(4)
+            b.u(4 + (4 if s["separate_delta"] else 0))
         differ = False
         if b.u(1):  # segmentation; an intra frame always sends its data
             for _ in range(8):
@@ -520,14 +524,14 @@ def av1_blocks_differ(b, s, base):
                     if b.u(1):
                         value = b.u(bits + signed)
                         differ = differ or (bits == 8 and value != 0)
-        return differ or bool(base > 0 and b.u(1))
+        return differ or bool(base > 0 and b.u(1)), matrix
     except ValueError:
-        return False
+        return False, matrix
 
 
 def av1_frame(b, s):
-    """(base_q_idx, whether the frame is lossless, whether blocks may
-    differ from it)."""
+    """(base_q_idx, whether the frame is lossless, av1_blocks_differ's
+    two, the luma DC step's and the chroma steps' offsets from it)."""
     screen = s["screen"]
     if s["reduced"]:
         update = not b.u(1)
@@ -589,7 +593,7 @@ def av1_frame(b, s):
     if not s["mono"]:
         different = b.u(1) if s["separate_delta"] else 0
         deltas += [delta() for _ in range(4 if different else 2)]
-    return base, base == 0 and not any(deltas), av1_blocks_differ(b, s, base)
+    return (base, base == 0 and not any(deltas)) + av1_blocks_differ(b, s, base) + (deltas,)
 
 
 def av1(config, data):
@@ -600,13 +604,13 @@ def av1(config, data):
                 sequence = av1_sequence(Bits(payload))
             elif kind in (3, 6) and sequence:
                 q = av1_frame(Bits(payload), sequence)
-                return q and (q[0], q[1], sequence, q[2])
+                return q and (q[0], q[1], sequence) + q[2:]
     return None
 
 
 def picture(data):
     """An AVIF or HEIC file."""
-    found, varies, lossless, chroma, name = [], False, True, 0, None
+    found, varies, lossless, chroma, name, extra = [], False, True, 0, None, {}
     for kind, payload, used in items(data)[:64]:
         if kind == b"hvc1" and b"hvcC" in used:
             q = hevc(used[b"hvcC"], payload)
@@ -623,6 +627,7 @@ def picture(data):
                 return None
             found.append(q[0])
             varies = varies or q[3]
+            extra = {"matrix": q[4], "deltas": q[5]}
             # The same pixels take the picture's own colours coded
             # without a loss: an RGB picture's other matrices round.
             lossless = lossless and q[1] and (q[2]["identity"] or q[2]["mono"])
@@ -630,7 +635,7 @@ def picture(data):
     if not found:
         return None
     return {"format": name, "lossless": lossless, "quantiser": sum(found) / len(found), "segments": [],
-            "varies": varies, "chroma": chroma}
+            "varies": varies, "chroma": chroma, **extra}
 
 
 def read(source):

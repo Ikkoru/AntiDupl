@@ -120,7 +120,7 @@ The Quality column names each format's own number, `WebP q75`, `AVIF q60`, `HEIC
 * **AVIF**: the AV1 frame's `base_q_idx`, through libavif's table of quality 0 to 100. Files of other encoders get the libavif quality of the same quantiser.
 * **HEIC**: the HEVC slice's quantiser (QP), as 100 − 2·QP: no encoder's scale is common enough to name, so this one is only a ruler of the program's own. A picture stored as a grid of tiles gets their mean.
 * **Not read, `lossy?`**: JPEG XL (its distance is not stored; there is no such file in the user's archive to make it worth reading the frame header's quantiser), irreversible JPEG 2000, block-compressed DDS.
-* Checked on 457 real files, where the program's reader and the Python one agree on every one, and on made files at known qualities (`compression_test\`).
+* Checked on 457 real files, where the program's reader and the Python one agree on every one, and on made files at known qualities (`compression_test\`). On other encoders' files: *On files other programs wrote*, below.
 
 **Across formats** the numbers do not compare: a WebP q75 looks like a JPEG q63, an AVIF q60 like a q75. `codec_quality.py` saved 123 originals (drawings, photographs, old and small pictures) at 12 to 13 quantisers in each format and found, for each file, the 4:4:4 JPEG quality whose SSIMULACRA2 against the original is the same. The medians, with the 10th to 90th percentile of the pictures:
 
@@ -142,6 +142,52 @@ A 4:4:4 AVIF reads 2 to 5 points higher. The estimate is SSIMULACRA2's alone: Bu
 |---|---|---|---|---|---|---|---|
 | Two formats, wrong | 6.1 % | 3.2 % | 1.7 % | 1.3 % | 1.0 % | 0.8 % | 0.5 % |
 | One format, wrong | 1.8 % | 0.7 % | 0.5 % | 0.4 % | 0.4 % | 0.3 % | 0.2 % |
+
+### On files other programs wrote
+
+The reader's scales and the table above were set on files Pillow wrote (libwebp; libavif 1.4 with libaom 3.13) and on HEVC pictures ffmpeg's x265 coded at a fixed QP. `codec_other_encoders.py` runs the reader over another project's collection of 14,896 WebP, AVIF and HEIC files: 3,109 posts of two image boards, picked across source sites and years; 569 files of the formats' public test sets; and 73 source pictures (Kodak's photographs, test pictures, illustrations) saved by every version of cwebp 1.0 to 1.6, avifenc 0.9 to 1.4, heif-enc 1.3 to 1.23 (x265, libaom, SVT-AV1) and ffmpeg 5.1 to 9.1 (libwebp, libaom, SVT-AV1, rav1e) that Alpine Linux has shipped, 11,218 files whose setting is known. Every file checked, with what was read of it, is listed in the workspace's `Research\results\codec-other-encoders\files.tsv`; the report is beside it.
+
+* **Every ordinary file is read.** All the site files and all the made ones; 36 files are not, all of the HEIF conformance set: 15 VVC pictures, 11 picture sequences, and 10 with a construction no ordinary encoder writes (a derived or tone-mapped primary item, an AVC item, the `mini` box, tiles predicted from one another). The program's reader answers as the Python one on all 14,896 (`codec_other_encoders.py cases`, then `compression_test\run.cmd`); two differences, on ten test-set files, were closed in the Python reader first: a WebP at the coarsest quantisers reads 1, 0 being the program's "no number", and a tiled picture with a tile the reader cannot follow gets no number.
+* **WebP holds.** cwebp's `-q 50`, `80` and `95` read as 50, 80 and 95 in each of its thirteen versions (within 2 on 96 %, 100 % and 100 % of 949 files each), and a file of any version is worth the same. ffmpeg's libwebp at its default of 75 reads 75 to 77.
+* **HEIC from libheif holds, on its own ruler.** heif-enc's `-q 50`, `75` and `90` read 56, 82 and 96 in every version: it runs x265 at a rate factor of (100 − q) / 2, and the slice's QP comes out 3 under that. Every such file lets blocks differ from the slice's QP.
+* **One phone**: 197 photographs of one Android phone (among the wide set's source photographs) all carry the same slice QP, 18, so all read `HEIC q64`; 24 let blocks differ. A phone's number says which setting the camera has, not how one photograph came out. No file of an Apple device is at hand.
+* **AVIF holds from about 80 up, not below.** `base_q_idx` is one number of several that set an AV1 picture's steps, and encoders differ in the others. What the header shows beyond it: the chroma layout, a quantiser matrix (coarser steps for the high frequencies than `base_q_idx` says), offsets of the chroma steps, and whether each block may take a quantiser of its own. libaom from 3.13 on, as libavif 1.4, libheif 1.23 and Pillow run it, writes all three together (matrix level 8 or 9, a quantiser per block, chroma offsets): *shaped* below. Older libaom, and SVT-AV1 through libheif, write flat steps; rav1e and SVT-AV1 through ffmpeg write a quantiser per block without a matrix. Of the 891 site AVIFs 76 are shaped and 19 others let blocks differ.
+
+What each number is worth, measured: every lossy file of a source that all tools coded (37 sources for AVIF and WebP, 45 for HEIC; plain 8-bit RGB pictures of at most 4.5 megapixels) decoded and placed on that source's own 4:4:4 JPEG curve by SSIMULACRA2 (`codec_other_encoders.py score`), the median with the 10th to 90th percentile, then the medians of the illustrations and of the photographs and test pictures, then what the program's table takes the number for:
+
+| Written by | Reads | Worth as JPEG | Illustrations / photographs | Program |
+|---|---|---|---|---|
+| cwebp 1.0–1.6 `-q 95` | WebP 95 | 92 (87–94) | 90 / 93 | 88 |
+| cwebp `-q 80` | WebP 80 | 70 (59–77) | 72 / 68 | 71 |
+| ffmpeg libwebp, default | WebP 75 | 59 (46–68) | 64 / 57 | 63 |
+| cwebp `-q 50` | WebP 50 | 38 (31–47) | 43 / 38 | 46 |
+| heif-enc 1.3–1.23 x265 `-q 90` | HEIC 96 | 95 (80–99) | 92 / 97 | 94 |
+| heif-enc x265 `-q 75` | HEIC 82 | 94 (80–97) | 91 / 95 | 94 |
+| heif-enc x265 `-q 50` | HEIC 56 | 76 (68–81) | 76 / 76 | 82 |
+| avifenc 1.4, quantiser 13, 4:4:4 shaped | AVIF 83 | 89 (88–93) | 92 / 89 | 88 |
+| avifenc 0.9–1.3, quantiser 13, 4:4:4 | AVIF 83 | 87 (83–93) | 92 / 87 | 88 |
+| heif-enc 1.16–1.19 libaom `-q 80`, 4:2:0 | AVIF 83 | 85 (79–89) | 85 / 84 | 88 |
+| heif-enc 1.23 SVT-AV1 `-q 80`, 4:2:0 | AVIF 84 | 83 (78–87) | 85 / 83 | 88 |
+| heif-enc 1.23 libaom `-q 80`, 4:2:0 shaped | AVIF 80 | 87 (85–89) | 88 / 87 | 87 |
+| ffmpeg rav1e, default, 4:4:4, a quantiser per block | AVIF 76 | 73 (70–80) | 79 / 72 | 85 |
+| avifenc 1.4, quantiser 25, 4:4:4 shaped | AVIF 67 | 79 (77–87) | 85 / 78 | 80 |
+| avifenc 0.9–1.3, quantiser 25, 4:4:4 | AVIF 67 | 71 (64–84) | 80 / 70 | 80 |
+| ffmpeg SVT-AV1, default, 4:2:0, a quantiser per block | AVIF 61 | 38 (30–54) | 50 / 37 | 76 |
+| heif-enc 1.23 SVT-AV1 `-q 50`, 4:2:0 | AVIF 58 | 37 (32–46) | 44 / 36 | 73 |
+| ffmpeg libaom, default, 4:4:4 | AVIF 57 | 60 (52–80) | 78 / 57 | 72 |
+| heif-enc 1.16–1.19 libaom `-q 50`, 4:2:0 | AVIF 57 | 44 (37–59) | 52 / 42 | 72 |
+| heif-enc 1.23 libaom `-q 50`, 4:2:0 shaped | AVIF 50 | 48 (40–66) | 60 / 46 | 64 |
+| avifenc 1.4, quantiser 38, 4:4:4 shaped | AVIF 48 | 47 (38–66) | 62 / 45 | 60 |
+| avifenc 0.9–1.3, quantiser 38, 4:4:4 | AVIF 48 | 31 (27–46) | 42 / 30 | 60 |
+
+* WebP and HEIC are worth what the program takes them for, within 8, and the same in every version of the encoder. Two exceptions are not about the quantiser: libheif up to 1.12 converts the colours a little differently (3 to 7 lower at the same QP), and 1.3.2's files decode about 4 levels too bright in today's libheif, which SSIMULACRA2 rates like a JPEG q25. No header number shows either.
+* An AVIF number from about 80 up is worth what the program takes it for, within 5, whoever wrote the file.
+* Lower, one number covers very different files. At 57 or 58: 37 from SVT-AV1, 44 from older libaom in 4:2:0, 60 from ffmpeg's libaom in 4:4:4, where the program takes 72. Its table was set on shaped files of mostly drawn pictures, and for those it holds (60 to 62 measured on the illustrations at 48 to 50, against 60 to 64); flat files and photographs lie 15 to 40 under it.
+* So the mark for the worse of two AVIFs, from 3 apart, can point the wrong way below about 70 when two encoders wrote them: libheif's `-q 50` reads 57 from versions to 1.19 and 50 from 1.23, and the file that reads 50 is the closer one, by 4. Between an AVIF below about 70 and another format, the 15 points' margin does not cover a flat file either.
+* Typing the same quality gives another quantiser from 1.23 on: libheif's `-q 80` is `base_q_idx` 52 before and 60 after, its `-q 50` 128 and 148. The number read is libavif 1.4's quality for the quantiser, whatever the writer called it.
+* 324 of the 891 site AVIFs read under 70, so the weak range is common in real files.
+
+Not covered: files of Apple's devices and programs, HEIC from any encoder but x265 with a known setting, AVIF and WebP as phones write them. The mark's handling of AVIFs is an open task (T105).
 
 ## A JPEG saved as a lossless file (T40b)
 
