@@ -11,6 +11,10 @@ it already has.
         --libjxl <folder with ssimulacra2.exe, butteraugli_main.exe>
     py -3 qs_gain.py --summary <out.tsv> [--level 3]
     py -3 qs_gain.py --axes <work folder> [--level 3] [--jpeg2png <jpeg2png.exe>]
+    py -3 qs_gain.py <set> <work folder> --make [--cases <tsv>] [--min-side 128]
+    py -3 qs_gain.py --methods <work folder> <out.tsv> --method NAME=FOLDER [--method ...]
+        --libjxl <folder> [--workers 8] [--qualities 30,50,70] [--subs 420]
+    py -3 qs_gain.py --summary-methods <out.tsv> [--only <regex>]
 
 --summary prints the median gain per quality and size, and the effective
 quality: the plain-JPEG quality whose SSIMULACRA2 the jpegQS result
@@ -25,6 +29,32 @@ original's own there) and blocks (how much more the picture jumps across
 the 8 px block edges than inside the blocks, beyond the original's own),
 and places jpegQS's result, and with --jpeg2png jpeg2png's (written
 beside them as -j2p.png), on each axis's plain-JPEG curve.
+
+--make only writes the work folder's files: each crop before JPEG as a
+PNG, its JPEGs and their decoded pictures. --cases names other pictures
+than the study's: a table of a name and a path (relative to <set>) a
+line. An original that is a JPEG itself is left out at 100 %, where its
+own blocks would count as picture, and a size whose crop would be under
+--min-side is left out for every picture.
+
+--methods measures any restorer on those files: each --method names a
+folder that holds the restored picture of every JPEG of the work folder
+under the JPEG's name as a PNG (restore_folder.py writes them so). Per
+file and method, against the crop before JPEG: SSIMULACRA2, Butteraugli's
+3-norm, the two axes, and detail_kept.py's faint band (kept, added,
+legible); the plain decoding is the method "jpeg". One row per file and
+method, appended; rows already there are skipped. --qualities and --subs
+(420, 444) ask the named methods for those files only (the plain decoding
+is measured at every quality, for the curves).
+
+--summary-methods places each restored file on its own crop's plain-JPEG
+curves (over quality, same size and subsampling) and prints, per method
+and size, the median plain quality its result equals: by SSIMULACRA2, on
+fine detail, on blocks, and on legible faint detail; 100 where it passes
+the curve's best, 20 where it is under its worst. Then how often it is
+worse than the plain decoding. --only takes the cases whose name the
+expression matches from its start. A crop without faint detail has no
+faint reading and is left out of that one.
 """
 import argparse
 import csv
@@ -58,6 +88,131 @@ def metrics(libjxl, ref, path):
                         capture_output=True, text=True)
     m = re.search(r"3-norm:\s*([0-9.]+)", ba.stdout + ba.stderr)
     return float(s2.stdout.split()[-1]), float(m.group(1)) if m else float("nan")
+
+
+def make(a):
+    """The work folder's files without any measuring."""
+    os.makedirs(a.work, exist_ok=True)
+    count = 0
+    if a.cases:
+        with open(a.cases, encoding="utf-8") as f:
+            cases = [line.rstrip("\n").split("\t") for line in f if line.strip()]
+    else:
+        cases = [(case, os.path.join(case, "original.png")) for case in study_cases(a.set)]
+    for case, path in cases:
+        orig = Image.open(os.path.join(a.set, path)).convert("RGB")
+        for scale in SCALES:
+            if scale == 100 and path.lower().endswith((".jpg", ".jpeg")):
+                continue
+            im = orig if scale == 100 else orig.resize((orig.width * scale // 100, orig.height * scale // 100),
+                                                       Image.Resampling.BOX)
+            side = min(1024, im.width, im.height) // 16 * 16
+            if side < a.min_side:
+                continue
+            x0, y0 = (im.width - side) // 2 // 16 * 16, (im.height - side) // 2 // 16 * 16
+            im = im.crop((x0, y0, x0 + side, y0 + side))
+            im.save(os.path.join(a.work, f"{case}-{scale}.png"))
+            for sub, subname in ((2, "420"), (0, "444")):
+                for q in QUALITIES:
+                    stem = os.path.join(a.work, f"{case}-{scale}-{subname}-q{q}")
+                    im.save(stem + ".jpg", quality=q, subsampling=sub)
+                    Image.open(stem + ".jpg").convert("RGB").save(stem + ".png")
+                    count += 1
+    print(count, "JPEGs in", a.work)
+
+
+METHOD_COLS = ["case", "scale", "sub", "quality", "method", "s2", "ba", "detail", "blocks", "faint_kept", "faint_added", "faint_legible"]
+
+
+def measure_methods(a):
+    from concurrent.futures import ThreadPoolExecutor
+    import detail_kept
+    methods = {"jpeg": a.methods}
+    for m in a.method:
+        name, folder = m.split("=", 1)
+        methods[name] = folder
+    done = set()
+    if os.path.exists(a.out):
+        with open(a.out, encoding="utf-8") as f:
+            done = {tuple(r[c] for c in METHOD_COLS[:5]) for r in csv.DictReader(f, delimiter="\t")}
+    jobs = []
+    for f in sorted(os.listdir(a.methods)):
+        m = re.fullmatch(r"(.+)-(\d+)-(420|444)-q(\d+)\.jpg", f)
+        if not m:
+            continue
+        for name, folder in methods.items():
+            if name != "jpeg" and (a.qualities and int(m.group(4)) not in a.qualities or a.subs and m.group(3) not in a.subs):
+                continue
+            if m.groups() + (name,) not in done:
+                jobs.append((m.groups(), name, os.path.join(folder, f[:-4] + ".png")))
+    missing = [j[2] for j in jobs if not os.path.exists(j[2])]
+    if missing:
+        raise SystemExit(f"{len(missing)} restored pictures are missing, the first: {missing[0]}")
+
+    def one(job):
+        (case, scale, sub, q), name, path = job
+        ref = os.path.join(a.methods, f"{case}-{scale}.png")
+        s2, ba = metrics(a.libjxl, ref, path)
+        detail, blocks = Axes(luma(ref))(luma(path))
+        kept, added, legible, _ = detail_kept.bands(np.asarray(Image.open(ref).convert("RGB")),
+                                                    np.asarray(Image.open(path).convert("RGB")))["faint"]
+        return [case, scale, sub, q, name, s2, ba, detail, blocks, kept, added, legible]
+
+    new = not os.path.exists(a.out)
+    with open(a.out, "a", encoding="utf-8", newline="") as out, ThreadPoolExecutor(a.workers) as pool:
+        if new:
+            out.write("\t".join(METHOD_COLS) + "\n")
+        for n, row in enumerate(pool.map(one, jobs), 1):
+            out.write("\t".join(str(v) for v in row) + "\n")
+            out.flush()
+            if n % 100 == 0:
+                print(n, "of", len(jobs), flush=True)
+    print(len(jobs), "rows added to", a.out)
+
+
+def place_up(v, curve):
+    """As place, on a curve that rises with quality (higher = closer)."""
+    c = np.maximum.accumulate(np.array(curve))
+    if v >= c[-1]:
+        return 100.0
+    if v <= c[0]:
+        return float(QUALITIES[0])
+    return float(np.interp(v, c, np.array(QUALITIES, float)))
+
+
+def summary_methods(path, only):
+    with open(path, encoding="utf-8") as f:
+        rows = [r for r in csv.DictReader(f, delimiter="\t") if not only or re.match(only, r["case"])]
+    by = {}
+    for r in rows:
+        by.setdefault((r["case"], r["scale"], r["sub"]), {}).setdefault(r["method"], {})[int(r["quality"])] = r
+    names = sorted({r["method"] for r in rows} - {"jpeg"})
+    readings = (("SSIMULACRA2", "s2", place_up), ("fine detail", "detail", place), ("blocks", "blocks", place),
+                ("legible faint detail", "faint_legible", place_up))
+    table, worse = {}, {n: [0, 0, 0] for n in names}
+    for (case, scale, sub), methods in by.items():
+        plain = methods["jpeg"]
+        if sorted(plain) != list(QUALITIES):
+            raise SystemExit(f"{case} {scale} {sub}: the plain JPEGs' rows are not all there")
+        for name in names:
+            for q, r in methods.get(name, {}).items():
+                for title, col, placing in readings:
+                    curve = [float(plain[k][col]) for k in QUALITIES]
+                    if not np.isnan(curve + [float(r[col])]).any():
+                        table.setdefault((name, title, scale, q), []).append(placing(float(r[col]), curve))
+                worse[name][0] += 1
+                worse[name][1] += float(r["s2"]) < float(plain[q]["s2"])
+                worse[name][2] += float(r["ba"]) > float(plain[q]["ba"])
+    for name in names:
+        print(f"{name}: the plain JPEG quality its result equals, median over the pictures and subsamplings")
+        for title, _, _ in readings:
+            print(f"  by {title}")
+            for scale in sorted({k[2] for k in table if k[0] == name}, key=lambda s: -int(s)):
+                cells = [f"q{q}:{statistics.median(table[(name, title, scale, q)]):.0f}"
+                         for q in QUALITIES if (name, title, scale, q) in table]
+                print(f"    {scale:>3} %  " + " ".join(cells))
+        n, s2, ba = worse[name]
+        print(f"  {n} files of {len({k[0] for k, m in by.items() if name in m})} pictures; worse than the plain decoding by SSIMULACRA2 in {s2}, by Butteraugli in {ba}")
 
 
 def measure(a):
@@ -212,9 +367,28 @@ def main():
     ap.add_argument("--axes")
     ap.add_argument("--jpeg2png")
     ap.add_argument("--level", type=int, choices=(3, 6), default=6)
+    ap.add_argument("--make", action="store_true")
+    ap.add_argument("--methods")
+    ap.add_argument("--method", action="append", default=[])
+    ap.add_argument("--summary-methods")
+    ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--cases")
+    ap.add_argument("--min-side", type=int, default=128)
+    ap.add_argument("--qualities", type=lambda s: {int(q) for q in s.split(",")})
+    ap.add_argument("--subs", type=lambda s: set(s.split(",")))
+    ap.add_argument("--only")
     a = ap.parse_args()
     if a.summary:
         summary(a.summary, a.level)
+    elif a.summary_methods:
+        summary_methods(a.summary_methods, a.only)
+    elif a.methods:
+        a.out = a.set  # the table is the only place given
+        if not a.out:
+            ap.error("--methods needs the table to write")
+        measure_methods(a)
+    elif a.make:
+        make(a)
     elif a.axes:
         axes(a.axes, a.jpeg2png, a.level)
     else:

@@ -40,6 +40,7 @@ $here = $PSScriptRoot
 $checks = @(
     @{ Name = 'add_folders'; Script = 'ui_add_folders_check' }
     @{ Name = 'aligned'; Script = 'ui_aligned_check'; Input = 'aligned'; Arg = '-Search' }
+    @{ Name = 'aligned_pairs'; Script = 'ui_aligned_pairs_check'; Input = 'alignedover'; Arg = '-Search' }
     @{ Name = 'aligned_level'; Script = 'ui_aligned_level_check'; Many = $true; New = $true; More = @('-Shots', '{run}\shots'); Minutes = 60 }
     @{ Name = 'animation_sync'; Script = 'ui_animation_sync_check'; Input = 'anim'; Arg = '-Folder' }
     @{ Name = 'butteraugli'; Script = 'ui_butteraugli_check'; More = @('-Shot', '{run}\options.png') }

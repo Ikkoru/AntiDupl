@@ -329,7 +329,7 @@ On samples of the pairs (the ones every judgement turns on first, then a random 
 
 ## Crop matchers
 
-Whether the aligned search (mode 5) misses crops because of its keypoints (FAST corners with upright BRIEF, matched through a bit index), and whether something stronger finds them without aligning pictures that are not crops. The workspace's `Research\results\crop-matchers\README.md` has the method, every table (`tables.md`), licences and costs; `Research\set-crops\README.md` the sets. The counts below were taken again from the raw tables.
+Whether the aligned search (mode 5) missed crops because of the keypoints it had (FAST corners with upright BRIEF, matched through a bit index), and whether something stronger finds them without aligning pictures that are not crops. It did, and the search's keypoints are the recommended ones since: [The keypoints in the program](#the-keypoints-in-the-program). The table's *aligned search* rows and the points under it are the FAST and BRIEF keypoints'. The workspace's `Research\results\crop-matchers\README.md` has the method, every table (`tables.md`), licences and costs; `Research\set-crops\README.md` the sets. The counts below were taken again from the raw tables.
 
 **Sets** (`crop_set.py`): the level table's 180 test crops, rebuilt; 630 made crops of 30 pictures of three kinds, 50 to 1 % of the area, cut out, halved or fitted to a size, 90 of them mirrored; 192 large crops of the study's originals against the original and five copies; 414 pairs that must not align (268 with nothing in common, 146 that share a part: a logo, a line of text, a page template); the 44 pairs of a real run; the user's 15 cases. A matcher *finds* a crop when it aligns it (10 or more inliers whose hull covers a tenth of the crop) with the mapped corners within 1 % of the true box; the search when it reports the pair at 12 or less.
 
@@ -356,7 +356,33 @@ Whether the aligned search (mode 5) misses crops because of its keypoints (FAST 
 * **The user's 15 cases are a scoring matter, not an alignment one.** Every feature method aligns all 15 with hundreds of inliers; the search reports 1 at 12 or less. Overlaying shows why: one of the five "crops" is a plain crop (4.9), the others are regraded (37 to 68 after alignment; 17 to 46 with a colour fit), the watermarked ones score 87 to 146, the composites over 140. The same holds for the real run: the matchers align 43 of the 44 pairs and the 9 the search finds are the 9 that pass the score; the other 34 are translated pages.
 * **Candidates** (`crop_retrieval.py`; the true source's rank among 3,034 pictures for 810 crops): SSCD descriptors of 59 windows a picture put it first for 97 % of the unmirrored crops and within ten for 99 % (87 % and 91 % for crops of 1 %); of the whole picture alone, 53 % and 65 %; DINOv2 windows 56 % and 71 %; a bag of RootSIFT words 60 % and 69 %. Measured as a ranking only, and not on thousands of pictures by one artist.
 * **What it recommends**, in the README in full: (1) scale-space keypoints with a direction and a gradient-histogram description at 2,048 px in place of FAST and upright BRIEF, keeping the refinement and the score; expected 92 % of crops like the made ones instead of 60 % (level 1) to 84 % (level 4), at a slower extraction, 132 bytes a keypoint instead of 36, and a new candidate stage, since the bit index does not carry over. (2) Mirrored crops by reordered descriptors. (3) SSCD windows as the candidate stage if the pairing is the larger cost. (4) Pairs that align and fail the score shown as their own kind of result: that is what would surface the user's regraded, watermarked and variant cases.
-* **Not done**: no search was run end to end with another matcher (the matchers were given the pairs, the search ran on folders of 2 to 28 files, where its index lets most through); the times were taken on a loaded machine and the search's own extraction time was not isolated; the mirrored matching was not tried on the pairs that must not align; DeDoDe and the learned mirror run stopped part-way.
+* **Not done**: the matchers were given the pairs, and the search ran on folders of 2 to 28 files, where its index lets most through (the program's keypoints were then run on all of them as one folder, below); the times were taken on a loaded machine and the search's own extraction time was not isolated; DeDoDe and the learned mirror run stopped part-way; SSCD windows as a candidate stage, (3), were not built.
+
+### The keypoints in the program
+
+The search has (1), (2) and (4) of the recommendation, written for the core without a library (`adKeypoints.cpp`; what each step does is in [02, mode 5](02-comparison-modes.md#mode-5--aligned-perceptual-crops-shifts-t19-on-the-personal-branch)): differences of Gaussians over a pyramid of a 2,048 px grey copy, a description of 128 bits a keypoint, an index of those bits whose last step counts the keypoints that support a candidate, mirrored crops by reordered descriptions, and pairs that line up over the threshold as results of their own (`~`).
+
+**A whole search** (`crop_whole_search.py`): the 1,199 files of every set above in one folder, searched once at level 3 with the threshold at 12, so each crop has to be found among all the others' pictures. The earlier keypoints' column is the table's, a pair's folder at a time.
+
+| | FAST and BRIEF, level 3 (level 4) | In the program, level 3 |
+|---|---|---|
+| Test crops (180) | 140 (149) | 156 |
+| Made crops, not mirrored (540) | 422 (455) | 510 |
+| of them 5 % / 2 % / 1 % of the picture (90 each) | 77 / 54 / 24 (87 / 64 / 37) | 89 / 81 / 70 |
+| Made crops, mirrored (90), with turned and mirrored pictures searched | 0 | 88 |
+| Pairs that must not align (414) | 0 | 0 |
+| The user's 15 cases | 1 | 1 within the threshold, the other 14 with `~` |
+| The real run's 44 pairs | 9 | 9 within the threshold, 32 more with `~` |
+
+All 192 large crops of the study's originals are found. With turned and mirrored pictures searched and the `~` pairs shown, none of the 414 pairs that must not align is reported either.
+
+**On a real folder** (one artist's 2,479 pictures, level 3, threshold 12, against the build before): the pairs within the threshold are the same but for one either way. The one gained is a crop of a third of its picture. The one lost is a copy of the same size with a thin border and another tone, which scores 19 to 31 laid over its original and came under the threshold in the earlier build by where the fit happened to cut the border; it is shown with `~`, and *Ignore frame width* finds it. Aligning took a sixtieth of the time, since the support step leaves few pairs to match for nothing, and finding the keypoints is now most of a first search.
+
+**The `~` pairs are not all variants**: what the two rules behind them cut and what they let through is in 02's *Pairs that line up but score over the threshold*.
+
+**Checked** by `aligned_cases.py` (turned and mirrored crops with their transforms, recoloured crops marked, no pair for a shared logo or corner marks, a second search and a results file giving the same list, the difference maps of a turned pair); the logo and corner points were seen to fail on builds without the two rules.
+
+**Not done**: levels 1, 2 and 4 as a whole search; the crops of 1 % that level 3 loses (20 of 90) against level 4's larger cap.
 
 ## Learned JPEG restorers, held to the file's quantisation
 

@@ -4,9 +4,10 @@ share a part? (plan/02-comparison-modes.md, Mode 5)
 
 From each of the pictures given, makes a crop of 40 % of it in all eight
 turns and mirrorings, the whole picture in the same eight, and a crop
-recoloured and written over; and from each two neighbouring pictures a pair
-that shares one large logo and nothing else. Searches them with a build's
-core and prints PASS or FAIL per check:
+recoloured and written over; and each picture twice more with something
+other pictures carry too: one small logo, and the same small mark in all
+four corners. Searches them with a build's core and prints PASS or FAIL per
+check:
 
 (1) with the transformed search, every crop is found under the threshold,
     laid over its picture, with the transform the whole picture turned the
@@ -14,7 +15,9 @@ core and prints PASS or FAIL per check:
 (2) without it, only the upright crop is;
 (3) the recoloured crops are not in the results, and with --aligned-pairs
     they are, over the threshold and marked so;
-(4) no pair that shares only the logo is in any result;
+(4) no two different pictures are paired for their logo (too small a part
+    of them: ALIGN_PAIR_SPREAD_MIN) or for their corner marks (far apart,
+    with different pictures between them: ALIGN_PAIR_LIKENESS_MIN);
 (5) the same search again, its keypoints and scores read from the files the
     first one left, gives the same list;
 (6) the list comes back from a results file as it was saved (core_search.py
@@ -39,6 +42,12 @@ from highlight_check import ARGB32, Bitmap, map_size
 Image.MAX_IMAGE_PIXELS = None
 THRESHOLD = 12
 TURNS = 8  # 0-3 quarter turns, 4-7 the same mirrored first
+# Sides of the shared parts, as shares of the picture's shorter side. Both
+# are large enough to align by, so that only the rule named in (4) keeps
+# each out: with either rule switched off in the core, pairs of its kind
+# appear. A larger logo passes the first rule, larger marks the second.
+LOGO_SIDE = .3
+CORNER_SIDE = .08
 CORE_SEARCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "core_search.py")
 
 
@@ -64,9 +73,9 @@ def recoloured(im):
     return im
 
 
-def logo(side):
-    """Text and shapes with plenty of corners, always the same."""
-    rng = np.random.default_rng(7)
+def logo(side, seed=7):
+    """Text and shapes with plenty of corners, the same for one seed."""
+    rng = np.random.default_rng(seed)
     im = Image.new("RGB", (400, 400), (250, 250, 250))
     d = ImageDraw.Draw(im)
     for _ in range(60):
@@ -92,10 +101,16 @@ def build(pictures, root):
                 turned(im, t).save(os.path.join(root, f"{name}-whole{t}.jpg"), quality=93)
         recoloured(cut).save(os.path.join(root, f"{name}-recoloured.jpg"), quality=93)
         with_logo = im.copy()
-        side = round(min(im.size) * .4)
-        with_logo.paste(logo(side), (im.width // 10, im.height // 10))
-        # Nothing else in common: each the only one of its picture.
-        with_logo.save(os.path.join(root, "..", "logo", f"{name}-logo.png"))
+        with_logo.paste(logo(round(min(im.size) * LOGO_SIDE)), (im.width // 10, im.height // 10))
+        with_logo.save(os.path.join(root, "..", "marked", f"{name}-logo.png"))
+        corners = im.copy()
+        side = round(min(im.size) * CORNER_SIDE)
+        gap = side // 4
+        # A mark of its own in each corner: four of one kind would have no
+        # one best match each, and so not align at all.
+        for i, (x, y) in enumerate((x, y) for x in (gap, im.width - gap - side) for y in (gap, im.height - gap - side)):
+            corners.paste(logo(side, 11 + i), (x, y))
+        corners.save(os.path.join(root, "..", "marked", f"{name}-corners.png"))
     return names
 
 
@@ -170,7 +185,7 @@ def main():
     files = files[::max(1, len(files) // a.count)][:a.count]
     root = os.path.join(a.out, "images", "crops")
     os.makedirs(root)
-    os.makedirs(os.path.join(a.out, "images", "logo"))
+    os.makedirs(os.path.join(a.out, "images", "marked"))
     names = build(files, root)
     images = os.path.join(a.out, "images")
     tsv = lambda n: os.path.join(a.out, n + ".tsv")  # noqa: E731
@@ -204,8 +219,13 @@ def main():
     good = [x for x in over if x and x["aligned"] == "2" and float(x["difference"]) > THRESHOLD]
     say(len(good) == len(names), f"(3) {len(good)} of {len(names)} recoloured crops marked as lining up: " +
         ", ".join(f"{float(x['difference']):.0f}" if x else "none" for x in over))
-    shared = [k for r in (both, plain) for k in r if k[0].endswith("-logo") and k[1].endswith("-logo")]
-    say(not shared, f"(4) no pair of two pictures with one logo{': ' + str(shared) if shared else ''}")
+    marked = lambda n: n.endswith(("-logo", "-corners"))  # noqa: E731
+    shared = sorted({k for r in (both, plain) for k in r if marked(k[0]) and marked(k[1]) and k[0][:3] != k[1][:3]})
+    for kind in ("logo", "corners"):
+        got = [k for k in shared if k[0].endswith(kind) and k[1].endswith(kind)]
+        say(not got, f"(4) no two pictures paired for their {kind}{': ' + str(got) if got else ''}")
+    got = [k for k in shared if k[0][3:] != k[1][3:]]
+    say(not got, f"(4) nor one's logo with another's corners{': ' + str(got) if got else ''}")
     _, again = search(a.dll, user, images, tsv("again"), a.level, ["--transformed", "--aligned-pairs"])
     say(sorted(again.splitlines()) == sorted(text.splitlines()), f"(5) the second search gives the same {len(both)} pairs")
     say(True, "(6) the list came back from a results file")

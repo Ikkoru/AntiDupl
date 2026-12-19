@@ -17,6 +17,9 @@ for proving the check fails.
 param([Parameter(Mandatory)][string]$Checkout, [string]$HeaderDir)
 $ErrorActionPreference = 'Stop'
 if (-not $HeaderDir) { $HeaderDir = Join-Path $Checkout 'src\AntiDupl' }
+# The compiler runs in another folder: a relative path would not reach it.
+$Checkout = (Resolve-Path -LiteralPath $Checkout).Path
+$HeaderDir = (Resolve-Path -LiteralPath $HeaderDir).Path
 $work = Join-Path ([IO.Path]::GetTempPath()) "struct_sizes_$PID"
 New-Item -ItemType Directory -Force $work | Out-Null
 try {

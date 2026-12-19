@@ -863,6 +863,7 @@ namespace ad
         TBox box; // what both show, in other's pixels
     };
     static bool Overlay(const TView & first, const TView & second, const TAffine & transform, double frame, TOverlay & overlay);
+    static double CornersApart(const TAffine & first, const TAffine & second, size_t width, size_t height);
 
     // A picture's lines: the Laplacian of its grey values, blurred a little
     // first, so that neither fine grain nor a hair's misplacement counts.
@@ -1408,6 +1409,15 @@ namespace ad
         Simd::BgrToGray(reference, referenceGray);
         RefineTransform(otherGray.data, other.width, other.height, otherGray.stride,
             referenceGray.data, reference.width, reference.height, referenceGray.stride, t);
+        // Two pictures of one size that fit this near to each other's place
+        // lie in place: the fit is no finer than that, and a hundredth of
+        // a pixel either way decides which edge row the overlap keeps,
+        // which moves a bordered copy's score by a third; in place, the
+        // pair scores the same whatever fit found it.
+        const TAffine inPlace = { 1, 0, 0, 0, 1, 0 };
+        if (other.width == reference.width && other.height == reference.height &&
+            CornersApart(t, inPlace, other.width, other.height) < ALIGN_IN_PLACE)
+            t = inPlace;
         overlay.toLarger = Rescale(reference.width, reference.height, larger.width, larger.height).After(t);
 
         TBox & box = overlay.box;

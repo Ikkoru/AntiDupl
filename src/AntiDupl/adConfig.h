@@ -232,6 +232,9 @@ namespace ad
     // Above this scale the larger image is area-reduced before it is warped:
     // bicubic sampling alone aliases as it shrinks.
     const double ALIGN_REDUCE_SCALE = 1.02;
+    // Two working images of one size whose fit moves no corner by this many
+    // pixels are laid over each other as they are.
+    const double ALIGN_IN_PLACE = 0.05;
     // Where a pair's marks are read, its transform is fitted again on the
     // files' pixels: so many times at most, until a step moves no corner by
     // a hundredth of a pixel; a step of more than a few pixels is a misfit.

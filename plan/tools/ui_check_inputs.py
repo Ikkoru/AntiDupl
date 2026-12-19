@@ -4,6 +4,9 @@ needs pictures from elsewhere. One subfolder per input:
 
   aligned      ui_aligned_check: a drawing and its left 55 %, proportions
                far apart, which only the aligned search pairs
+  alignedover  ui_aligned_pairs_check: a drawing and a recoloured crop of
+               it with lettering over it (aligned_cases.py's), which
+               lines up and scores far over any threshold
   declog       ui_decision_log_check: three copies of one drawing
   explained    ui_explained_check: explained_cases.py's copy-sharpened
   peak         ui_explained_check -Reading peak and -Algorithm
@@ -56,6 +59,14 @@ def aligned(out):
     im = drawing(21)
     im.save(os.path.join(out, "full.png"))
     im.crop((0, 0, round(im.width * 0.55), im.height)).save(os.path.join(out, "crop.png"))
+
+
+def alignedover(out):
+    import aligned_cases as ac
+    os.makedirs(out)
+    im = drawing(21)
+    im.save(os.path.join(out, "full.png"))
+    ac.recoloured(im.crop(ac.crop_box(im))).save(os.path.join(out, "crop.png"))
 
 
 def copies(out, im, names):
@@ -133,7 +144,7 @@ def restore(out):
         drawing(50 + n).save(os.path.join(out, f"drawing-{n}.png"))
 
 
-MAKERS = {f.__name__: f for f in (aligned, declog, explained, peak, tiles, listtext, anim, optbugs, preview,
+MAKERS = {f.__name__: f for f in (aligned, alignedover, declog, explained, peak, tiles, listtext, anim, optbugs, preview,
                                    results, restore)}
 
 
