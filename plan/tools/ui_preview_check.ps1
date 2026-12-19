@@ -23,37 +23,24 @@ function Set-Xml([string]$file, [hashtable]$values) {
     }
     [IO.File]::WriteAllText($file, $x)
 }
-function Start-Search() {
-    $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"", '-search', "`"$Folder`"", '-start' -PassThru
-    $script:AdStarted.Add($p)
-    $deadline = (Get-Date).AddSeconds(40); $main = $null
-    while (-not $main -and (Get-Date) -lt $deadline) {
-        Start-Sleep -Seconds 1
-        try {
-            $main = @(Get-AdWindows $p) |
-                Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
-        } catch {}
-    }
-    if (-not $main) { throw "main window not found" }
-    Start-Sleep -Seconds 8
-    return @($p, $main)
-}
 function Lp([int]$x, [int]$y) { [IntPtr](($y -shl 16) -bor ($x -band 0xFFFF)) }
 
 try {
-    $p, $main = Start-AdBuild $Exe $s
-    Stop-AdBuild $p $main
+    Initialize-AdSettings $Exe $s
+    Copy-AdFreshSettings $Exe $s
     $options = Join-Path $s 'options.xml'
     $settings = (Get-ChildItem -LiteralPath $s -Recurse -Filter default.xml | Select-Object -First 1).FullName
     Set-Xml $settings @{ ratioControl = 'false' }
     Set-Xml $settings @{ RatioControl = 'false' }
+    # Off, for the button to turn on: new settings have it on.
+    Set-Xml $options @{ HighlightDifference = 'false' }
 
     foreach ($view in 'HorizontalPairTable', 'VerticalPairTable') {
         Set-Xml $options @{ colorMode = $ColorMode; ShowResultCounts = 'true'; AlignImagesToDivider = 'true'; viewMode = $view }
-        $p, $main = Start-Search
-        # WM_SYSCOMMAND, SC_MAXIMIZE: the vertical view's bars need the room.
-        [AdUiNative]::PostMessage([IntPtr]$main.Current.NativeWindowHandle, 0x0112, [IntPtr]0xF030, [IntPtr]0) | Out-Null
-        Start-Sleep -Seconds 2
+        $p, $main, $null = Start-AdSearch $Exe $s $Folder
+        # The vertical view's bars need the room.
+        Expand-AdWindow $main
+        Wait-AdStill $main
         Save-AdWindowPicture $main "$Shot-$view.png"
         $texts = @($main.FindAll($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::Text)))
         $path = $texts | Where-Object { $_.Current.Name -match '\\[^\\]+\.(png|jpg)$' } | Select-Object -First 1
@@ -70,16 +57,19 @@ try {
             Save-AdWindowPicture $main "$Shot-$view-selected.png"
             [AdUiNative]::PostMessage($h, 0x204, [IntPtr]2, (Lp 50 $y)) | Out-Null   # WM_RBUTTONDOWN
             [AdUiNative]::PostMessage($h, 0x205, [IntPtr]0, (Lp 50 $y)) | Out-Null   # WM_RBUTTONUP
-            Start-Sleep -Seconds 1
-            $copy = @(Get-AdWindows $p) | ForEach-Object {
-                $_.FindFirst($TS::Descendants, (New-Object Windows.Automation.AndCondition(
-                    (New-AdCondition $AE::NameProperty 'Copy'), (New-AdCondition $AE::ControlTypeProperty $CT::MenuItem))))
-            } | Where-Object { $_ } | Select-Object -First 1
+            $copy = Wait-AdUntil {
+                @(Get-AdWindows $p) | ForEach-Object {
+                    $_.FindFirst($TS::Descendants, (New-Object Windows.Automation.AndCondition(
+                        (New-AdCondition $AE::NameProperty 'Copy'), (New-AdCondition $AE::ControlTypeProperty $CT::MenuItem))))
+                } | Where-Object { $_ } | Select-Object -First 1
+            } 5
             Check "$view, the menu offers Copy" ([bool]$copy) 'True'
             if ($copy) {
+                # Something else first: a part copied by an earlier run would pass.
+                Set-Clipboard '(nothing copied)'
                 $copy.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-                Start-Sleep -Milliseconds 500
-                $clip = Get-Clipboard -Raw
+                Wait-AdUntil { (Get-Clipboard -Raw) -cne '(nothing copied)' } 3 | Out-Null
+                $clip = [string](Get-Clipboard -Raw)
                 Check "$view, a part of the path copied ('$clip')" ($clip.Length -gt 3 -and $path.Current.Name.Contains($clip) -and $clip.Length -lt $path.Current.Name.Length) 'True'
             }
 
@@ -89,10 +79,11 @@ try {
             [AdUiNative]::PostMessage($h, 0x202, [IntPtr]0, (Lp 90 $y)) | Out-Null
             Start-Sleep -Milliseconds 500
             [AdUiNative]::PostMessage($h, 0x100, [IntPtr]0x28, [IntPtr]1) | Out-Null  # WM_KEYDOWN, VK_DOWN
-            Start-Sleep -Seconds 1
-            $current = @($main.FindAll($TS::Descendants, [Windows.Automation.Condition]::TrueCondition)) |
-                Where-Object { $_.Current.Name -match '^Current: ' } | Select-Object -First 1
-            Check "$view, the key moved the list" $current.Current.Name 'Current: 2'
+            $current = Wait-AdValue {
+                @($main.FindAll($TS::Descendants, [Windows.Automation.Condition]::TrueCondition)) |
+                    Where-Object { $_.Current.Name -match '^Current: ' } | Select-Object -First 1 | ForEach-Object { $_.Current.Name }
+            } 'Current: 2'
+            Check "$view, the key moved the list" $current 'Current: 2'
         }
 
         $toolbar = $main.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar))
@@ -101,7 +92,8 @@ try {
         Check "$view, Highlight button" ([bool]$button) 'True'
         if ($button -and $view -eq 'HorizontalPairTable') {
             Send-AdClick $button $toolbar
-            Start-Sleep -Seconds 2
+            # The highlighting is drawn a moment after the button.
+            Wait-AdStill $main -StillMilliseconds 1000
             Save-AdWindowPicture $main "$Shot-highlight.png"
         }
         Stop-AdBuild $p $main

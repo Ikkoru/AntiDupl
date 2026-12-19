@@ -13,28 +13,6 @@ param([string]$Exe, [string]$s, [string]$Search, [string]$Shot)
 $Name = 'Aligned perceptual (crops, shifts)'
 function Show-Check([bool]$ok, [string]$text) { '{0} {1}' -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $text }
 
-# Runs a search from the command line and returns its log line.
-function Invoke-AdSearch([string]$Exe, [string]$s, [string]$Search, [switch]$KeepOpen) {
-    $log = Join-Path $s 'decisions.jsonl'
-    $before = @(Get-Content -LiteralPath $log -Encoding utf8 | Where-Object { $_ -match '"event":"search"' }).Count
-    $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"", '-search', "`"$Search`"", '-start' -PassThru
-    $script:AdStarted.Add($p)
-    for ($i = 0; $i -lt 120; $i++) {
-        Start-Sleep -Seconds 1
-        $lines = @(Get-Content -LiteralPath $log -Encoding utf8 | Where-Object { $_ -match '"event":"search"' })
-        if ($lines.Count -gt $before) { break }
-    }
-    if ($lines.Count -le $before) { throw 'the search did not finish' }
-    Start-Sleep -Seconds 3
-    $main = $null
-    for ($i = 0; $i -lt 30 -and -not $main; $i++) {
-        try {
-            $main = @(Get-AdWindows $p) | Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
-        } catch { Start-Sleep -Seconds 1 }
-    }
-    return @($p, $main, ($lines[-1] | ConvertFrom-Json))
-}
-
 try {
     $p, $main = Start-AdBuild $Exe $s
     Expand-AdWindow $main
@@ -60,7 +38,7 @@ try {
     Show-Check ((Get-AdListValue $dThreshold) -eq '13') "(2) at 1024 px the default follows: $(Get-AdListValue $dThreshold)"
     Select-AdListItem $dSize '768 px'
     Send-AdButton $dialog 'OK'
-    Start-Sleep -Seconds 2
+    Wait-AdEnabled $main
     Stop-AdBuild $p $main
     $saved = Read-AdProfile $s
     Show-Check ($saved.algorithmComparing -eq 'ButteraugliAligned') "(3) saved: $($saved.algorithmComparing) $($saved.thresholdDifference)"
@@ -79,18 +57,18 @@ try {
     }
 
     Set-AdAlgorithm 'Butteraugli'
-    $p, $main, $event = Invoke-AdSearch $Exe $s $Search
+    $p, $main, $event = Start-AdSearch $Exe $s $Search
     Show-Check ($event.settings.algorithm -eq 'Butteraugli' -and $event.pairs -eq 0) "(4) plain Butteraugli: $($event.pairs) pairs of $($event.images) images"
     Stop-AdBuild $p $main
 
     Set-AdAlgorithm 'ButteraugliAligned'
-    $p, $main, $event = Invoke-AdSearch $Exe $s $Search
+    $p, $main, $event = Start-AdSearch $Exe $s $Search
     Show-Check ($event.settings.algorithm -eq 'ButteraugliAligned' -and $event.pairs -ge 1) "(5) aligned: $($event.pairs) pairs of $($event.images) images"
     # The list shows the first pair at once, which logs it as viewed.
     $shown = Get-Content -LiteralPath (Join-Path $s 'decisions.jsonl') -Encoding utf8 | Where-Object { $_ -match '"event":"view"' } | Select-Object -Last 1 | ConvertFrom-Json
     Show-Check ($shown.difference -le 12 -and $shown.difference -gt 0) "(5) its difference: $($shown.difference)"
     if ($Shot) {
-        Start-Sleep -Seconds 4
+        Wait-AdStill $main
         Save-AdWindowPicture $main $Shot
     }
     Stop-AdBuild $p $main

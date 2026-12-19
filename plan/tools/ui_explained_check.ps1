@@ -47,6 +47,7 @@ try {
     $on = $box -and $box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On'
     "{0} (1) the option's check box: {1}" -f $(if ($on) { 'PASS' } else { 'FAIL' }), $(if ($box) { "'$($box.Current.Name)', ticked: $on" } else { 'not found' })
     Send-AdButton $dialog 'Cancel'
+    Wait-AdEnabled $main
     Stop-AdBuild $p $main
 
     $profile = Get-ChildItem -LiteralPath $s -Recurse -Filter default.xml | Select-Object -First 1
@@ -57,25 +58,8 @@ try {
     if ($Algorithm -eq 'ButteraugliAligned') { foreach ($name in 'ratioControl', 'RatioControl') { $x.SelectSingleNode("//compareOptions/$name").InnerText = 'false' } }
     foreach ($name in 'thresholdDifference', 'ThresholdDifference') { $x.SelectSingleNode("//compareOptions/$name").InnerText = $Threshold }
     $x.Save($profile.FullName)
-    $logFile = Join-Path $s 'decisions.jsonl'
-    $searchesBefore = @(Get-Content -LiteralPath $logFile -Encoding utf8 | Where-Object { $_ -match '"event":"search"' }).Count
 
-    $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"", '-search', "`"$Search`"", '-start' -PassThru
-    $script:AdStarted.Add($p)
-    # The search is over once its line is in the log.
-    for ($i = 0; $i -lt 300; $i++) {
-        Start-Sleep -Seconds 1
-        $n = @(Get-Content -LiteralPath $logFile -Encoding utf8 | Where-Object { $_ -match '"event":"search"' }).Count
-        if ($n -gt $searchesBefore) { break }
-    }
-    if ($n -le $searchesBefore) { throw 'the search did not finish' }
-    Start-Sleep -Seconds 4
-    $main = $null
-    for ($i = 0; $i -lt 30 -and -not $main; $i++) {
-        try {
-            $main = @(Get-AdWindows $p) | Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
-        } catch { Start-Sleep -Seconds 1 }
-    }
+    $p, $main, $null = Start-AdSearch $Exe $s $Search
     $grid = $main.FindFirst($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::DataGrid))
 
     # (2) The cells' texts: a difference is a number with two decimals.
@@ -85,7 +69,8 @@ try {
 
     # A decision on the pair (the mistake hot key), for its line in the log.
     [AdUiNative]::PostMessage([IntPtr]$grid.Current.NativeWindowHandle, 0x0100, [IntPtr]0x65, [IntPtr]1) | Out-Null
-    Start-Sleep -Seconds 2
+    Wait-AdUntil { @(Read-AdLog $s 'action').Count } 5 | Out-Null
+    Wait-AdEnabled $main
     Stop-AdBuild $p $main
 } finally { Stop-AdStrays }
 

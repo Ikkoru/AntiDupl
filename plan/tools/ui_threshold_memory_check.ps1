@@ -81,10 +81,9 @@ if ((Get-AdListItems $dAlgorithm) -contains 'Aligned perceptual (crops, shifts)'
     'skip the aligned checks: this build has no aligned search'
 }
 Send-AdButton $dialog 'Set default'
-Start-Sleep -Seconds 1
-Check 'dialog, Set default' "$(Get-AdListValue $dAlgorithm) / $(Get-AdListValue $dThreshold)" 'Mean square difference / 5 %'
+Check 'dialog, Set default' (Wait-AdValue { "$(Get-AdListValue $dAlgorithm) / $(Get-AdListValue $dThreshold)" } 'Mean square difference / 5 %') 'Mean square difference / 5 %'
 Send-AdButton $dialog 'Cancel'
-Start-Sleep -Seconds 1
+Wait-AdEnabled $main
 
 # --- the option off: switching sets the algorithm's default (builds with
 # the option only)
@@ -95,7 +94,7 @@ if ($remember) {
     Check 'option on by default' "$($toggle.Current.ToggleState)" 'On'
     $toggle.Toggle()
     Send-AdButton $dialog 'OK'
-    Start-Sleep -Seconds 2
+    Wait-AdEnabled $main
     $algorithm, $threshold = ToolBarLists $main
     Select-AdListItem $algorithm 'Local colour difference'
     Check 'option off, tool bar: local colour at its default' $threshold.Current.Name '4 %'
@@ -103,9 +102,9 @@ if ($remember) {
     Check 'option off, tool bar: SSIM at its default' $threshold.Current.Name '20 %'
 } else {
     Send-AdButton $dialog 'Cancel'
+    Wait-AdEnabled $main
     'skip the option checks: this build has no Remember the threshold of each algorithm'
 }
-Start-Sleep -Seconds 1
 Stop-AdBuild $p $main
 } finally { Stop-AdStrays }
 

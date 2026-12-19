@@ -19,17 +19,17 @@ function Toggled($element) { [string]$element.GetCurrentPattern([Windows.Automat
 function Get-Box($dialog) {
     $tab = $dialog.FindFirst($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::Tab))
     $item = $tab.FindFirst($TS::Children, (New-AdCondition $AE::NameProperty 'Defects'))
-    Send-AdClick $item $tab
-    Start-Sleep -Milliseconds 700
+    Show-AdTab $item $tab
     & $named $dialog $CT::CheckBox
 }
 # The View menu item's state, read with the menu open.
 function Get-MenuState($p, $main) {
     $menu = $main.FindFirst($TS::Descendants, (New-Object Windows.Automation.AndCondition((New-AdCondition $AE::ControlTypeProperty $CT::MenuItem), (New-AdCondition $AE::NameProperty 'View'))))
     $menu.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
-    Start-Sleep -Milliseconds 700
-    $entry = @(Get-AdWindows $p | ForEach-Object { $_.FindAll($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::MenuItem)) }) |
-        Where-Object { $_.Current.Name -like $label } | Select-Object -First 1
+    $entry = Wait-AdUntil {
+        @(Get-AdWindows $p | ForEach-Object { $_.FindAll($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::MenuItem)) }) |
+            Where-Object { $_.Current.Name -like $label } | Select-Object -First 1
+    } 5
     $state = if ($entry) { Toggled $entry } else { 'no item' }
     $menu.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse()
     Start-Sleep -Milliseconds 400
@@ -51,18 +51,17 @@ try {
     if ($box) {
         Check 'the box shows the setting' (Toggled $box) 'On'
         $box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
-        Start-Sleep -Milliseconds 500
-        Check 'OK can be pressed after the box alone changed' (Get-OkEnabled $dialog) 'True'
+        Check 'OK can be pressed after the box alone changed' (Wait-AdValue { Get-OkEnabled $dialog } 'True') 'True'
         Send-AdButton $dialog 'Cancel'
-        Start-Sleep -Seconds 1
+        Wait-AdEnabled $main
 
         $dialog = Open-AdOptions $p $main
         $box = Get-Box $dialog
         Check 'Cancel kept the setting' (Toggled $box) 'On'
         $box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
-        Start-Sleep -Milliseconds 500
+        Wait-AdValue { Get-OkEnabled $dialog } 'True' | Out-Null
         Send-AdButton $dialog 'OK'
-        Start-Sleep -Seconds 1
+        Wait-AdEnabled $main
     }
     Check 'OK switched the marks off: the View menu follows' (Get-MenuState $p $main) 'Off'
     Stop-AdBuild $p $main
@@ -72,7 +71,7 @@ try {
     $box = Get-Box $dialog
     Check 'the box after a restart' ([string]$(if ($box) { Toggled $box })) 'Off'
     Send-AdButton $dialog 'Cancel'
-    Start-Sleep -Seconds 1
+    Wait-AdEnabled $main
     Check 'the View menu after a restart' (Get-MenuState $p $main) 'Off'
     Stop-AdBuild $p $main
 } finally { Stop-AdStrays }

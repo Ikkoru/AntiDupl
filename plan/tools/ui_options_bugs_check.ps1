@@ -24,8 +24,7 @@ function Open-Page($dialog, [string]$Name) {
     $tab = $dialog.FindFirst($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::Tab))
     $item = $tab.FindFirst($TS::Children, (New-Object Windows.Automation.AndCondition(
         (New-AdCondition $AE::NameProperty $Name), (New-AdCondition $AE::ControlTypeProperty $CT::TabItem))))
-    Send-AdClick $item $tab
-    Start-Sleep -Milliseconds 700
+    Show-AdTab $item $tab
 }
 function Get-Box($dialog, [string]$Name) {
     $box = $dialog.FindFirst($TS::Descendants, (New-Object Windows.Automation.AndCondition(
@@ -34,7 +33,12 @@ function Get-Box($dialog, [string]$Name) {
     $box
 }
 function Toggled($box) { [string]$box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState }
-function Switch-Box($box) { $box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle(); Start-Sleep -Milliseconds 300 }
+# Waits for the change; a guard that switches the box back shows as none.
+function Switch-Box($box) {
+    $was = Toggled $box
+    $box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-AdUntil { (Toggled $box) -ne $was } 1 50 | Out-Null
+}
 # A labelled box's text field: its panel carries the label's name.
 function Get-Edit($dialog, [string]$Label) {
     $panel = $dialog.FindFirst($TS::Descendants, (New-Object Windows.Automation.AndCondition(
@@ -46,14 +50,14 @@ function Get-Text($edit) { $edit.GetCurrentPattern([Windows.Automation.ValuePatt
 function Set-Text($edit, [string]$text) {
     $edit.SetFocus()
     $edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($text)
-    Start-Sleep -Milliseconds 300
+    Wait-AdValue { Get-Text $edit } $text 2 | Out-Null
 }
 function Get-OkEnabled($dialog) {
     $ok = $dialog.FindFirst($TS::Descendants, (New-Object Windows.Automation.AndCondition(
         (New-AdCondition $AE::NameProperty 'OK'), (New-AdCondition $AE::ControlTypeProperty $CT::Button))))
     [string]$ok.Current.IsEnabled
 }
-function Close-Dialog($dialog, [string]$Button) { Send-AdButton $dialog $Button; Start-Sleep -Seconds 1 }
+function Close-Dialog($dialog, [string]$Button) { Send-AdButton $dialog $Button; Wait-AdEnabled $main }
 
 $types = 'BMP', 'GIF', 'JPEG', 'PNG', 'TIFF', 'EMF', 'WMF', 'EXIF', 'ICON', 'JP2', 'PSD', 'DDS', 'TGA', 'WEBP'
 try {
@@ -64,15 +68,17 @@ try {
     $heif = Get-Box $dialog 'HEIF'
     if ((Toggled $heif) -ne 'On') { Switch-Box $heif }
     foreach ($t in $types) { $box = Get-Box $dialog $t; if ((Toggled $box) -eq 'On') { Switch-Box $box } }
+    Start-Sleep -Milliseconds 300 # for a guard that ticks a box a moment later
     Check 'only HEIF ticked: JPEG stays unticked' (Toggled (Get-Box $dialog 'JPEG')) 'Off'
     Close-Dialog $dialog 'Cancel'
 
     $dialog = Open-AdOptions $p $main
     Open-Page $dialog 'Compare'
+    Start-Sleep -Milliseconds 500 # for a change the dialog reports late
     Check 'a dialog just opened: OK greyed' (Get-OkEnabled $dialog) 'False'
     $remember = Toggled (Get-Box $dialog $RememberLabel)
     Switch-Box (Get-Box $dialog $RememberLabel)
-    Check 'remember changed alone: OK can be pressed' (Get-OkEnabled $dialog) 'True'
+    Check 'remember changed alone: OK can be pressed' (Wait-AdValue { Get-OkEnabled $dialog } 'True') 'True'
     Close-Dialog $dialog 'Cancel'
 
     $dialog = Open-AdOptions $p $main
@@ -85,9 +91,8 @@ try {
     # A key released in the box, as typing ends: a build whose box reports
     # changes only on a key release then takes the text as typed.
     [AdUiNative]::PostMessage([IntPtr]$edit.Current.NativeWindowHandle, 0x0101, [IntPtr]0x23, [IntPtr]0xC0000001) | Out-Null # WM_KEYUP, End
-    Start-Sleep -Milliseconds 400
     Check 'the difftool path took the text' (Get-Text (Get-Edit $dialog $DiffPathLabel)) 'no such tool.exe'
-    Check 'difftool path changed alone: OK can be pressed' (Get-OkEnabled $dialog) 'True'
+    Check 'difftool path changed alone: OK can be pressed' (Wait-AdValue { Get-OkEnabled $dialog } 'True') 'True'
     Close-Dialog $dialog 'Cancel'
 
     $dialog = Open-AdOptions $p $main
@@ -96,7 +101,7 @@ try {
     Open-Page $dialog 'Highlight'
     $highlight = Toggled (Get-Box $dialog $HighlightLabel)
     Switch-Box (Get-Box $dialog $HighlightLabel)
-    Check 'highlight switched alone: OK can be pressed' (Get-OkEnabled $dialog) 'True'
+    Check 'highlight switched alone: OK can be pressed' (Wait-AdValue { Get-OkEnabled $dialog } 'True') 'True'
     Close-Dialog $dialog 'OK'
 
     $dialog = Open-AdOptions $p $main
@@ -123,7 +128,7 @@ try {
     # and Button. Its own window is the one with no search window left.
     $any = [Windows.Automation.Condition]::TrueCondition
     while (-not $message -and (Get-Date) -lt $deadline) {
-        Start-Sleep -Seconds 2
+        Start-Sleep -Milliseconds 250
         try {
             $message = @(Get-AdWindows $p) | Where-Object { $_.Current.ClassName -eq '#32770' -and
                 (@($_.FindAll($TS::Descendants, $any)) | Where-Object { $_.Current.Name -like '*stopped at 2 results*' }) } |
@@ -135,7 +140,7 @@ try {
         Check 'the message comes after the progress window has gone' ([string](@(Get-AdWindows $p) | Where-Object { $_.FindFirst($TS::Descendants, (New-Object Windows.Automation.AndCondition(
             (New-AdCondition $AE::NameProperty 'Stop'), (New-AdCondition $AE::ControlTypeProperty $CT::Button)))) }).Count) '0'
         [AdUiNative]::PostMessage([IntPtr]$message.Current.NativeWindowHandle, 0x0010, [IntPtr]0, [IntPtr]0) | Out-Null # WM_CLOSE
-        Start-Sleep -Seconds 1
+        Wait-AdEnabled $main
     }
     Stop-AdBuild $p $main
 } catch { $script:failures++; "FAIL stopped: $_" } finally { Stop-AdStrays }

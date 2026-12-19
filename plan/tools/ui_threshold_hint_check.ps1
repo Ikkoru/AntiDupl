@@ -80,12 +80,9 @@ $languages = [ordered]@{
 $expected = [ordered]@{ '384 px' = '7.5 and 11'; '512 px' = '9 and 13'; '1024 px' = '13 and 16'; '768 px' = '12 and 15' }
 
 try {
-    # A first start writes the options file the settings below go in.
     $file = Join-Path $s 'options.xml'
-    if (-not (Test-Path -LiteralPath $file)) {
-        $p, $main = Start-AdBuild $Exe $s
-        Stop-AdBuild $p $main
-    }
+    Initialize-AdSettings $Exe $s
+    Copy-AdFreshSettings $Exe $s
     foreach ($language in $languages.Keys) {
         $l = $languages[$language]
         $x = [IO.File]::ReadAllText($file) -replace '<Language>[^<]*</Language>', "<Language>$language</Language>"
@@ -130,7 +127,7 @@ try {
         }
         if ($Shot) { Save-AdWindowPicture $dialog "$Shot-$language.png" }
         Send-AdButton $dialog $l.Cancel
-        Start-Sleep -Seconds 1
+        Wait-AdEnabled $main
         Stop-AdBuild $p $main
     }
 } finally { Stop-AdStrays }

@@ -78,9 +78,14 @@ public static class AdFind {
             return rows.ToArray();
         }
     }
-    // Whether part is in whole, unscaled and pixel for pixel.
+    // Whether part is in whole, unscaled and pixel for pixel. Windows gives
+    // one colour, (13, 11, 12), as transparent black in a capture of any
+    // window, so a picture with a single such pixel would never be found:
+    // that colour counts as black in both.
     public static bool Contains(Bitmap whole, Bitmap part) {
         int[] w = Pixels(whole), p = Pixels(part);
+        foreach (int[] a in new[] { w, p })
+            for (int i = 0; i < a.Length; i++) if (a[i] == 0x0D0B0C) a[i] = 0;
         for (int y = 0; y <= whole.Height - part.Height; y++)
             for (int x = 0; x <= whole.Width - part.Width; x++) {
                 if (w[y * whole.Width + x] != p[0] || w[(y + part.Height - 1) * whole.Width + x + part.Width - 1] != p[p.Length - 1]) continue;
@@ -117,12 +122,7 @@ function Part([string]$path, [int]$width, [int]$height, [int]$times = 1) {
 function Get-Main($p) { @(Get-AdWindows $p) | Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1 }
 function Read-Log { @(Get-Content -LiteralPath (Join-Path $s 'decisions.jsonl') -Encoding utf8 -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json }) }
 function Start-Search {
-    $before = @(Read-Log | Where-Object event -eq 'search').Count
-    $script:p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"", '-search', "`"$images`"", '-start' -PassThru
-    $script:AdStarted.Add($p)
-    for ($i = 0; $i -lt 60 -and @(Read-Log | Where-Object event -eq 'search').Count -eq $before; $i++) { Start-Sleep -Seconds 1 }
-    Start-Sleep -Seconds 2
-    $script:main = Get-Main $p
+    $script:p, $script:main, $null = Start-AdSearch $Exe $s $images
     Expand-AdWindow $main
     $script:grid = $main.FindFirst($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::DataGrid))
     $script:h = [IntPtr]$grid.Current.NativeWindowHandle
@@ -130,19 +130,23 @@ function Start-Search {
 # The words on the panels; the pair shown is told by the files' names.
 function Get-Words { @($main.FindAll($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::Text)) | ForEach-Object { $_.Current.Name }) }
 function Get-Restoring { @(Get-Words | Where-Object { $_ -match '^(restored|restoring \d+ %|as it is)$' }) }
+# Once no picture is being restored; the words themselves can come late.
 function Wait-Restored([int]$Seconds = 40) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    do { Start-Sleep -Milliseconds 150; $words = Get-Restoring } while ($words -match 'restoring' -and $clock.Elapsed.TotalSeconds -lt $Seconds)
+    do { Start-Sleep -Milliseconds 150; $words = Get-Restoring } while ($clock.Elapsed.TotalSeconds -lt $(if ($words.Count) { $Seconds } else { 3 }) -and (-not $words.Count -or $words -match 'restoring'))
     Start-Sleep -Milliseconds 300
     , (Get-Restoring)
 }
+# The words once they say a picture is being restored.
+function Wait-Restoring { Wait-AdUntil { $words = Get-Restoring; if ($words -match 'restoring') { , $words } } 3 50 }
 function Show-Pair([string]$name) {
     [AdUiNative]::PostMessage($h, 0x0100, [IntPtr]0x24, [IntPtr]1) | Out-Null # Home
-    Start-Sleep -Milliseconds 400
-    for ($i = 0; $i -lt 9; $i++) {
-        if (@(Get-Words | Where-Object { $_ -like "*\$name*" }).Count) { return }
+    for ($i = 1; $i -lt 10; $i++) {
+        # The status bar counts the rows from 1.
+        if (-not (Wait-AdUntil { $main.FindFirst($TS::Descendants, (New-AdCondition $AE::NameProperty "Current: $i")) } 3 50)) { break }
+        Start-Sleep -Milliseconds 100
+        if (@(Get-Words | Where-Object { $_ -like "*\$name*" }).Count) { Start-Sleep -Milliseconds 300; return }
         [AdUiNative]::PostMessage($h, 0x0100, [IntPtr]0x28, [IntPtr]1) | Out-Null # Down
-        Start-Sleep -Milliseconds 400
     }
     throw "no pair '$name' in the list"
 }
@@ -213,9 +217,8 @@ try {
     }
     $restorer.Dispose(); $core.Dispose(); $owner.Dispose()
 
-    # A first start makes the profile and the options.
-    $p, $main = Start-AdBuild $Exe $s
-    Stop-AdBuild $p $main
+    Initialize-AdSettings $Exe $s
+    Copy-AdFreshSettings $Exe $s
     $profile = Get-ChildItem -LiteralPath $s -Recurse -Filter default.xml | Select-Object -First 1
     $x = [xml](Get-Content -LiteralPath $profile.FullName -Raw -Encoding utf8)
     foreach ($name in 'algorithmComparing', 'AlgorithmComparing') { $x.SelectSingleNode("//compareOptions/$name").InnerText = 'SSIM' }
@@ -224,6 +227,9 @@ try {
     $options = Join-Path $s 'options.xml'
     $x = [xml](Get-Content -LiteralPath $options -Raw -Encoding utf8)
     foreach ($node in @($x.SelectNodes('//*[translate(local-name(), "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")="stretchsmallimages" or translate(local-name(), "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")="proportionalimagesize"]'))) { $node.InnerText = 'false' }
+    # On in new settings, where its frames would cover the pictures looked
+    # for; (9) turns it on.
+    foreach ($node in @($x.SelectNodes('//HighlightDifference'))) { $node.InnerText = 'false' }
     # Room for the pictures beside the list.
     foreach ($name in 'splitterDistanceVerticalMaximized', 'splitterDistanceVerticalNormal') { $x.SelectSingleNode("//$name").InnerText = '1000' }
     $x.Save($options)
@@ -252,7 +258,7 @@ try {
     Say (($a -join ' ') -eq 'True True' -and ($words -join ' ') -eq 'restored restored') "(4) grey: restored shown $($a -join ', '), words '$($words -join ', ')'"
 
     Show-Pair 'four a.jpg'
-    $words = Get-Restoring
+    $words = @(Wait-Restoring)
     Show-Pair 'one a.jpg'
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $then = Wait-Restored
@@ -269,14 +275,14 @@ try {
     Stop-AdBuild $p $main
     Start-Search
     Show-Pair 'four a.jpg'
-    $words = Get-Restoring
+    $words = @(Wait-Restoring)
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $closed = Stop-AdBuild $p $main
     Say ($words -match 'restoring' -and -not $closed -and $p.ExitCode -eq 0 -and $clock.Elapsed.TotalSeconds -lt 8) "(7) started again: '$($words -join ', ')'; closed in $([int]$clock.ElapsedMilliseconds) ms, exit code $($p.ExitCode) $closed"
 
     Start-Search
     Show-Pair 'four a.jpg'
-    $words = Get-Restoring
+    $words = @(Wait-Restoring)
     $gone = try { [IO.File]::Delete("$images\four a.jpg"); -not (Test-Path -LiteralPath "$images\four a.jpg") } catch { $_.Exception.Message }
     $after = Wait-Restored
     Say ($words -match 'restoring' -and $gone -eq $true -and -not $p.HasExited) "(8) deleted while '$($words -join ', ')': $gone; then '$($after -join ', ')'"
@@ -297,6 +303,10 @@ try {
     Say (($words -join ' ') -eq 'restored restored' -and $plainly.Count -ge 4 -and $same) "(9) frames: $($plainly.Count) red rows over the files, $($over.Count) over the restored pictures, in the same places: $same"
     Stop-AdBuild $p $main
 
+    # Off again: the frames would cover the files looked for.
+    $x = [xml](Get-Content -LiteralPath $options -Raw -Encoding utf8)
+    foreach ($node in @($x.SelectNodes('//HighlightDifference'))) { $node.InnerText = 'false' }
+    $x.Save($options)
     Move-Item -LiteralPath $colour -Destination $aside
     Start-Search
     Show-Pair 'one a.jpg'
@@ -305,9 +315,16 @@ try {
     Start-Sleep -Seconds 1
     $a = Shown $files
     $menu = $main.FindFirst($TS::Descendants, (New-Object Windows.Automation.AndCondition((New-AdCondition $AE::ControlTypeProperty $CT::MenuItem), (New-AdCondition $AE::NameProperty 'View'))))
-    $menu.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
-    Start-Sleep -Milliseconds 700
-    $entry = @(Get-AdWindows $p | ForEach-Object { $_.FindAll($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::MenuItem)) }) | Where-Object { $_.Current.Name -like 'Show JPEGs restored*' } | Select-Object -First 1
+    # Opened again when the entry doesn't show: in a program that isn't in
+    # front a menu often closes on its own.
+    foreach ($try in 1..5) {
+        $menu.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+        $entry = Wait-AdUntil {
+            @(Get-AdWindows $p | ForEach-Object { $_.FindAll($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::MenuItem)) }) |
+                Where-Object { $_.Current.Name -like 'Show JPEGs restored*' } | Select-Object -First 1
+        } 2
+        if ($entry) { break }
+    }
     Say (-not $button -and $entry -and -not $entry.Current.IsEnabled -and ($a -join ' ') -eq 'True True' -and -not (Get-Restoring).Count) "(10) no networks: button $([bool]$button), menu '$($entry.Current.Name)' enabled $($entry.Current.IsEnabled), files shown $($a -join ', ')"
     $menu.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse()
     Stop-AdBuild $p $main

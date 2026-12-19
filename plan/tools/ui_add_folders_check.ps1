@@ -12,29 +12,34 @@ New-Item -ItemType Directory -Force $gone | Out-Null
 $failed = $true
 try {
     Initialize-AdSettings $Exe $s
+    Disable-AdUpdateCheck $s
     $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"", '-search', "`"$gone`"" -PassThru
     $script:AdStarted.Add($p)
-    Start-Sleep -Seconds 6
-    $main = @(Get-AdWindows $p) |
-        Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
+    $main = Wait-AdMain $p
+    if (-not $main) { throw 'main window not found' }
     $toolbar = $main.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar))
     Send-AdClick @($toolbar.FindAll($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::Button)))[4] $toolbar
-    Start-Sleep -Seconds 2
     $isWindow = New-AdCondition $AE::ControlTypeProperty $CT::Window
-    $form = @($main.FindAll($TS::Children, $isWindow)) | Select-Object -First 1
+    $form = Wait-AdUntil { @($main.FindAll($TS::Children, $isWindow)) | Select-Object -First 1 }
+    if (-not $form) { throw 'the folders window did not open' }
     [IO.Directory]::Delete($gone)
     Send-AdButton $form 'Add Folder'
-    $picker = $null
     # Not the desktop's windows: one window not responding there makes
     # each walk over them take seconds.
-    foreach ($i in 1..16) {
-        Start-Sleep -Milliseconds 500
-        $picker = @($form.FindAll($TS::Children, $isWindow)) + @($main.FindAll($TS::Children, $isWindow)) |
+    $picker = Wait-AdUntil {
+        @($form.FindAll($TS::Children, $isWindow)) + @($main.FindAll($TS::Children, $isWindow)) |
             Where-Object { $_.Current.ClassName -eq '#32770' } | Select-Object -First 1
-        if ($picker) { break }
-    }
+    } 15
     if (-not $picker) { throw 'no folder dialog' }
-    $items = @($picker.FindAll($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::ListItem)))
+    # The dialog lists its folder after it shows: until two reads agree.
+    $seen = @{}
+    $items = @(Wait-AdUntil {
+        $now = @($picker.FindAll($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::ListItem)))
+        $same = $now.Count -ge 2 -and $seen.Count -eq $now.Count
+        $seen.Count = $now.Count
+        if ($same) { $now }
+    } 10 250)
+    if ($items.Count -lt 2) { throw 'the folder dialog lists no two folders' }
     $chosen = $items[0].Current.Name, $items[1].Current.Name
     $items[0].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     $items[1].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).AddToSelection()
@@ -43,12 +48,14 @@ try {
     $ok = @($picker.FindAll($TS::Children, [Windows.Automation.Condition]::TrueCondition)) |
         Where-Object { $_.Current.ClassName -eq 'Button' -and $_.Current.AutomationId -eq '1' } | Select-Object -First 1
     [AdUiNative]::PostMessage([IntPtr]$ok.Current.NativeWindowHandle, 0x00F5, [IntPtr]0, [IntPtr]0) | Out-Null
-    Start-Sleep -Seconds 3
-    $names = @($form.FindAll($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::CheckBox))) | ForEach-Object { $_.Current.Name }
-    $missing = @($chosen | Where-Object { $name = $_; -not ($names | Where-Object { (Split-Path -Leaf $_) -eq $name }) })
+    $missing = $chosen
+    Wait-AdUntil {
+        $names = @($form.FindAll($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::CheckBox))) | ForEach-Object { $_.Current.Name }
+        $script:missing = @($chosen | Where-Object { $name = $_; -not ($names | Where-Object { (Split-Path -Leaf $_) -eq $name }) })
+        $script:missing.Count -eq 0
+    } 10 | Out-Null
     $failed = $missing.Count -gt 0
     if ($failed) { "FAIL not listed: $($missing -join ', ')" } else { "PASS both listed: $($chosen -join ', ')" }
     Send-AdButton $form 'Cancel'
-    Start-Sleep -Seconds 1
 } finally { Stop-AdStrays }
 if ($failed) { exit 1 }

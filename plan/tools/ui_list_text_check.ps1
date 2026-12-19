@@ -19,25 +19,15 @@ $smoothing = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name FontSmo
 if ($smoothing -ne 2) { "ClearType is off (FontSmoothingType $smoothing): nothing to tell apart"; exit 2 }
 
 try {
-    $p, $main = Start-AdBuild $Exe $s
-    Stop-AdBuild $p $main
+    Initialize-AdSettings $Exe $s
+    Copy-AdFreshSettings $Exe $s
     $options = Join-Path $s 'options.xml'
     $x = [IO.File]::ReadAllText($options)
     if ($x -cnotmatch '<viewMode>') { throw "no <viewMode> in $options" }
     [IO.File]::WriteAllText($options, ($x -creplace '<viewMode>[^<]*</viewMode>', '<viewMode>VerticalPairTable</viewMode>'))
 
-    $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"", '-search', "`"$Folder`"", '-start' -PassThru
-    $script:AdStarted.Add($p)
-    $deadline = (Get-Date).AddSeconds(40); $main = $null
-    while (-not $main -and (Get-Date) -lt $deadline) {
-        Start-Sleep -Seconds 1
-        try {
-            $main = @(Get-AdWindows $p) |
-                Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
-        } catch {}
-    }
-    if (-not $main) { throw "main window not found" }
-    Start-Sleep -Seconds 6
+    $p, $main, $null = Start-AdSearch $Exe $s $Folder
+    Wait-AdStill $main
     $header = $main.FindFirst($TS::Descendants, (New-AdCondition $AE::NameProperty $Column))
     if (-not $header) { throw "no column '$Column'" }
     $hr = $header.Current.BoundingRectangle

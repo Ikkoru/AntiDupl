@@ -77,40 +77,27 @@ function Get-WidthBox($p) {
     }
     $null
 }
-# A second try when the box doesn't show: in a program that isn't in front
-# a drop-down can close on its own (seen once in four runs).
+# Tried again when the box doesn't show: in a program that isn't in front
+# a drop-down often closes on its own.
 function Open-WidthBox($p, $gh, $header) {
     $r = $header.Current.BoundingRectangle
     $pt = To-Client $gh ($r.X + $r.Width / 2) ($r.Y + $r.Height / 2)
     $edit = $null
-    foreach ($try in 1, 2) {
+    foreach ($try in 1..5) {
         Post $gh 0x204 2 (Lp $pt.X $pt.Y) # WM_RBUTTONDOWN
         Post $gh 0x205 0 (Lp $pt.X $pt.Y) # WM_RBUTTONUP
-        $deadline = (Get-Date).AddSeconds(5)
-        while (-not $edit -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300; $edit = Get-WidthBox $p }
+        $deadline = (Get-Date).AddSeconds(2)
+        while (-not $edit -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100; $edit = Get-WidthBox $p }
         if ($edit) { break }
     }
     $edit
 }
 function Type-Text($h, [string]$text) {
     foreach ($c in $text.ToCharArray()) { Post $h 0x102 ([int]$c) ([IntPtr]1) } # WM_CHAR
-    Start-Sleep -Milliseconds 500
 }
 
 try {
-    Initialize-AdSettings $Exe $s
-    $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"", '-search', "`"$Folder`"", '-start' -PassThru
-    $script:AdStarted.Add($p)
-    $deadline = (Get-Date).AddSeconds(40); $main = $null
-    while (-not $main -and (Get-Date) -lt $deadline) {
-        Start-Sleep -Seconds 1
-        try {
-            $main = @(Get-AdWindows $p) |
-                Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
-        } catch {}
-    }
-    if (-not $main) { throw "main window not found" }
-    Start-Sleep -Seconds 8
+    $p, $main, $null = Start-AdSearch $Exe $s $Folder
     $grid = $main.FindFirst($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::Table))
     if (-not $grid) { $grid = $main.FindFirst($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::DataGrid)) }
     if (-not $grid) { throw "results list not found" }
@@ -128,7 +115,7 @@ try {
     Start-Sleep -Milliseconds 300
     Post $gh 0x201 1 (Lp $edge.X $edge.Y)        # WM_LBUTTONDOWN
     Post $gh 0x200 1 (Lp ($edge.X + 40) $edge.Y) # WM_MOUSEMOVE, MK_LBUTTON
-    Start-Sleep -Milliseconds 500
+    Wait-AdUntil { (Width-Of $grid $name) -ge $before + 30 } 3 | Out-Null
     $during = Width-Of $grid $name
     Check 'the column widens while the button is held' ([string]($during -ge $before + 30)) 'True'
     Post $gh 0x202 0 (Lp ($edge.X + 40) $edge.Y) # WM_LBUTTONUP
@@ -164,12 +151,13 @@ try {
     Check 'a right click on a header opens the width box' ([string][bool]$edit) 'True'
     if ($edit) {
         Type-Text $edit '400'
+        Wait-AdUntil { (Width-Of $grid $name2) -gt $old + 50 } 3 | Out-Null
         $typed = Width-Of $grid $name2
         Check 'the column follows the typed width' ([string]($typed -gt $old + 50)) 'True'
         Post $edit 0x100 0x1B ([IntPtr]1)        # WM_KEYDOWN, VK_ESCAPE
-        Start-Sleep -Milliseconds 700
+        Wait-AdUntil { -not (Get-WidthBox $p) } 3 | Out-Null
         Check 'Esc closes the box' ([string][bool](Get-WidthBox $p)) 'False'
-        Check 'Esc puts the old width back' ([string](Width-Of $grid $name2)) ([string]$old)
+        Check 'Esc puts the old width back' (Wait-AdValue { Width-Of $grid $name2 } $old 3) ([string]$old)
     }
     Check 'the right click did not sort' (Sort-State $grid $name2) $sortBefore
     $edit = Open-WidthBox $p $gh (Get-Headers $grid | Where-Object { $_.Current.Name -eq $name2 })
@@ -177,8 +165,9 @@ try {
         # UI Automation clips a header to the list's visible part: the width
         # typed stays inside it.
         Type-Text $edit '300'
+        Wait-AdUntil { (Width-Of $grid $name2) -gt $old + 200 } 3 | Out-Null
         Post $edit 0x100 0x0D ([IntPtr]1)        # WM_KEYDOWN, VK_RETURN
-        Start-Sleep -Milliseconds 700
+        Wait-AdUntil { -not (Get-WidthBox $p) } 3 | Out-Null
         Check 'Enter closes the box' ([string][bool](Get-WidthBox $p)) 'False'
         Check 'Enter keeps the typed width' ([string]((Width-Of $grid $name2) -gt $old + 200)) 'True'
     }
@@ -187,10 +176,11 @@ try {
     if ($edit) {
         $w0 = Width-Of $grid $name2
         Post $edit 0x20A ((-120) -shl 16) (Lp 0 0)  # WM_MOUSEWHEEL, one notch down
-        Start-Sleep -Milliseconds 500
+        Wait-AdUntil { (Width-Of $grid $name2) -ne $w0 } 3 | Out-Null
+        Start-Sleep -Milliseconds 300 # for a notch that moves it again
         Check 'a notch of the wheel in the box narrows the column by (px)' ([string]($w0 - (Width-Of $grid $name2))) '1'
         Post $edit 0x100 0x0D ([IntPtr]1)        # WM_KEYDOWN, VK_RETURN
-        Start-Sleep -Milliseconds 700
+        Wait-AdUntil { -not (Get-WidthBox $p) } 3 | Out-Null
     }
 
     # Shift with the wheel, down: the list moves left, the widened second
@@ -200,7 +190,7 @@ try {
     $right = { $r2 = (Get-Headers $grid | Where-Object { $_.Current.Name -eq $name2 }).Current.BoundingRectangle; $r2.X + $r2.Width }
     $x0 = & $right
     Post $gh 0x20A (((-120) -shl 16) -bor 0x4) $centre # WM_MOUSEWHEEL, MK_SHIFT
-    Start-Sleep -Milliseconds 700
+    Wait-AdUntil { (& $right) -lt $x0 } 3 | Out-Null
     $x1 = & $right
     Check 'Shift and the wheel scroll the list sideways' ([string]($x1 -lt $x0)) 'True'
     Post $gh 0x20A (((120) -shl 16) -bor 0x4) $centre  # and back
@@ -217,7 +207,7 @@ try {
         ForEach-Object { [int]($_.Current.Name -replace '^Row ', '') } | Select-Object -First 1 }
     $r0 = & $firstShown
     foreach ($t in $tips) { Post $t 0x20A ((-120) -shl 16) $centre } # WM_MOUSEWHEEL
-    Start-Sleep -Milliseconds 700
+    Wait-AdUntil { (& $firstShown) -gt $r0 } 3 | Out-Null
     $r1 = & $firstShown
     Check "the wheel over a tooltip scrolls the list (first row shown $r0, then $r1)" ([string]($r1 -gt $r0)) 'True'
 

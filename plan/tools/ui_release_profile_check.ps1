@@ -24,6 +24,7 @@ $before = (Get-FileHash -LiteralPath $releaseProfile).Hash
 $x = [xml](Get-Content -LiteralPath (Join-Path $From 'options.xml') -Raw -Encoding utf8)
 $x.SelectSingleNode('//coreOptionsFileName').InnerText = $releaseProfile
 $x.Save((Join-Path $settings 'options.xml'))
+Disable-AdUpdateCheck $settings
 
 if (-not $Unguarded) { $env:ANTIDUPL_RELEASE_SETTINGS = $release }
 try {
@@ -34,7 +35,7 @@ try {
     $message = $null
     $deadline = (Get-Date).AddSeconds(25)
     while (-not $message -and (Get-Date) -lt $deadline) {
-        Start-Sleep -Milliseconds 700
+        Start-Sleep -Milliseconds 200
         try {
             $message = @(Get-AdWindows $p) |
                 Where-Object { $_.Current.ControlType -eq $CT::Window } | Where-Object {
@@ -53,16 +54,7 @@ try {
         if ($ok) { [AdUiNative]::PostMessage([IntPtr]$ok.Current.NativeWindowHandle, 0x00F5, [IntPtr]0, [IntPtr]0) | Out-Null } # BM_CLICK
         else { [AdUiNative]::PostMessage([IntPtr]$message.Current.NativeWindowHandle, 0x0010, [IntPtr]0, [IntPtr]0) | Out-Null } # WM_CLOSE
     }
-    $main = $null
-    $deadline = (Get-Date).AddSeconds(30)
-    while (-not $main -and (Get-Date) -lt $deadline) {
-        Start-Sleep -Milliseconds 700
-        try {
-            $main = @(Get-AdWindows $p) |
-                Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } |
-                Select-Object -First 1
-        } catch {}
-    }
+    $main = Wait-AdMain $p 30
     if ($main) { Stop-AdBuild $p $main } else { Check 'the main window opens' $false }
     $saved = ([xml](Get-Content -LiteralPath (Join-Path $settings 'options.xml') -Raw -Encoding utf8)).SelectSingleNode('//coreOptionsFileName').InnerText
     Check "options.xml now names this folder's profile ($saved)" ($saved -eq (Join-Path $settings 'profiles\default.xml'))

@@ -136,15 +136,11 @@ foreach ($c in $selected) {
     if (-not $c.New) { New-Item -ItemType Directory -Path $s | Out-Null }
     $argv = if ($c.Bin) { @('-Bin', $bin) } else { @('-Exe', $Exe) }
     if ($c.Release) {
-        # A settings folder the build has written, for the check to copy.
+        # A settings folder as the build writes it, for the check to copy.
         $from = Join-Path $run 'from'
         New-Item -ItemType Directory -Path $from | Out-Null
-        $prep = Join-Path $run 'from.ps1'
-        @(
-            ". '$((Join-Path $here 'ui_automation.ps1') -replace "'", "''")'"
-            "try { `$p, `$main = Start-AdBuild '$($Exe -replace "'", "''")' '$($from -replace "'", "''")'; Stop-AdBuild `$p `$main } finally { Stop-AdStrays }"
-        ) | Set-Content -LiteralPath $prep -Encoding utf8
-        & pwsh -NoProfile -File $prep *>&1 | Out-Null
+        . (Join-Path $here 'ui_automation.ps1')
+        try { Initialize-AdSettings $Exe $from $Set; Copy-AdFreshSettings $Exe $from } finally { Stop-AdStrays }
         $argv += @('-Scratch', (Join-Path $run 'release'), '-From', $from)
     } else {
         $argv += @('-s', $s)
@@ -164,7 +160,11 @@ foreach ($c in $selected) {
         }
     }
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $out = @(& pwsh -NoProfile -File (Join-Path $here "$($c.Script).ps1") @argv *>&1 | ForEach-Object { "$_" } |
+    # What the check writes to its error stream: an uncaught error can
+    # leave the exit code 0.
+    $errors = New-Object Collections.Generic.List[string]
+    $out = @(& pwsh -NoProfile -File (Join-Path $here "$($c.Script).ps1") @argv *>&1 |
+        ForEach-Object { if ($_ -is [Management.Automation.ErrorRecord]) { $errors.Add("$_") }; "$_" } |
         Tee-Object -FilePath $log -Append)
     $code = $LASTEXITCODE
     $seconds = [int]$clock.Elapsed.TotalSeconds
@@ -179,12 +179,12 @@ foreach ($c in $selected) {
     $passes = @($out | Where-Object { $_ -match '^\s*(PASS|ok)\b' })
     $result = if ($timedOut) { 'FAIL' }
         elseif ($c.Name -eq 'list_text' -and $code -eq 2) { 'SKIP' }
-        elseif ($fails -or $code) { 'FAIL' }
+        elseif ($fails -or $code -or $errors.Count) { 'FAIL' }
         elseif ($passes) { 'PASS' }
         else { '?' }
     $note = if ($timedOut) { "timed out after $minutes min" }
         elseif ($fails) { "$($fails.Count) FAIL: $($fails[0].Trim())" }
-        elseif ($code) { "exit $code$(@($out | Where-Object { $_ -match 'Exception|Error' } | Select-Object -First 1) | ForEach-Object { ": $_" })" }
+        elseif ($code -or $errors.Count) { "exit $code; $(@($errors | ForEach-Object { $_ -replace '\x1b\[[0-9;]*m', '' } | Where-Object { $_ -match '\S' }) -join ' ')" }
         else { '' }
     if ($out -match 'did not close; ended by process id') { $note = ($note + ' (a build was ended by process id)').Trim() }
     if ($left) { $note = ($note + " ($($left.Count) leftover process(es) ended)").Trim() }

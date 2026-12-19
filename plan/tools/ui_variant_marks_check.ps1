@@ -86,8 +86,15 @@ function Select-Filter($main, [string]$Name) {
     Start-Sleep -Milliseconds 800
 }
 
-# Keys, buttons and their progress windows need a moment.
-function Wait-Action { Start-Sleep -Seconds 2 }
+# Waits until the log has one more line of the event than before the key
+# or button, and the action is over: its line is written first, then a
+# progress window opens over the main one and closes.
+function Get-LogCount([string]$event) { @(Read-AdLog $s $event).Count }
+function Wait-Action([string]$event, [int]$before) {
+    Wait-AdUntil { (Get-LogCount $event) -gt $before } 10 | Out-Null
+    Start-Sleep -Milliseconds 300
+    Wait-AdEnabled $main
+}
 
 $names = 'copy as jpeg', 'reduced', 'same pixels', 'edit of a part', 'faint edit of a part', 'soft edit of a part', 'edit of most'
 try {
@@ -105,6 +112,7 @@ try {
     Say (($state -join ' ') -eq 'On Off') "(1) the options' check boxes: $($state -join ', ')"
     if ($Picture) { Save-AdWindowPicture $dialog ($Picture -replace '\.png$', '-options.png') }
     Send-AdButton $dialog 'Cancel'
+    Wait-AdEnabled $main
     Stop-AdBuild $p $main
 
     $profile = Get-ChildItem -LiteralPath $s -Recurse -Filter default.xml | Select-Object -First 1
@@ -114,23 +122,14 @@ try {
     foreach ($name in 'thresholdDifference', 'ThresholdDifference') { $x.SelectSingleNode("//compareOptions/$name").InnerText = '50' }
     $x.Save($profile.FullName)
 
-    $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"", '-search', "`"$images`"", '-start' -PassThru
-    $script:AdStarted.Add($p)
-    for ($i = 0; $i -lt 120; $i++) {
-        Start-Sleep -Seconds 1
-        $search = @(Read-Log | Where-Object { $_.event -eq 'search' })
-        if ($search.Count) { break }
-    }
-    if (-not $search.Count) { throw 'the search did not finish' }
-    Start-Sleep -Seconds 3
-    $main = @(Get-AdWindows $p) | Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
+    $p, $main, $null = Start-AdSearch $Exe $s $images
     Expand-AdWindow $main
     $grid = $main.FindFirst($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::DataGrid))
     $h = [IntPtr]$grid.Current.NativeWindowHandle
     $toolbar = $main.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar))
     $buttons = @($toolbar.FindAll($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::Button)))
     $undo, $mistake = $buttons[6], $buttons[8]
-    function Send-Mistake { [AdUiNative]::PostMessage($h, 0x0100, [IntPtr]0x65, [IntPtr]1) | Out-Null; Wait-Action } # number pad 5
+    function Send-Mistake { [AdUiNative]::PostMessage($h, 0x0100, [IntPtr]0x65, [IntPtr]1) | Out-Null } # number pad 5
 
     # (2)
     $all = Get-Rows $grid
@@ -157,8 +156,9 @@ try {
     [AdKeys]::Control($h, 0x41)
     Start-Sleep -Milliseconds 500
     $texts = @($bar.FindAll($TS::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
+    $taken = Get-LogCount 'action'
     Send-AdClick $mistake $toolbar
-    Wait-Action
+    Wait-Action 'action' $taken
     $action = @(Read-Log | Where-Object { $_.event -eq 'action' })[-1]
     Select-Filter $main 'All'
     $left = Get-Rows $grid
@@ -169,9 +169,11 @@ try {
     # (6) An empty filtered list.
     Select-Filter $main 'Unmarked'
     $before = @(Read-Log | Where-Object { $_.event -eq 'action' }).Count
+    # Nothing is to happen, so there is nothing to wait for but time.
     Send-Mistake
+    Start-Sleep -Seconds 2
     Send-AdClick $mistake $toolbar
-    Wait-Action
+    Start-Sleep -Seconds 2
     $after = @(Read-Log | Where-Object { $_.event -eq 'action' }).Count
     $empty = (Get-Rows $grid).Count
     Select-Filter $main 'Marked'
@@ -180,8 +182,9 @@ try {
 
     # (7)
     Select-Filter $main 'Unmarked'
+    $undone = Get-LogCount 'undo'
     Send-AdClick $undo $toolbar
-    Wait-Action
+    Wait-Action 'undo' $undone
     $back = Get-Rows $grid
     Say ($back.Count -eq $free -and -not @($back | Where-Object Marked).Count) "(7) undone: $(($back.Difference) -join ' | ')"
 
@@ -192,7 +195,9 @@ try {
     Start-Sleep -Milliseconds 400
     [AdUiNative]::PostMessage($h, 0x0100, [IntPtr]0x28, [IntPtr]1) | Out-Null # Down
     Start-Sleep -Milliseconds 400
+    $taken = Get-LogCount 'action'
     Send-Mistake
+    Wait-Action 'action' $taken
     $now = Get-Rows $grid
     $gone = @($rows | Where-Object { $_.Text -notin $now.Text })
     $action = @(Read-Log | Where-Object { $_.event -eq 'action' })[-1]

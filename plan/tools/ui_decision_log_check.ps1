@@ -12,7 +12,23 @@ param([string]$Exe, [string]$s, [string]$Search)
 Add-Type -AssemblyName Microsoft.VisualBasic
 Add-Type -Namespace AdLogCheck -Name Kb -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
 '@
+# Brings the program to the front with the focus on its list. Windows can
+# refuse AppActivate while another program is in use; UI Automation's
+# SetFocus then still does it. Without it, the list opens in a program that
+# is only coming forward and the focus goes another way, and the real keys
+# would go to whatever is in front.
+function Show-Front {
+    $h = [IntPtr]$main.Current.NativeWindowHandle
+    $front = Wait-AdUntil {
+        if ([AdLogCheck.Kb]::GetForegroundWindow() -eq $h -and (Test-OnGrid)) { return $true }
+        try { [Microsoft.VisualBasic.Interaction]::AppActivate($p.Id) } catch {}
+        $grid.SetFocus()
+        $false
+    } 10 300
+    if (-not $front) { throw 'the program did not come to the front' }
+}
 function Send-CtrlZ {
     [AdLogCheck.Kb]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero)   # Ctrl down
     [AdLogCheck.Kb]::keybd_event(0x5A, 0, 0, [UIntPtr]::Zero)   # Z down
@@ -20,59 +36,48 @@ function Send-CtrlZ {
     [AdLogCheck.Kb]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)   # Ctrl up
 }
 try {
-    # First start: writes the scratch profile, which then asks for SSIM at 50 %.
-    $p, $main = Start-AdBuild $Exe $s
-    Stop-AdBuild $p $main
+    Initialize-AdSettings $Exe $s
+    Copy-AdFreshSettings $Exe $s
     $profile = Get-ChildItem -LiteralPath $s -Recurse -Filter default.xml | Select-Object -First 1
     $x = [xml](Get-Content -LiteralPath $profile.FullName -Raw -Encoding utf8)
     # The profile holds each setting twice (field and property); both.
     foreach ($name in 'algorithmComparing', 'AlgorithmComparing') { $x.SelectSingleNode("//compareOptions/$name").InnerText = 'SSIM' }
     foreach ($name in 'thresholdDifference', 'ThresholdDifference') { $x.SelectSingleNode("//compareOptions/$name").InnerText = '50' }
     $x.Save($profile.FullName)
-    $logFile = Join-Path $s 'decisions.jsonl'
-    $searchesBefore = @(Get-Content -LiteralPath $logFile -Encoding utf8 | Where-Object { $_ -match '"event":"search"' }).Count
 
-    $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"", '-search', "`"$Search`"", '-start' -PassThru
-    $script:AdStarted.Add($p)
-    # The search is over once its line is in the log (the search thread
-    # writes it just before the list fills).
-    for ($i = 0; $i -lt 600; $i++) {
-        Start-Sleep -Seconds 1
-        $n = @(Get-Content -LiteralPath $logFile -Encoding utf8 | Where-Object { $_ -match '"event":"search"' }).Count
-        if ($n -gt $searchesBefore) { break }
-    }
-    if ($n -le $searchesBefore) { throw 'the search did not finish' }
-    Start-Sleep -Seconds 4
-    $main = $null
-    for ($i = 0; $i -lt 30 -and -not $main; $i++) {
-        try {
-            $main = @(Get-AdWindows $p) | Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
-        } catch { Start-Sleep -Seconds 1 }
-    }
+    $p, $main, $null = Start-AdSearch $Exe $s $Search
     $grid = $main.FindFirst($TS::Descendants, (New-AdCondition $AE::ControlTypeProperty $CT::DataGrid))
     $toolbar = $main.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar))
     $combo = @($toolbar.FindAll($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ComboBox)))[0]
 
     # (1) Focus after the threshold list opens and closes.
-    [Microsoft.VisualBasic.Interaction]::AppActivate($p.Id)
-    Start-Sleep -Milliseconds 500
     $ec = $combo.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
-    $ec.Expand(); Start-Sleep -Milliseconds 600; $ec.Collapse(); Start-Sleep -Milliseconds 800
-    $focused = [Windows.Automation.AutomationElement]::FocusedElement
-    $onGrid = $false
-    $e = $focused
     $walker = [Windows.Automation.TreeWalker]::RawViewWalker
-    for ($i = 0; $i -lt 6 -and $e; $i++) { if ($e.Current.ControlType -eq $CT::DataGrid) { $onGrid = $true }; $e = $walker.GetParent($e) }
-    "{0} (1) focus after the threshold list closed: {1} '{2}'" -f $(if ($onGrid) { 'PASS' } else { 'FAIL' }), $focused.Current.ControlType.ProgrammaticName, $focused.Current.ClassName
+    function Test-OnGrid {
+        $e = [Windows.Automation.AutomationElement]::FocusedElement
+        for ($i = 0; $i -lt 6 -and $e; $i++) { if ($e.Current.ControlType -eq $CT::DataGrid) { return $true }; $e = $walker.GetParent($e) }
+        $false
+    }
+    Show-Front
+    $ec.Expand()
+    $taken = Wait-AdUntil { $ec.Current.ExpandCollapseState -eq 'Expanded' -and -not (Test-OnGrid) } 3
+    Start-Sleep -Milliseconds 300
+    $ec.Collapse()
+    Start-Sleep -Milliseconds 300 # a focus the list is about to take is no pass
+    Wait-AdUntil { Test-OnGrid } 3 | Out-Null
+    Start-Sleep -Milliseconds 300 # and it has to stay there
+    $focused = [Windows.Automation.AutomationElement]::FocusedElement
+    $onGrid = Test-OnGrid
+    "{0} (1) focus after the threshold list closed: {1} '{2}'{3}" -f $(if ($onGrid -and $taken) { 'PASS' } else { 'FAIL' }), $focused.Current.ControlType.ProgrammaticName, $focused.Current.ClassName, $(if (-not $taken) { '; the open list never had the focus' })
 
     # (2) A mistake by hot key, then a real Ctrl+Z.
     [AdUiNative]::PostMessage([IntPtr]$grid.Current.NativeWindowHandle, 0x0100, [IntPtr]0x65, [IntPtr]1) | Out-Null
-    Start-Sleep -Seconds 2
-    $grid.SetFocus()
-    [Microsoft.VisualBasic.Interaction]::AppActivate($p.Id)
-    Start-Sleep -Milliseconds 500
+    Wait-AdUntil { @(Read-AdLog $s 'action').Count } 5 | Out-Null
+    Wait-AdEnabled $main
+    Show-Front
     Send-CtrlZ
-    Start-Sleep -Seconds 2
+    Wait-AdUntil { @(Read-AdLog $s 'undo').Count } 5 | Out-Null
+    Wait-AdEnabled $main
     Stop-AdBuild $p $main
 } finally { Stop-AdStrays }
 

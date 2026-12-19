@@ -83,10 +83,10 @@ $colours = [int[]]@(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF,
     0xFF8000, 0x8000FF, 0x00FF80, 0xFF0080, 0x80FF00, 0x0080FF)[0..($Frames - 1)]
 
 try {
-    # A first start writes the settings: the pictures side by side, each
-    # stretched to its panel, so that both colour squares are large.
-    $p, $main = Start-AdBuild $Exe $s
-    Stop-AdBuild $p $main
+    # The pictures side by side, each stretched to its panel, so that both
+    # colour squares are large.
+    Initialize-AdSettings $Exe $s
+    Copy-AdFreshSettings $Exe $s
     $options = Join-Path $s 'options.xml'
     $x = [IO.File]::ReadAllText($options)
     foreach ($k in @{ viewMode = 'HorizontalPairTable'; ProportionalImageSize = 'false'; StretchSmallImages = 'true' }.GetEnumerator()) {
@@ -94,23 +94,11 @@ try {
         $x = $x -creplace "<$($k.Key)>[^<]*</$($k.Key)>", "<$($k.Key)>$($k.Value)</$($k.Key)>"
     }
     [IO.File]::WriteAllText($options, $x)
-    $p = Start-Process -FilePath $Exe -ArgumentList '-s', "`"$s`"", '-search', "`"$Folder`"", '-start' -PassThru
-    $script:AdStarted.Add($p)
-    $deadline = (Get-Date).AddSeconds(40); $main = $null
-    while (-not $main -and (Get-Date) -lt $deadline) {
-        Start-Sleep -Seconds 1
-        try {
-            $main = @(Get-AdWindows $p) |
-                Where-Object { $_.FindFirst($TS::Children, (New-AdCondition $AE::ControlTypeProperty $CT::ToolBar)) } | Select-Object -First 1
-        } catch {}
-    }
-    if (-not $main) { throw "main window not found" }
+    $p, $main, $null = Start-AdSearch $Exe $s $Folder
     $h = [IntPtr]$main.Current.NativeWindowHandle
-    # The window can't be maximized while the search's progress window is up.
-    $deadline = (Get-Date).AddSeconds(40)
-    while ($true) {
-        try { Expand-AdWindow $main; break } catch { if ((Get-Date) -gt $deadline) { throw } Start-Sleep -Seconds 1 }
-    }
+    Expand-AdWindow $main
+    # Fixed: players that drift apart need time to, and frames decoded in
+    # advance to be decoded.
     Start-Sleep -Seconds $SettleSeconds
     if ($Shot) { Save-AdWindowPicture $main $Shot }
 
