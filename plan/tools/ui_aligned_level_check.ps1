@@ -19,7 +19,7 @@
 # Auto and no limit, only the memory warning shows, saying the search looks
 # for larger crops instead (or that even the lightest setting doesn't fit).
 # When the highest level fits in the memory free, the memory steps print
-# SKIP. -Many's pictures have few keypoints: its searches end in seconds.
+# SKIP; when not even the lightest does, (4) does. -Many's pictures have few keypoints: its searches end in seconds.
 # -Shots names a folder for pictures of the dialog and of each warning.
 # Prints one line per check, PASS or FAIL.
 #   ui_aligned_level_check.ps1 -Exe <exe> -s <new scratch folder> -Many <folder> [-Shots <folder>]
@@ -50,19 +50,21 @@ function Set-AdAligned([string]$field, [int]$value) {
 
 # A window of the process titled so, a window of its own or one inside
 # another (dialogs owned by the main window are in UI Automation's tree
-# there); null when none shows within the seconds given.
-function Wait-AdWindow($p, [string]$title, [int]$seconds) {
+# there); null when none shows within the seconds given. Of several titles,
+# the first window found.
+function Wait-AdWindow($p, [string[]]$title, [int]$seconds) {
     $isWindow = New-AdCondition $AE::ControlTypeProperty $CT::Window
-    for ($i = 0; $i -lt $seconds; $i++) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
         try {
             foreach ($top in @(Get-AdWindows $p)) {
-                if ($top.Current.Name -eq $title) { return $top }
-                $inner = @($top.FindAll($TS::Children, $isWindow)) | Where-Object { $_.Current.Name -eq $title } | Select-Object -First 1
+                if ($title -contains $top.Current.Name) { return $top }
+                $inner = @($top.FindAll($TS::Children, $isWindow)) | Where-Object { $title -contains $_.Current.Name } | Select-Object -First 1
                 if ($inner) { return $inner }
             }
         } catch {}
-        Start-Sleep -Seconds 1
-    }
+        Start-Sleep -Milliseconds 250
+    } while ($clock.Elapsed.TotalSeconds -lt $seconds)
     $null
 }
 
@@ -168,7 +170,19 @@ function Test-AdForced() {
 # (4) Auto with the limit: the time warning's Stop, and no memory warning.
 function Test-AdAutoTime() {
     $p = Start-AdManySearch
-    $time = Wait-AdWindow $p $TimeTitle 180
+    $time = Wait-AdWindow $p $TimeTitle, $MemoryTitle 180
+    if ($time -and $time.Current.Name -eq $MemoryTitle) {
+        $text = Get-AdWarningText $time
+        "  $text"
+        if ($text -like '*for lightest setting*') {
+            'SKIP (auto-time) not even the lightest setting fits in the memory free now, which comes before the time'
+        } else { Show-Check $false '(auto-time) the time warning shows as the search starts, not the memory one' }
+        Test-AdStop $p $time 'auto-time' $MemoryTitle
+        Push-AdButton $time 'Close'
+        Start-Sleep -Seconds 1
+        Stop-AdSearchBuild $p
+        return
+    }
     Show-Check ([bool]$time) "(auto-time) the time warning shows as the search starts"
     if (-not $time) { Stop-Process -Id $p.Id; return }
     Test-AdText $time 'auto-time' @('Searching for minimum crop size ~1/', 'Search will continue at the lightest setting.')

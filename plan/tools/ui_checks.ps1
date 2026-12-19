@@ -177,6 +177,7 @@ foreach ($c in $selected) {
     # as "FAIL (2)" or "FAIL: 2" repeats the lines before it.
     $fails = @($out | Where-Object { $_ -match '^\s*FAIL\b' -and $_ -notmatch '^\s*FAIL\s*(\(\d+\)|: \d+)\s*$' })
     $passes = @($out | Where-Object { $_ -match '^\s*(PASS|ok)\b' })
+    $skips = @($out | Where-Object { $_ -match '^\s*SKIP\b' })
     $result = if ($timedOut) { 'FAIL' }
         elseif ($c.Name -eq 'list_text' -and $code -eq 2) { 'SKIP' }
         elseif ($fails -or $code -or $errors.Count) { 'FAIL' }
@@ -186,6 +187,7 @@ foreach ($c in $selected) {
         elseif ($fails) { "$($fails.Count) FAIL: $($fails[0].Trim())" }
         elseif ($code -or $errors.Count) { "exit $code; $(@($errors | ForEach-Object { $_ -replace '\x1b\[[0-9;]*m', '' } | Where-Object { $_ -match '\S' }) -join ' ')" }
         else { '' }
+    if ($skips) { $note = ($note + " $($skips.Count) SKIP: $($skips[0].Trim())").Trim() }
     if ($out -match 'did not close; ended by process id') { $note = ($note + ' (a build was ended by process id)').Trim() }
     if ($left) { $note = ($note + " ($($left.Count) leftover process(es) ended)").Trim() }
     "== {0} {1} {2} s {3}" -f $c.Name, $result, $seconds, $note | Tee-Object -FilePath $log -Append
