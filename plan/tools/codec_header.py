@@ -7,7 +7,7 @@ adCodecQuality.cpp does, in Python, to check it against.
 One line per file: the path, the format, the quantiser as the codec has it
 (WebP: VP8's base index 0-127, and the four segments' when it uses them;
 AVIF: AV1's base_q_idx 0-255; HEIC: HEVC's slice QP, the mean over the
-tiles, and whether blocks may differ from it), whether the file is
+tiles; for both, whether blocks may differ from it), whether the file is
 lossless, and the number on the format's usual scale (own_quality).
 
 read(path or bytes) returns the same as a dict; None for another format or
@@ -505,8 +505,29 @@ def av1_tiles(b, s, width, height):
         b.u(c + r + 2)
 
 
+def av1_blocks_differ(b, s, base):
+    """Whether blocks may be coded at another quantiser than base_q_idx:
+    a segment with a quantiser of its own, or a delta sent per superblock.
+    Read from where the frame header's quantiser deltas end; a header cut
+    short says no."""
+    try:
+        if b.u(1):  # quantiser matrices
+            b.u(8 + (4 if s["separate_delta"] else 0))
+        differ = False
+        if b.u(1):  # segmentation; an intra frame always sends its data
+            for _ in range(8):
+                for bits, signed in ((8, 1), (6, 1), (6, 1), (6, 1), (6, 1), (3, 0), (0, 0), (0, 0)):
+                    if b.u(1):
+                        value = b.u(bits + signed)
+                        differ = differ or (bits == 8 and value != 0)
+        return differ or bool(base > 0 and b.u(1))
+    except ValueError:
+        return False
+
+
 def av1_frame(b, s):
-    """(base_q_idx, whether the frame is lossless)."""
+    """(base_q_idx, whether the frame is lossless, whether blocks may
+    differ from it)."""
     screen = s["screen"]
     if s["reduced"]:
         update = not b.u(1)
@@ -568,7 +589,7 @@ def av1_frame(b, s):
     if not s["mono"]:
         different = b.u(1) if s["separate_delta"] else 0
         deltas += [delta() for _ in range(4 if different else 2)]
-    return base, base == 0 and not any(deltas)
+    return base, base == 0 and not any(deltas), av1_blocks_differ(b, s, base)
 
 
 def av1(config, data):
@@ -579,7 +600,7 @@ def av1(config, data):
                 sequence = av1_sequence(Bits(payload))
             elif kind in (3, 6) and sequence:
                 q = av1_frame(Bits(payload), sequence)
-                return q and (q[0], q[1], sequence)
+                return q and (q[0], q[1], sequence, q[2])
     return None
 
 
@@ -589,17 +610,23 @@ def picture(data):
     for kind, payload, used in items(data)[:64]:
         if kind == b"hvc1" and b"hvcC" in used:
             q = hevc(used[b"hvcC"], payload)
-            if q:
-                found.append(q[0])
-                varies, lossless, name = varies or q[1], False, "heic"
+            if not q:
+                # One tile not followed (a slice predicted from another
+                # item, say) leaves the picture without a number, as in
+                # the core: the tiles read need not stand for the rest.
+                return None
+            found.append(q[0])
+            varies, lossless, name = varies or q[1], False, "heic"
         elif kind == b"av01" and b"av1C" in used:
             q = av1(used[b"av1C"], payload)
-            if q:
-                found.append(q[0])
-                # The same pixels take the picture's own colours coded
-                # without a loss: an RGB picture's other matrices round.
-                lossless = lossless and q[1] and (q[2]["identity"] or q[2]["mono"])
-                name, chroma = "avif", q[2]["chroma"]
+            if not q:
+                return None
+            found.append(q[0])
+            varies = varies or q[3]
+            # The same pixels take the picture's own colours coded
+            # without a loss: an RGB picture's other matrices round.
+            lossless = lossless and q[1] and (q[2]["identity"] or q[2]["mono"])
+            name, chroma = "avif", q[2]["chroma"]
     if not found:
         return None
     return {"format": name, "lossless": lossless, "quantiser": sum(found) / len(found), "segments": [],
@@ -667,7 +694,7 @@ def own_quality(r):
     if r["lossless"]:
         return None
     if r["format"] == "webp":
-        return webp_quality(r["segments"])
+        return max(1, webp_quality(r["segments"]))  # 0 is the core's "no number"
     quality = along(AVIF_QUALITY, r["quantiser"]) if r["format"] == "avif" else 100 - 2 * r["quantiser"]
     return int(min(max(quality, 1), 100) + 0.5)
 

@@ -14,7 +14,7 @@ it already has.
     py -3 qs_gain.py <set> <work folder> --make [--cases <tsv>] [--min-side 128]
     py -3 qs_gain.py --methods <work folder> <out.tsv> --method NAME=FOLDER [--method ...]
         --libjxl <folder> [--workers 8] [--qualities 30,50,70] [--subs 420]
-    py -3 qs_gain.py --summary-methods <out.tsv> [--only <regex>]
+    py -3 qs_gain.py --summary-methods <out.tsv> [--only <regex>] [--subs 444]
 
 --summary prints the median gain per quality and size, and the effective
 quality: the plain-JPEG quality whose SSIMULACRA2 the jpegQS result
@@ -50,11 +50,12 @@ is measured at every quality, for the curves).
 --summary-methods places each restored file on its own crop's plain-JPEG
 curves (over quality, same size and subsampling) and prints, per method
 and size, the median plain quality its result equals: by SSIMULACRA2, on
-fine detail, on blocks, and on legible faint detail; 100 where it passes
-the curve's best, 20 where it is under its worst. Then how often it is
-worse than the plain decoding. --only takes the cases whose name the
-expression matches from its start. A crop without faint detail has no
-faint reading and is left out of that one.
+fine detail, on blocks, and on legible faint detail; >95 where it passes
+the curve's best (the curves end at q95), 20 where it is under its worst.
+Then how often it is worse than the plain decoding. --only takes the cases
+whose name the expression matches from its start, --subs one subsampling.
+A crop without faint detail has no faint reading and is left out of that
+one.
 """
 import argparse
 import csv
@@ -180,9 +181,10 @@ def place_up(v, curve):
     return float(np.interp(v, c, np.array(QUALITIES, float)))
 
 
-def summary_methods(path, only):
+def summary_methods(path, only, subs):
     with open(path, encoding="utf-8") as f:
-        rows = [r for r in csv.DictReader(f, delimiter="\t") if not only or re.match(only, r["case"])]
+        rows = [r for r in csv.DictReader(f, delimiter="\t")
+                if (not only or re.match(only, r["case"])) and (not subs or r["sub"] in subs)]
     by = {}
     for r in rows:
         by.setdefault((r["case"], r["scale"], r["sub"]), {}).setdefault(r["method"], {})[int(r["quality"])] = r
@@ -208,8 +210,11 @@ def summary_methods(path, only):
         for title, _, _ in readings:
             print(f"  by {title}")
             for scale in sorted({k[2] for k in table if k[0] == name}, key=lambda s: -int(s)):
-                cells = [f"q{q}:{statistics.median(table[(name, title, scale, q)]):.0f}"
-                         for q in QUALITIES if (name, title, scale, q) in table]
+                # Past the curve's best a file counts as 100, so a median
+                # over QUALITIES[-1] says only that half the files are there.
+                cells = [f"q{q}:" + (f"{m:.0f}" if m <= QUALITIES[-1] else f">{QUALITIES[-1]}")
+                         for q in QUALITIES if (name, title, scale, q) in table
+                         for m in [statistics.median(table[(name, title, scale, q)])]]
                 print(f"    {scale:>3} %  " + " ".join(cells))
         n, s2, ba = worse[name]
         print(f"  {n} files of {len({k[0] for k, m in by.items() if name in m})} pictures; worse than the plain decoding by SSIMULACRA2 in {s2}, by Butteraugli in {ba}")
@@ -381,7 +386,7 @@ def main():
     if a.summary:
         summary(a.summary, a.level)
     elif a.summary_methods:
-        summary_methods(a.summary_methods, a.only)
+        summary_methods(a.summary_methods, a.only, a.subs)
     elif a.methods:
         a.out = a.set  # the table is the only place given
         if not a.out:
