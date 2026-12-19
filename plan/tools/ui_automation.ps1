@@ -47,6 +47,16 @@ public static class AdUiNative {
         }, IntPtr.Zero);
         return found.ToArray();
     }
+    // Drags with the left button inside a window, in its own coordinates.
+    // All three messages are queued at once: capturing the mouse, the
+    // window gets a move from the real pointer, which in a gap before the
+    // button-up would end the drag wherever that pointer is.
+    public static void Drag(IntPtr h, int fromX, int toX, int y) {
+        IntPtr from = (IntPtr)((y << 16) | (fromX & 0xFFFF)), to = (IntPtr)((y << 16) | (toX & 0xFFFF));
+        PostMessage(h, 0x201, (IntPtr)1, from);      // WM_LBUTTONDOWN
+        PostMessage(h, 0x200, (IntPtr)1, to);        // WM_MOUSEMOVE
+        PostMessage(h, 0x202, IntPtr.Zero, to);      // WM_LBUTTONUP
+    }
     [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
 }

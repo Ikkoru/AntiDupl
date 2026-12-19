@@ -50,9 +50,10 @@ try {
             $h = [IntPtr]$path.Current.NativeWindowHandle
             $r = $path.Current.BoundingRectangle
             $y = [int]($r.Height / 2)
-            [AdUiNative]::PostMessage($h, 0x201, [IntPtr]1, (Lp 20 $y)) | Out-Null   # WM_LBUTTONDOWN
-            [AdUiNative]::PostMessage($h, 0x200, [IntPtr]1, (Lp 90 $y)) | Out-Null   # WM_MOUSEMOVE
-            [AdUiNative]::PostMessage($h, 0x202, [IntPtr]0, (Lp 90 $y)) | Out-Null   # WM_LBUTTONUP
+            # The left picture's path is aligned to the right: its end is there
+            # whatever its length, while its start moves with it.
+            $end = [int]$r.Width
+            [AdUiNative]::Drag($h, $end - 90, $end - 20, $y)
             Start-Sleep -Milliseconds 500
             Save-AdWindowPicture $main "$Shot-$view-selected.png"
             [AdUiNative]::PostMessage($h, 0x204, [IntPtr]2, (Lp 50 $y)) | Out-Null   # WM_RBUTTONDOWN
@@ -74,9 +75,7 @@ try {
             }
 
             # A key pressed in a label moves the list's row as it would there.
-            [AdUiNative]::PostMessage($h, 0x201, [IntPtr]1, (Lp 20 $y)) | Out-Null
-            [AdUiNative]::PostMessage($h, 0x200, [IntPtr]1, (Lp 90 $y)) | Out-Null
-            [AdUiNative]::PostMessage($h, 0x202, [IntPtr]0, (Lp 90 $y)) | Out-Null
+            [AdUiNative]::Drag($h, $end - 90, $end - 20, $y)
             Start-Sleep -Milliseconds 500
             [AdUiNative]::PostMessage($h, 0x100, [IntPtr]0x28, [IntPtr]1) | Out-Null  # WM_KEYDOWN, VK_DOWN
             $current = Wait-AdValue {
