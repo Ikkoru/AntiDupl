@@ -155,7 +155,7 @@ The Quality column names each format's own number, `WebP q75`, `AVIF q60`, `HEIC
 * **WebP**: the VP8 frame's quantiser index, of the coarsest of its segments, through cwebp's own curve back to its `-q`. The encoder gives the segments of one frame different quantisers around the one it was set to, and the coarsest one is the nearest to it: over 1,684 made files the number is exact on 1,597, within 1 on 1,638, and at worst 13 off (small flat pictures). An animation is read by its first frame.
 * **AVIF**: the AV1 frame's `base_q_idx`, through libavif's table of quality 0 to 100. Files of other encoders get the libavif quality of the same quantiser.
 * **HEIC**: the HEVC slice's quantiser (QP), as 100 − 2·QP: no encoder's scale is common enough to name, so this one is only a ruler of the program's own. A picture stored as a grid of tiles gets their mean.
-* **Not read, `lossy?`**: JPEG XL (its distance is not stored; there is no such file in the user's archive to make it worth reading the frame header's quantiser), irreversible JPEG 2000, block-compressed DDS.
+* **Not read, `lossy?`**: JPEG XL (what its headers give, and what the core would need to read it: [The quality of JPEG XL files](#the-quality-of-jpeg-xl-files-t106)), irreversible JPEG 2000, block-compressed DDS.
 * Checked on 457 real files, where the program's reader and the Python one agree on every one, and on made files at known qualities (`compression_test\`). On other encoders' files: *On files other programs wrote*, below.
 
 **Across formats** the numbers do not compare: a WebP q75 looks like a JPEG q63, an AVIF q60 like a q75. `codec_quality.py` saved 123 originals (drawings, photographs, old and small pictures) at 12 to 13 quantisers in each format and found, for each file, the 4:4:4 JPEG quality whose SSIMULACRA2 against the original is the same. The medians, with the 10th to 90th percentile of the pictures:
@@ -224,6 +224,44 @@ What each number is worth, measured: every lossy file of a source that all tools
 * 324 of the 891 site AVIFs read under 70, so the weak range is common in real files.
 
 Not covered: files of Apple's devices and programs, HEIC from any encoder but x265 with a known setting, AVIF and WebP as phones write them. The mark's handling of AVIFs is an open task (T105).
+
+## The quality of JPEG XL files (T106)
+
+A JPEG XL file stores no quality number, but its headers hold enough to work one out. `plan/tools/jxl_header.py` reads, without decoding a pixel, whether a file is lossless, lossy or a recompressed JPEG, and for a lossy one the distance its encoder was given (cjxl's `-d`; 1.0 is its default and its `-q 90`). The program itself still shows `lossy?` for every JPEG XL file: its core has no such reader (T106).
+
+**What is read**: the container's boxes (a `jbrd` box holds a JPEG's reconstruction data), the image header (XYB colour, or the original's), each frame's header (VarDCT or modular, its flags, upsampling) and table of contents, and at the start of the shown VarDCT frame the quantiser's two integers, `global_scale` and `quant_dc`.
+
+* **Lossy**: XYB colour, which cjxl uses for every lossy save unless told not to; and any VarDCT frame that is not a JPEG's.
+* **A recompressed JPEG**: a VarDCT frame without XYB whose quantiser is 65536 and 1, the JPEG's own coefficients, with or without the `jbrd` box. The first step of each of the JPEG's quantisation tables lies at the frame's start and fits two to five libjpeg qualities (`JPEG q74-75`; anything from q96 up reads `q96-100`); the other 63 steps need the decoder. A program's own table misleads it: one test file reads q86–89 by its first step, and its rebuilt JPEG's table is nearest a q93's.
+* **Lossless**: a modular frame without XYB. The headers cannot prove it: cjxl's `--modular_lossy_palette` writes the same headers over pixels up to 27 levels off (one picture tried). No default of cjxl does that.
+* **Lossy modular**: a modular frame with XYB. No strength is read; it lies in the modular stream's tree.
+
+**The distance.** From libjxl 0.10 on, at cjxl's efforts 5 to 7 (7 is its default), `global_scale` is `int(5111.8 / distance)` whatever the picture, so the distance reads back exactly. Older versions and other efforts set the quantiser along another curve, or from the picture, and the file does not say which: the reader infers the encoder's generation from `quant_dc`, the frame's `x_qm_scale` and a separate low-frequency frame, takes the mean where two fit, and marks that figure with `~`. On 73 pictures saved by seven cjxl versions at three distances (1,533 files of another project's collection, [above](#on-files-other-programs-wrote); `jxl_check.py`):
+
+| cjxl | asked 1 | asked 2.5 | asked 5 |
+|---|---|---|---|
+| 0.10.2, 0.10.3, 0.10.4, 0.11.2, 0.12.0 | 1.000 | 2.500 | 4.999 |
+| 0.8.2 | 0.96 to 1.05 | 2.29 to 2.67 | 4.17 to 5.24, 55 of 73 files within 10 % |
+| 0.7.0 | 0.991 | 2.813 in every file | 5.005 |
+
+Every file reads within 25 % of what was asked. With cjxl 0.12.0 at other efforts and distances (24 pictures; the reader's own account, the workspace's `Research\results\jxl-quality\reader-report.md`): efforts 5 and 7 exact from distance 0.05 to 8 and for `-q` 30 to 99; efforts 1 and 3 exact except between about 1.3 and 2.6, where a distance of 2 reads 1.7; effort 9 within 5 % except at 2, where it reads as low as 1.66. Past distance 10 cjxl 0.12 saves a half-size picture at about a quarter of the distance, which the frame header says (upsampling 2) and the label repeats: `lossy d3.3 (q65) 1/2 size` for `-d 12`.
+
+**It takes an entropy decoder.** Three things lie before the quantiser as entropy-coded data with no length in bytes: an ICC profile, a permuted table of contents, and patches (repeated shapes such as letters, stored once). Without decoding them, 461 of the 1,533 files do not give up their quantiser: 364 for patches (46 of the 73 pictures at distance 5, photographs among them, in every version), 57 for a profile, 40 for a permuted table. With the reader's decoder (prefix codes and ANS, a third of its code) all 1,566 files of the collection, 33 of libjxl's conformance and test sets among them, are followed to their last byte. Guessing past patches is not an option: with the patches flag misread, every section size still adds up and the 46 patched files at distance 5 read as anything from 0 to 64.
+
+**Checks**: each frame's section sizes end at the file's last byte in all 1,566 (`toc_ok`); libjxl's jxlinfo agrees on size, bit depth, lossy or not, alpha, animation and reconstruction data in all 1,566; `jxl_check.py cases` makes eight files with a cjxl and checks their labels (four distances, lossless, lossy modular, a JPEG with and without its reconstruction data), and fails when the reader's JPEG test or its patches flag is broken. Every file checked is listed in the workspace's `Research\results\jxl-quality\files.tsv`.
+
+**What a distance is worth as a JPEG** (`jxl_check.py score`: each file against its source by SSIMULACRA2, placed on that source's own 4:4:4 JPEG curve; the 45 plain sources, median and 10th to 90th percentile):
+
+| Distance (cjxl's `-q`) | 1 (90) | 2.5 (73) | 5 (46) |
+|---|---|---|---|
+| cjxl 0.10.2 to 0.12.0 | 90 (87 to 93) | 67 to 68 (58 to 80) | 34 to 36 (27 to 56) |
+| cjxl 0.7.0, 0.8.2 | 89 (87 to 92) | 67 (61 to 76) | 34 to 36 (28 to 54) |
+
+So, unlike an AVIF's quantiser, one distance is worth the same in every cjxl version tried; and cjxl's own quality number is a JPEG's only near 90 (its 73 is a JPEG's 67, its 46 a JPEG's 35).
+
+**For the program** (T106). libjxl's public decoder API, as its 0.11 headers and `decode.cc` read (not run), gives XYB or not (`JxlBasicInfo.uses_original_profile`) and the `jbrd` box, both from the file's first bytes; it gives nothing of the frame header or the quantiser. That is enough for `lossy`, `lossless` and `JPEG` without a number, and wrong on two rare kinds (a JPEG recompressed without its reconstruction data and a lossy file without XYB both look lossless). The distance, and those two kinds, take the core's own parser with its entropy decoder.
+
+Not covered, for want of files: a JPEG XL file from any site, phone or encoder other than cjxl; libjxl 0.9; cjxl before 0.12 at an effort other than its default. The user's archive holds no JPEG XL file (Everything's index).
 
 ## A JPEG saved as a lossless file (T40b)
 
