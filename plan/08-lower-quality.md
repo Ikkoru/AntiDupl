@@ -61,6 +61,42 @@ The Deviant rebuild the user judged (`LQ` 1600 × 1363 JPEG, rebuild 4736 × 403
 
 ## How much a JPEG can be restored (T40)
 
+**What a restored JPEG is worth.** The restorer is FBCNN held to the file's quantisation, as the program and `restore_folder.py` run it ([09 § Learned JPEG restorers](09-research-audit.md#learned-jpeg-restorers-held-to-the-files-quantisation)): it removes the blocks as jpegQS does and also brings back part of the detail. `qs_gain.py --make`, `--methods` and `--summary-methods` place each restored file on its own crop's plain-JPEG curve (the plain quality whose save reads the same) by four readings: SSIMULACRA2, the fine detail and blocks axes and `detail_kept.py`'s legible faint detail, all described below. Two sets: the four illustrations of the jpegQS study below (512 files, q20–95) and 40 pictures of the wide set, ten each drawn, photographed, old web art and small (1,060 files at q30, 50, 70, 85 and 90; the photographs' originals are JPEGs themselves, so they count at 50 % of their size and below). Tables, per kind and subsampling: the workspace's `Research\results\lower-quality\restorers-*.txt`.
+
+The gain is a share of the way from the file's quality to 100, and by SSIMULACRA2 the share hardly moves with the quality: **restored worth ≈ q + s · (100 − q)**, with s about a half for a drawing and about a quarter for a photograph.
+
+| s by SSIMULACRA2, every size | q30 | q50 | q70 | q85 | q90 |
+|---|---|---|---|---|---|
+| FBCNN, the four illustrations | 0.61 | 0.66 | 0.64 | 0.61 | top |
+| FBCNN, drawn | 0.43 | 0.54 | 0.52 | 0.55 | top |
+| FBCNN, old web art | 0.51 | 0.57 | 0.56 | 0.53 | 0.47 |
+| FBCNN, small pictures | 0.28 | 0.42 | 0.39 | 0.32 | 0.33 |
+| FBCNN, photographs | 0.23 | 0.30 | 0.29 | 0.24 | 0.24 |
+| jpegQS `-q 3 -n 3`, the four illustrations | 0.04 | 0.19 | 0.22 | 0.26 | 0.24 |
+| jpegQS, drawn | 0.03 | 0.16 | 0.17 | 0.21 | 0.22 |
+| jpegQS, old web art | 0.14 | 0.28 | 0.28 | 0.27 | 0.27 |
+| jpegQS, small pictures | 0.03 | 0.17 | 0.15 | 0.25 | 0.26 |
+| jpegQS, photographs | −0.01 | −0.03 | −0.03 | −0.02 | −0.01 |
+
+*top*: over half the files read above their curve's best point, a plain q95. That happens to 4:2:0 files: the restorer rebuilds the colour at full resolution, which no 4:2:0 JPEG has; on the 4:4:4 files alone the illustrations read 0.58 at q85 and the drawn pictures 0.44 and 0.43 at q85 and q90.
+
+| Worth as a plain JPEG at full size (photographs at 50 %) | q30 | q50 | q70 | q85 | q90 |
+|---|---|---|---|---|---|
+| FBCNN by SSIMULACRA2: drawn / old web art / small / photographs | 64 / 67 / 55 / 46 | 77 / 81 / 72 / 64 | 85 / 88 / 82 / 78 | 93 / 93 / 90 / 88 | >95 / >95 / 93 / 92 |
+| FBCNN by fine detail | 70 / 69 / 49 / 53 | 77 / 76 / 64 / 66 | 83 / 82 / 76 / 76 | 89 / 89 / 86 / 86 | 92 / 92 / 90 / 91 |
+| FBCNN by legible faint detail | 76 / 46 / 36 / 32 | 84 / 66 / 70 / 50 | 89 / 85 / 79 / 68 | 92 / 91 / 87 / 84 | 94 / >95 / 91 / 89 |
+| jpegQS by SSIMULACRA2 | 33 / 41 / 35 / 29 | 58 / 66 / 66 / 48 | 74 / 79 / 76 / 69 | 89 / 89 / 90 / 85 | 92 / 93 / 93 / 90 |
+| jpegQS by fine detail | 49 / 37 / 35 / 28 | 66 / 57 / 62 / 43 | 77 / 73 / 79 / 64 | 86 / 85 / 91 / 81 | 90 / 90 / >95 / 87 |
+
+* **The detail comes back in part, less as the quality rises.** By the fine detail axis FBCNN's share on the drawn pictures falls from 0.59 at q30 to 0.44 at q70, 0.29 at q85 and 0.16 at q90 (photographs: 0.32, 0.21, 0.09, 0.05): a stronger compression leaves more to bring back. Legible faint detail returns on drawings (0.63–0.70 of the way up to q85) and not on photographs (0.10 or less). jpegQS brings back none on any kind (fine detail −0.22 to 0.15 of the way).
+* **The blocks go either way**: like a plain q88's or better after FBCNN at every quality, past the curve's best after jpegQS.
+* **Worse than not restoring is rare for FBCNN**: of the 1,060 wide files it reads below the plain decoding by SSIMULACRA2 in 52 and by Butteraugli in 26 (jpegQS: 256 and 329, of them 167 and 183 among the 300 photograph files); of the 512 illustration files in 0 and 6 (jpegQS 6 and 107).
+* **Held or free makes no difference to the worth**: FBCNN without the projection reads within 4 quality points of the held one on every reading, and is worse than the plain decoding more often (15 and 30 of 512).
+* **SwinIR** (its q10–40 models; 192 illustration files at q20–70 and the wide set's 318 files in 4:2:0 at q30, 50 and 70) is level with FBCNN by SSIMULACRA2 on the drawn pictures and photographs (within 3 points), ahead on fine detail at q20–50 (illustrations 81 / 85 / 89 against 76 / 82 / 86 at q20, 30 and 50; drawn 77 / 82 against 70 / 77 at q30 and q50) and on the small pictures (71 / 84 / 88 against 59 / 74 / 84 by SSIMULACRA2), a little behind on legible faint detail from q50 up, and worse than the plain decoding in 3 of 318 and 0 of 192. It takes about 17 s for a megapixel and has no model above q40, so it is the choice for a strongly compressed file worth the wait, not the measure of every JPEG.
+* **Between two JPEGs nothing changes**: both can be restored and the worth rises with the quality, so the better file stays the better one. It matters against a format nothing restores (WebP, AVIF, HEIC, [below](#other-lossy-formats-t40a)): a drawing's q70 JPEG is worth about a q85 once restored, a photograph's about a q78.
+
+The rest of this section is the study of jpegQS, the restorer that needs no network, and of the measures used above.
+
 `qs_gain.py`: each illustration reduced to 100, 50, 25 and 12 %, a central crop of at most 1024 px, saved by libjpeg-turbo at q20–95 in 4:2:0 and 4:4:4, then jpegQS (`-q 3` and `-q 6`, 3 iterations); SSIMULACRA2 and Butteraugli's 3-norm against the crop before JPEG (512 files).
 
 * `-q 6` beats `-q 3` (median gain 3.6 SSIMULACRA2 points against 2.7). By SSIMULACRA2 it makes 6 of the 512 files worse, by Butteraugli 75: it smooths, and Butteraugli counts lost texture. The user's eye ranks them the other way (*Which jpegQS setting*, below).
@@ -83,7 +119,7 @@ The Deviant rebuild the user judged (`LQ` 1600 × 1363 JPEG, rebuild 4736 × 403
 | jpeg2png: detail like, at 100 / 25 / 12 % | 44 / 28 / 28 | 63 / 45 / 44 | 76 / 64 / 64 | 86 / 79 / 80 | 89 / 84 / 84 |
 | jpeg2png: blocks like, at 100 / 25 / 12 % | 100 / 90 / 86 | 100 / 91 / 86 | 100 / 92 / 87 | 100 / 94 / 89 | 100 / 96 / 89 |
 
-So jpegQS's restoration is of the blocks: whatever the file's quality, they end up like a plain q88–100's, while the detail stays within a few points of the file's own quality (more at low qualities and small sizes). `-q 3` (`--level 3`) goes further on the blocks, like a q100's at every quality and size, and keeps a little less of the detail, a few points under the file's own quality at q30–60 on the full-size pictures. "Restorable to" is then two numbers, both read from the file's quality alone: the blocks of about a q90 or better, the detail of about the file's own quality. With `-q 3 -n 3`, the setting the user's eye prefers, read them off its rows.
+So jpegQS's restoration is of the blocks: whatever the file's quality, they end up like a plain q88–100's, while the detail stays within a few points of the file's own quality (more at low qualities and small sizes). `-q 3` (`--level 3`) goes further on the blocks, like a q100's at every quality and size, and keeps a little less of the detail, a few points under the file's own quality at q30–60 on the full-size pictures. With jpegQS, "restorable to" is then two numbers, both read from the file's quality alone: the blocks of about a q90 or better, the detail of about the file's own quality. With `-q 3 -n 3`, the setting the user's eye prefers, read them off its rows.
 
 **jpeg2png against jpegQS** (`qs_gain.py --axes --jpeg2png`, about 2 s per file): on the full-size illustrations jpeg2png is ahead on both axes and by SSIMULACRA2 (by 1.4 to 13 points on the four pictures at q30-85, 4:2:0), as its README says it is made for drawings; on the reduced copies it smooths the fine detail away, below even the plain JPEG's (q50 at 25 %: like a q45), where jpegQS keeps it (per-file figures, SSIMULACRA2 and Butteraugli included: the workspace's `Research\results\lower-quality\jpeg2png.txt`). The user's second visual check (q50, the same three regions): on the full-size region with few small details jpeg2png wins by a little; on the 25 % copy and on the detailed full-size region jpegQS does, as jpeg2png is blurrier, losing more of the detail, though it removes a little more of the compression. A colour shift the user first saw in flat areas was the other way round: sampled on a character's pale hair, the original's `f4f6f9` stays `f4f5f9` in jpeg2png and becomes `f6f5fa` in jpegQS; over each flat region of the three originals, too, jpeg2png moves the mean colour no more than jpegQS does (a median 0.63–0.95 ΔE against 0.73–1.22). SSIMULACRA2 ranks jpeg2png far ahead on the full-size pictures' central crops, which are mostly flat. The user's blind comparison settles it on detailed regions: the busiest region of two pictures at 100, 50 and 25 %, q50-80, each restored by both, judged unzoomed and in random order. jpegQS was preferred in 16 trials, jpeg2png in 5 (one picture's full-size region at q50-70, and two reduced copies at q50), and 3 were equal, all of them at q70-80, where the two hardly differ unzoomed. Measured on those same regions, SSIMULACRA2 picks the user's choice in 18 of the 21 trials that weren't equal, the detail and blocks axes in 16 each (they favour jpegQS in every trial), Butteraugli in 13. So jpegQS is the restorer to offer, and SSIMULACRA2 follows the eye on detailed regions; on mostly flat ones it favours jpeg2png more than the user's earlier checks did.
 
@@ -104,7 +140,7 @@ The jpegQS / jpeg2png A/B trials through the same measures (`ab_detail.py`, `ab-
 
 These are a metric's readings; the user's eye has the last word.
 
-Real files: of the 1,523 distinct JPEGs in the user's four real runs, 91 % carry libjpeg's standard tables at one quality, most at q90 (1,109) and q85 (177), where jpegQS adds about 2–3 quality points; 130 carry other tables.
+Real files: of the 1,523 distinct JPEGs in the user's four real runs, 91 % carry libjpeg's standard tables at one quality, most at q90 (1,109) and q85 (177), where FBCNN's result is worth about a q95 or better and a q93 on a drawing by SSIMULACRA2 (a q92 and a q89 by fine detail), a q92 and a q88 on a photograph, and jpegQS's 2–5 points less on a drawing; 130 carry other tables.
 
 ## Other lossy formats (T40a)
 

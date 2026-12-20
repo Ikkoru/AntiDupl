@@ -52,6 +52,10 @@ curves (over quality, same size and subsampling) and prints, per method
 and size, the median plain quality its result equals: by SSIMULACRA2, on
 fine detail, on blocks, and on legible faint detail; >95 where it passes
 the curve's best (the curves end at q95), 20 where it is under its worst.
+Under each reading, over every size: the gain as a share of the way from
+the file's quality to 100, (equal quality - q) / (100 - q), the figure
+that predicts a restored file's worth from its quality alone; a file past
+the curve's best counts as 100 there, so 1.00 means over half are past it.
 Then how often it is worse than the plain decoding. --only takes the cases
 whose name the expression matches from its start, --subs one subsampling.
 A crop without faint detail has no faint reading and is left out of that
@@ -191,7 +195,7 @@ def summary_methods(path, only, subs):
     names = sorted({r["method"] for r in rows} - {"jpeg"})
     readings = (("SSIMULACRA2", "s2", place_up), ("fine detail", "detail", place), ("blocks", "blocks", place),
                 ("legible faint detail", "faint_legible", place_up))
-    table, worse = {}, {n: [0, 0, 0] for n in names}
+    table, share, worse = {}, {}, {n: [0, 0, 0] for n in names}
     for (case, scale, sub), methods in by.items():
         plain = methods["jpeg"]
         if sorted(plain) != list(QUALITIES):
@@ -201,7 +205,9 @@ def summary_methods(path, only, subs):
                 for title, col, placing in readings:
                     curve = [float(plain[k][col]) for k in QUALITIES]
                     if not np.isnan(curve + [float(r[col])]).any():
-                        table.setdefault((name, title, scale, q), []).append(placing(float(r[col]), curve))
+                        placed = placing(float(r[col]), curve)
+                        table.setdefault((name, title, scale, q), []).append(placed)
+                        share.setdefault((name, title, q), []).append((placed - q) / (100 - q))
                 worse[name][0] += 1
                 worse[name][1] += float(r["s2"]) < float(plain[q]["s2"])
                 worse[name][2] += float(r["ba"]) > float(plain[q]["ba"])
@@ -216,6 +222,11 @@ def summary_methods(path, only, subs):
                          for q in QUALITIES if (name, title, scale, q) in table
                          for m in [statistics.median(table[(name, title, scale, q)])]]
                 print(f"    {scale:>3} %  " + " ".join(cells))
+            # The restored file's gain as a share of the way from its own
+            # quality to 100: the one figure that predicts the result's
+            # worth from the quality alone, result = q + share * (100 - q).
+            print("    share of the way to 100, every size  " + " ".join(
+                f"q{q}:{statistics.median(share[(name, title, q)]):.2f}" for q in QUALITIES if (name, title, q) in share))
         n, s2, ba = worse[name]
         print(f"  {n} files of {len({k[0] for k, m in by.items() if name in m})} pictures; worse than the plain decoding by SSIMULACRA2 in {s2}, by Butteraugli in {ba}")
 
