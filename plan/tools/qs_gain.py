@@ -13,7 +13,7 @@ it already has.
     py -3 qs_gain.py --axes <work folder> [--level 3] [--jpeg2png <jpeg2png.exe>]
     py -3 qs_gain.py <set> <work folder> --make [--cases <tsv>] [--min-side 128]
     py -3 qs_gain.py --methods <work folder> <out.tsv> --method NAME=FOLDER [--method ...] [--partial]
-        --libjxl <folder> [--workers 8] [--qualities 30,50,70] [--subs 420]
+        --libjxl <folder> [--workers 8] [--qualities 30,50,70] [--subs 420] [--only-s2]
     py -3 qs_gain.py --summary-methods <out.tsv> [--only <regex>] [--subs 444]
 
 --summary prints the median gain per quality and size, and the effective
@@ -31,7 +31,10 @@ and places jpegQS's result, and with --jpeg2png jpeg2png's (written
 beside them as -j2p.png), on each axis's plain-JPEG curve.
 
 --make only writes the work folder's files: each crop before JPEG as a
-PNG, its JPEGs and their decoded pictures. --cases names other pictures
+PNG, its JPEGs and their decoded pictures; files that are there stay, so
+a second run adds what is missing. In 4:4:4 it also saves q5-15 and
+q96-100, which only lengthen the curve restorable.py places a result on.
+--cases names other pictures
 than the study's: a table of a name and a path (relative to <set>) a
 line. An original that is a JPEG itself is left out at 100 %, where its
 own blocks would count as picture, and a size whose crop would be under
@@ -45,7 +48,8 @@ file and method, against the crop before JPEG: SSIMULACRA2, Butteraugli's
 legible); the plain decoding is the method "jpeg". One row per file and
 method, appended; rows already there are skipped. --qualities and --subs
 (420, 444) ask the named methods for those files only (the plain decoding
-is measured at every quality, for the curves). --partial measures the
+is measured at every quality, for the curves). --only-s2 measures
+SSIMULACRA2 alone and writes nan for the rest. --partial measures the
 pictures a method's folder holds and says how many it lacks, for a
 restorer still running.
 
@@ -76,6 +80,11 @@ from PIL import Image
 Image.MAX_IMAGE_PIXELS = None
 SCALES = (100, 50, 25, 12)
 QUALITIES = range(20, 100, 5)
+# Plain 4:4:4 saves that only lengthen the curve a result is placed on
+# (place_up's ends): without them every result better than a plain q95
+# reads 100, and every one worse than a plain q20 reads 20. No restorer
+# is asked for them.
+CURVE_ENDS = (5, 10, 15, 96, 97, 98, 99, 100)
 
 
 def study_cases(set_dir):
@@ -118,14 +127,17 @@ def make(a):
                 continue
             x0, y0 = (im.width - side) // 2 // 16 * 16, (im.height - side) // 2 // 16 * 16
             im = im.crop((x0, y0, x0 + side, y0 + side))
-            im.save(os.path.join(a.work, f"{case}-{scale}.png"))
+            if not os.path.exists(os.path.join(a.work, f"{case}-{scale}.png")):
+                im.save(os.path.join(a.work, f"{case}-{scale}.png"))
             for sub, subname in ((2, "420"), (0, "444")):
-                for q in QUALITIES:
+                for q in list(QUALITIES) + (list(CURVE_ENDS) if subname == "444" else []):
                     stem = os.path.join(a.work, f"{case}-{scale}-{subname}-q{q}")
+                    if os.path.exists(stem + ".png"):
+                        continue
                     im.save(stem + ".jpg", quality=q, subsampling=sub)
                     Image.open(stem + ".jpg").convert("RGB").save(stem + ".png")
                     count += 1
-    print(count, "JPEGs in", a.work)
+    print(count, "JPEGs added to", a.work)
 
 
 METHOD_COLS = ["case", "scale", "sub", "quality", "method", "s2", "ba", "detail", "blocks", "faint_kept", "faint_added", "faint_legible"]
@@ -162,6 +174,9 @@ def measure_methods(a):
     def one(job):
         (case, scale, sub, q), name, path = job
         ref = os.path.join(a.methods, f"{case}-{scale}.png")
+        if a.only_s2:
+            s2 = subprocess.run([os.path.join(a.libjxl, "ssimulacra2.exe"), ref, path], capture_output=True, text=True)
+            return [case, scale, sub, q, name, float(s2.stdout.split()[-1])] + ["nan"] * 6
         s2, ba = metrics(a.libjxl, ref, path)
         detail, blocks = Axes(luma(ref))(luma(path))
         kept, added, legible, _ = detail_kept.bands(np.asarray(Image.open(ref).convert("RGB")),
@@ -180,14 +195,15 @@ def measure_methods(a):
     print(len(jobs), "rows added to", a.out)
 
 
-def place_up(v, curve):
-    """As place, on a curve that rises with quality (higher = closer)."""
+def place_up(v, curve, qualities=QUALITIES):
+    """As place, on a curve that rises with quality (higher = closer);
+    qualities names the curve's points where they are not QUALITIES."""
     c = np.maximum.accumulate(np.array(curve))
     if v >= c[-1]:
         return 100.0
     if v <= c[0]:
-        return float(QUALITIES[0])
-    return float(np.interp(v, c, np.array(QUALITIES, float)))
+        return float(qualities[0])
+    return float(np.interp(v, c, np.array(qualities, float)))
 
 
 def summary_methods(path, only, subs):
@@ -203,7 +219,7 @@ def summary_methods(path, only, subs):
     table, share, worse = {}, {}, {n: [0, 0, 0] for n in names}
     for (case, scale, sub), methods in by.items():
         plain = methods["jpeg"]
-        if sorted(plain) != list(QUALITIES):
+        if not set(QUALITIES) <= set(plain):
             raise SystemExit(f"{case} {scale} {sub}: the plain JPEGs' rows are not all there")
         for name in names:
             for q, r in methods.get(name, {}).items():
@@ -392,6 +408,7 @@ def main():
     ap.add_argument("--methods")
     ap.add_argument("--method", action="append", default=[])
     ap.add_argument("--partial", action="store_true")
+    ap.add_argument("--only-s2", action="store_true")
     ap.add_argument("--summary-methods")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--cases")
