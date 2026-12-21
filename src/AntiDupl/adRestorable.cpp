@@ -59,9 +59,9 @@ namespace ad
 			double steps[64];        // the brightness table, row by row
 			double basis[8][8];      // the inverse transform: [frequency][sample]
 
-			double nonZero, nonZeroHigh, magnitude, level, levelHigh;
+			double nonZero, nonZeroHigh, magnitude, level, levelHigh, ones;
 			double flat, edge, smooth, busy;
-			std::vector<double> energy;
+			std::vector<double> energy, counts;
 
 			// The plane's last two rows, for the steps and the curvature
 			// across a strip's edge, and the strip of eight being made.
@@ -82,10 +82,12 @@ namespace ad
 				for (int k = 0; k < 8; ++k)
 					for (int n = 0; n < 8; ++n)
 						basis[k][n] = cos((2 * n + 1) * k * pi / 16) * 0.5 * (k == 0 ? 1 / sqrt(2.0) : 1.0);
-				nonZero = nonZeroHigh = magnitude = level = levelHigh = 0;
+				nonZero = nonZeroHigh = magnitude = level = levelHigh = ones = 0;
 				flat = edge = smooth = busy = 0;
 				energy.clear();
 				energy.reserve(wide * std::min(blocksHigh, LIMIT));
+				counts.clear();
+				counts.reserve(wide * std::min(blocksHigh, LIMIT));
 				strip.assign(wide * 8 * 8, 0.0);
 				above1.assign(wide * 8, 0.0);
 				above2.assign(wide * 8, 0.0);
@@ -149,6 +151,8 @@ namespace ad
 						++count;
 						nonZero += 1;
 						magnitude += abs(block[i]);
+						if (block[i] == 1 || block[i] == -1)
+							ones += 1;
 						level += fabs(value);
 						if (beyond)
 						{
@@ -160,6 +164,7 @@ namespace ad
 					}
 					const double own = sqrt(total / 63);
 					energy.push_back(own);
+					counts.push_back(count);
 					if (count == 0)
 						flat += 1;
 					if (own > 12)
@@ -261,6 +266,100 @@ namespace ad
 				features[15] = stepSum / stepCount;
 				features[16] = curve;
 				features[17] = stepMiddle / stepCount;
+				features[18] = ones / std::max(1.0, nonZero);
+				features[19] = nonZero / blocks;
+				features[20] = Rank(counts, 90);
+			}
+		};
+
+		// A colour component's inputs, from its coefficients alone
+		// (restorable.py, colour_of): no plane is made of it.
+		struct TColour
+		{
+			static const int INPUTS = 9;
+			double steps[64], zeros[64];
+			double blocks, nonZero, flat, strong, sum, squares;
+			std::vector<double> energy;
+
+			void Start(const unsigned short * table)
+			{
+				for (int i = 0; i < 64; ++i)
+				{
+					steps[i] = table[i];
+					zeros[i] = 0;
+				}
+				blocks = nonZero = flat = strong = sum = squares = 0;
+				energy.clear();
+			}
+
+			void Row(const short * values, size_t wide)
+			{
+				blocks += double(wide);
+				for (size_t bx = 0; bx < wide; ++bx)
+				{
+					const short * block = values + bx * 64;
+					double total = 0;
+					int count = 0;
+					for (int i = 1; i < 64; ++i)
+					{
+						if (block[i] == 0)
+						{
+							zeros[i] += 1;
+							continue;
+						}
+						const double value = block[i] * steps[i];
+						total += value * value;
+						++count;
+					}
+					const double own = sqrt(total / 63);
+					energy.push_back(own);
+					nonZero += count;
+					if (count == 0)
+						flat += 1;
+					if (own > 6)
+						strong += 1;
+					sum += block[0];
+					squares += double(block[0]) * block[0];
+				}
+			}
+
+			// Adds the component's inputs to out.
+			void Finish(double * out)
+			{
+				double table = 0;
+				for (int i = 0; i < 64; ++i)
+					table += steps[i];
+				const double mean = sum / blocks;
+				const double spread = steps[0] / 8 * sqrt(std::max(0.0, squares / blocks - mean * mean));
+				// Each frequency's values taken for a Laplacian whose
+				// width the share of zeros gives: the error the table's
+				// steps made, and the share of the energy that fell to
+				// zero.
+				double error = 0, lost = 0, whole = 0;
+				for (int i = 1; i < 64; ++i)
+				{
+					const double t = steps[i];
+					const double p = std::min(std::max(zeros[i] / blocks, 1e-6), 1 - 0.5 / blocks);
+					const double width = std::min(-t / (2 * log(1 - p)), 64 * t);
+					const double a = t / (2 * width);
+					const double fallen = width * width * (2 - exp(-a) * (a * a + 2 * a + 2));
+					error += fallen + (1 - p) * t * t / 12;
+					lost += fallen;
+					whole += 2 * width * width;
+				}
+				const size_t middle = (energy.size() - 1) * 50 / 100, upper = (energy.size() - 1) * 90 / 100;
+				std::nth_element(energy.begin(), energy.begin() + middle, energy.end());
+				const double median = energy[middle];
+				std::nth_element(energy.begin(), energy.begin() + upper, energy.end());
+				out[0] += log2(table / 64);
+				out[1] += 1 - nonZero / (blocks * 63);
+				out[2] += flat / blocks;
+				out[3] += median;
+				out[4] += energy[upper];
+				out[5] += strong / blocks;
+				out[6] += spread;
+				out[7] += log2(error / 63 + 1e-3);
+				out[8] += lost / std::max(1e-9, whole);
 			}
 		};
 
@@ -282,7 +381,23 @@ namespace ad
 		{
 		}
 
-		bool Gather(const unsigned char * data, size_t size, TGatherer & gatherer, double * features)
+		// The block rows read of a component that many rows high: all of
+		// them up to LIMIT, else LIMIT / GROUP bands of GROUP rows, spread
+		// evenly from the top to the bottom: what the inputs measure is the
+		// same all over most pictures, and reading it all costs a large
+		// picture's whole brightness plane.
+		template <class TRow> void Bands(size_t high, TRow row)
+		{
+			const size_t count = high <= LIMIT ? 1 : LIMIT / GROUP;
+			for (size_t band = 0; band < count; ++band)
+			{
+				const size_t first = count == 1 ? 0 : band * (high - GROUP) / (count - 1);
+				for (size_t y = first; y < first + (count == 1 ? high : GROUP); ++y)
+					row(y, y == first);
+			}
+		}
+
+		bool Gather(const unsigned char * data, size_t size, TGatherer & gatherer, TColour & colour, double * features)
 		{
 			jpeg_decompress_struct info;
 			TErrors errors;
@@ -311,25 +426,36 @@ namespace ad
 				if (!luma.quant_table || luma.width_in_blocks == 0 || luma.height_in_blocks == 0)
 					Fail((j_common_ptr)&info);
 				gatherer.Start(luma.width_in_blocks, luma.height_in_blocks, luma.quant_table->quantval);
-				// A picture of more block rows than LIMIT is read in bands of
-				// GROUP block rows, spread evenly from its top to its
-				// bottom: what the inputs measure is the same all over most
-				// pictures, and reading it all costs a large picture's whole
-				// brightness plane.
-				const size_t high = luma.height_in_blocks, count = high <= LIMIT ? 1 : LIMIT / GROUP;
-				for (size_t band = 0; band < count; ++band)
+				Bands(luma.height_in_blocks, [&](size_t y, bool first)
 				{
-					const size_t first = count == 1 ? 0 : band * (high - GROUP) / (count - 1);
-					gatherer.Band();
-					for (size_t y = first; y < first + (count == 1 ? high : GROUP); ++y)
-					{
-						JBLOCKARRAY rows = info.mem->access_virt_barray((j_common_ptr)&info, arrays[0], (JDIMENSION)y, 1, FALSE);
-						gatherer.Row(rows[0][0]);
-					}
-				}
-				const jpeg_component_info & colour = info.comp_info[info.num_components == 3 ? 1 : 0];
-				gatherer.Finish(double(colour.h_samp_factor * colour.v_samp_factor) / (luma.h_samp_factor * luma.v_samp_factor),
+					if (first)
+						gatherer.Band();
+					JBLOCKARRAY rows = info.mem->access_virt_barray((j_common_ptr)&info, arrays[0], (JDIMENSION)y, 1, FALSE);
+					gatherer.Row(rows[0][0]);
+				});
+				const jpeg_component_info & second = info.comp_info[info.num_components == 3 ? 1 : 0];
+				gatherer.Finish(double(second.h_samp_factor * second.v_samp_factor) / (luma.h_samp_factor * luma.v_samp_factor),
 					std::min(info.image_width, info.image_height), features);
+				// The colour's inputs: the mean of the two components',
+				// nothing for a grey picture.
+				double * colours = features + RESTORABLE_FEATURES - TColour::INPUTS;
+				for (int i = 0; i < TColour::INPUTS; ++i)
+					colours[i] = 0;
+				for (int c = 1; c < info.num_components; ++c)
+				{
+					const jpeg_component_info & component = info.comp_info[c];
+					if (!component.quant_table || component.width_in_blocks == 0 || component.height_in_blocks == 0)
+						Fail((j_common_ptr)&info);
+					colour.Start(component.quant_table->quantval);
+					Bands(component.height_in_blocks, [&](size_t y, bool)
+					{
+						JBLOCKARRAY rows = info.mem->access_virt_barray((j_common_ptr)&info, arrays[c], (JDIMENSION)y, 1, FALSE);
+						colour.Row(rows[0][0], component.width_in_blocks);
+					});
+					colour.Finish(colours);
+				}
+				for (int i = 0; i < TColour::INPUTS; ++i)
+					colours[i] /= 2;
 				jpeg_finish_decompress(&info);
 			}
 			jpeg_destroy_decompress(&info);
@@ -342,7 +468,8 @@ namespace ad
 		try
 		{
 			TGatherer gatherer;
-			return Gather(data, size, gatherer, features);
+			TColour colour;
+			return Gather(data, size, gatherer, colour, features);
 		}
 		catch (const std::bad_alloc &)
 		{
@@ -350,27 +477,49 @@ namespace ad
 		}
 	}
 
-	int GetRestoredQuality(const unsigned char * data, size_t size, int quality)
+	namespace
+	{
+		// A model's answer for the inputs: its base and one leaf of each tree.
+		template <size_t N> double Answer(const TNode * nodes, const int (&roots)[N], double base, const double * features)
+		{
+			double answer = base;
+			for (int root : roots)
+			{
+				int i = root;
+				while (nodes[i].feature >= 0)
+					i = double(float(features[nodes[i].feature])) <= nodes[i].threshold ? nodes[i].left : nodes[i].right;
+				answer += nodes[i].value;
+			}
+			return answer;
+		}
+	}
+
+	int GetRestoredQuality(const unsigned char * data, size_t size, int quality, int & own)
 	{
 		static_assert(RESTORABLE_INPUTS == RESTORABLE_FEATURES, "the model's inputs and the features gathered");
 		double features[RESTORABLE_FEATURES];
+		own = 0;
 		if (quality < 1 || quality > 100 || !GetRestorableFeatures(data, size, features))
 			return 0;
-		// The share of the way from the file's number to 100.
-		double share = RESTORABLE_BASE;
-		for (int root : RESTORABLE_ROOTS)
+		// What the file is worth as it is: its number where the colour is
+		// stored whole; the second model's estimate, as the share of the
+		// number it is worth less, where it has a quarter of the samples;
+		// not estimated for any other layout, which no measured file had.
+		if (features[1] >= 1)
+			own = quality;
+		else if (features[1] == 0.25)
 		{
-			int i = root;
-			while (RESTORABLE_NODES[i].feature >= 0)
-				i = double(float(features[RESTORABLE_NODES[i].feature])) <= RESTORABLE_NODES[i].threshold ?
-					RESTORABLE_NODES[i].left : RESTORABLE_NODES[i].right;
-			share += RESTORABLE_NODES[i].value;
+			const double part = Answer(RESTORABLE_OWN_NODES, RESTORABLE_OWN_ROOTS, RESTORABLE_OWN_BASE, features);
+			own = int(floor(std::min(std::max(quality + part * quality, 1.0), double(quality)) + 0.5));
 		}
+		// The share of the way from the file's number to 100.
+		double share = Answer(RESTORABLE_NODES, RESTORABLE_ROOTS, RESTORABLE_BASE, features);
 		// Only a file whose colour is stored smaller than its brightness
 		// can be worth less than its number says.
 		if (features[1] >= 1 && share < 0)
 			share = 0;
 		const double worth = quality + share * (100 - quality);
-		return int(floor(std::min(std::max(worth, 1.0), 100.0) + 0.5));
+		// Restoring never leaves a file worth less than it was.
+		return std::max(int(floor(std::min(std::max(worth, 1.0), 100.0) + 0.5)), own);
 	}
 }

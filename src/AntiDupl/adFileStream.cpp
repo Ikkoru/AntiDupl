@@ -151,6 +151,14 @@ namespace ad
 		{
 			Load(imageInfo.codecKind);
 			Load(imageInfo.restoredQuality);
+			if(m_version > 17)
+				Load(imageInfo.ownQuality);
+			else
+			{
+				// An estimate of an earlier model: the file is read for
+				// both again (HeaderReadingNeed).
+				imageInfo.restoredQuality = -1;
+			}
 		}
 		else if(!(imageInfo.compression == AD_COMPRESSION_LOSSY &&
 			(imageInfo.type == AD_IMAGE_AVIF || imageInfo.type == AD_IMAGE_JXL)))
@@ -384,6 +392,7 @@ namespace ad
 		Save(imageInfo.lossyTrace);
 		Save(imageInfo.codecKind);
 		Save(imageInfo.restoredQuality);
+		Save(imageInfo.ownQuality);
 	}
 
 	// Сохраняем пиксели изображения

@@ -157,7 +157,9 @@
             coefficients is that JPEG: "q85 in JXL", or "~q85 in JXL" where only
             the first steps of its tables could be read ("JPEG in JXL" where they
             fit no quality). Beside another JPEG with another chroma layout, the
-            layout follows ("q90 4:2:0"): it is then part of which file is worse.
+            layout follows ("q90 4:2:0"): it is then part of which file is worse,
+            and where it changes what the file counts as, that follows too
+            ("q90 4:2:0 (q78)", LayoutWorth).
             </summary>
         </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.GetChromaString">
@@ -180,6 +182,28 @@
             sure to be the worst the picture went through.
             </remarks>
         </member>
+        <member name="M:AntiDupl.NET.Core.CoreImageInfo.LayoutsCount(AntiDupl.NET.Core.CoreImageInfo,AntiDupl.NET.Core.CoreImageInfo)">
+            <summary>
+            Whether two images are JPEGs whose chroma layouts differ and both
+            say what the picture went through (ChromaPenalty): each then
+            counts as its LayoutWorth, not as its number.
+            </summary>
+        </member>
+        <member name="M:AntiDupl.NET.Core.CoreImageInfo.LayoutWorth">
+            <summary>
+            What a JPEG counts as beside a JPEG with another chroma layout:
+            the quality of the 4:4:4 JPEG about as far from its original. For
+            a 4:2:0 file the core's estimate from the file (ownQuality), which
+            follows how much that picture's colour suffered; without one (the
+            estimate was not asked for, another layout, or a file re-saved
+            from a stronger one, whose trace is the number that counts), the
+            number less the layout's middle cost (ChromaPenalty).
+            </summary>
+            <remarks>
+            The core estimates every file with a quarter of the colour
+            samples; only 4:2:0 files were measured, so only theirs is used.
+            </remarks>
+        </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.WorseQuality(AntiDupl.NET.Core.CoreImageInfo,AntiDupl.NET.Core.CoreImageInfo)">
             <summary>
             Which of two images is the worse by how they are stored: 1, 2, or 0
@@ -191,10 +215,12 @@
             them, beyond the error these are read with (OWN_QUALITY_MARGIN); any
             other two by the JPEG quality each equals, beyond the error of that
             estimate (JPEG_EQUIVALENT_MARGIN). Between two
-            JPEGs whose chroma layouts both say what the picture went through,
-            each quality is lowered by what the layout costs (ChromaPenalty);
-            not against a lossless file with a JPEG trace, whose trace says
-            nothing of the layout it was saved with. A lossless file whose pixels
+            JPEGs whose chroma layouts differ and both say what the picture went
+            through, each counts as what its layout leaves of its number
+            (LayoutWorth); two of one layout are ranked by their numbers, which
+            are then on one scale. Not against a lossless file with a JPEG
+            trace, whose trace says nothing of the layout it was saved with. A
+            lossless file whose pixels
             surely show a WebP or AVIF save (lossyTrace from LOSSY_TRACE_SURE)
             ranks against nothing: the detector's word is a hint, enough to
             doubt that the file is the better one and not enough to call it the
@@ -252,8 +278,8 @@
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.JpegEquivalent">
             <summary>
             The quality of the 4:4:4 JPEG about as far from its original as this
-            file: a JPEG's own, less what its chroma layout costs (so too for a
-            JPEG inside a JPEG XL file); for a WebP, an AVIF, an HEIC or a lossy
+            file: what a JPEG's chroma layout leaves of its own (LayoutWorth; so
+            too for a JPEG inside a JPEG XL file); for a WebP, an AVIF, an HEIC or a lossy
             JPEG XL the median over many pictures, which single pictures miss by
             ten points and more either way. 0 when the file does not say.
             </summary>

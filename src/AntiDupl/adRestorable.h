@@ -29,19 +29,24 @@ namespace ad
 	// What a JPEG is worth once a restorer has undone what it can of the
 	// compression's damage: the quality of a plain 4:4:4 JPEG of the same
 	// picture that is as close to the original, 1 to 100. Estimated from
-	// the file's stored brightness coefficients, without decoding its
-	// colour, by trees fitted on files that were restored and measured
-	// (plan/tools/restorable.py). It can be less than quality, the file's
-	// own number, for a file with fewer colour samples: such a file is
-	// worth less than its number to begin with.
+	// the file's stored coefficients, without decoding it, by trees fitted
+	// on files that were restored and measured (plan/tools/restorable.py).
+	// It can be less than quality, the file's own number, for a file with
+	// fewer colour samples: such a file is worth less than its number to
+	// begin with.
 	//
-	// 0 for a file the estimate does not read: not a grey or YCbCr JPEG of
-	// 8 bits with its brightness at full size, or damaged.
-	int GetRestoredQuality(const unsigned char * data, size_t size, int quality);
+	// own: what the file is worth as it is, on the same scale: quality
+	// where the colour is stored whole, a second set of trees' estimate
+	// where it has a quarter of the samples, 0 for any other layout. The
+	// worth restored is never under it.
+	//
+	// 0, and 0 for own, for a file the estimate does not read: not a grey
+	// or YCbCr JPEG of 8 bits with its brightness at full size, or damaged.
+	int GetRestoredQuality(const unsigned char * data, size_t size, int quality, int & own);
 
-	// The model's inputs for the file, RESTORABLE_FEATURES of them, in the
+	// The models' inputs for the file, RESTORABLE_FEATURES of them, in the
 	// order of restorable.py's FEATURES; false as GetRestoredQuality's 0.
-	const int RESTORABLE_FEATURES = 18;
+	const int RESTORABLE_FEATURES = 30;
 	bool GetRestorableFeatures(const unsigned char * data, size_t size, double * features);
 }
 

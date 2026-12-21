@@ -19,6 +19,8 @@ function Make($c, $q, $std, $trace, $chroma = -1, $lossy = -1, $type = 'None', $
     $s.path = 'x'
     New-Object AntiDupl.NET.Core.CoreImageInfo -ArgumentList ([ref]$s)
 }
+# A JPEG with what the core's estimate says it is worth as it is.
+function Own($image, $worth) { $image.ownQuality = $worth; $image }
 $bad = 0
 $labels = @(
     @('JPEG q85', $T::Jpeg, 85, 1, 0, 'q85'),
@@ -70,9 +72,18 @@ foreach ($c in $labels) {
     if (-not $ok) { $bad++ }
 }
 # The label beside a neighbour: the chroma layout is named only where both
-# are JPEGs that state one and the two differ.
+# are JPEGs that state one and the two differ; what the file then counts
+# as follows in brackets where that is not its number: the core's estimate
+# for a 4:2:0 file, the layout's fixed cost without one.
 $beside = @(
-    @('4:2:0 beside 4:4:4', (Make $T::Jpeg 90 1 0 22), (Make $T::Jpeg 88 1 0 11), 'q90 4:2:0'),
+    @('4:2:0 beside 4:4:4', (Make $T::Jpeg 90 1 0 22), (Make $T::Jpeg 88 1 0 11), 'q90 4:2:0 (q84)'),
+    @('4:2:0 worth q78 beside 4:4:4', (Own (Make $T::Jpeg 90 1 0 22) 78), (Own (Make $T::Jpeg 88 1 0 11) 88), 'q90 4:2:0 (q78)'),
+    @('4:2:0 worth its number', (Own (Make $T::Jpeg 90 1 0 22) 90), (Make $T::Jpeg 88 1 0 11), 'q90 4:2:0'),
+    @('4:2:0, not estimated', (Own (Make $T::Jpeg 90 1 0 22) -1), (Make $T::Jpeg 88 1 0 11), 'q90 4:2:0 (q84)'),
+    @('4:2:0 worth q78, a trace', (Own (Make $T::Jpeg 90 1 50 22) 78), (Make $T::Jpeg 48 1 0 11), 'q50 in q90 4:2:0 (q44)'),
+    @('4:1:1 with an estimate', (Own (Make $T::Jpeg 85 1 0 41) 60), (Make $T::Jpeg 80 1 0 21), 'q85 4:1:1 (q79)'),
+    @('4:2:2 beside 4:4:4', (Make $T::Jpeg 88 1 0 21), (Make $T::Jpeg 85 1 0 11), 'q88 4:2:2 (q85)'),
+    @('4:2:0 worth q78 beside 4:2:0', (Own (Make $T::Jpeg 90 1 0 22) 78), (Own (Make $T::Jpeg 80 1 0 22) 79), 'q90'),
     @('4:4:4 beside 4:2:0', (Make $T::Jpeg 88 1 0 11), (Make $T::Jpeg 90 1 0 22), 'q88 4:4:4'),
     @('4:2:2 beside 4:2:0, a trace', (Make $T::Jpeg 90 1 50 21), (Make $T::Jpeg 90 1 0 22), 'q50 in q90 4:2:2'),
     @('4:2:0 beside 4:2:0', (Make $T::Jpeg 90 1 0 22), (Make $T::Jpeg 80 1 0 22), 'q90'),
@@ -86,9 +97,18 @@ foreach ($c in $beside) {
     '{0,-28} {1,-18} {2}' -f $c[0], $got, ($(if ($ok) { 'ok' } else { "WRONG, expected $($c[3])" }))
     if (-not $ok) { $bad++ }
 }
-# Which image of a pair is red: 1, 2, or 0 for neither. A 4:2:2 JPEG counts
-# as 3 points of quality lower, a 4:2:0 or 4:1:1 one as 6.
+# Which image of a pair is red: 1, 2, or 0 for neither. Beside a JPEG of
+# another layout a 4:2:0 JPEG counts as the core's estimate of it; without
+# one it counts as 6 points of quality lower, like a 4:1:1 one, and a
+# 4:2:2 one as 3. Two of one layout are ranked by their numbers.
 $pairs = @(
+    @('q90 4:2:0 worth q78 vs q85', (Own (Make $T::Jpeg 90 1 0 22) 78), (Own (Make $T::Jpeg 85 1 0 11) 85), 1),
+    @('q90 4:2:0 worth q88 vs q85', (Own (Make $T::Jpeg 90 1 0 22) 88), (Own (Make $T::Jpeg 85 1 0 11) 85), 2),
+    @('q90 4:2:0 worth q85 vs q85', (Own (Make $T::Jpeg 90 1 0 22) 85), (Own (Make $T::Jpeg 85 1 0 11) 85), 0),
+    @('q90 4:2:0, no estimate, vs q85', (Own (Make $T::Jpeg 90 1 0 22) 0), (Own (Make $T::Jpeg 85 1 0 11) 85), 1),
+    @('q90 worth q78 vs q80 worth q79', (Own (Make $T::Jpeg 90 1 0 22) 78), (Own (Make $T::Jpeg 80 1 0 22) 79), 2),
+    @('q85 4:1:1 worth q60 vs q80 4:2:2', (Own (Make $T::Jpeg 85 1 0 41) 60), (Make $T::Jpeg 80 1 0 21), 2),
+    @('q50 in q90 worth q78 vs q46', (Own (Make $T::Jpeg 90 1 50 22) 78), (Make $T::Jpeg 46 1 0 11), 1),
     @('q85 4:2:0 vs q85 4:4:4', (Make $T::Jpeg 85 1 0 22), (Make $T::Jpeg 85 1 0 11), 1),
     @('q90 4:2:0 vs q85 4:4:4', (Make $T::Jpeg 90 1 0 22), (Make $T::Jpeg 85 1 0 11), 1),
     @('q92 4:2:0 vs q85 4:4:4', (Make $T::Jpeg 92 1 0 22), (Make $T::Jpeg 85 1 0 11), 2),
@@ -141,6 +161,7 @@ $pairs = @(
     @('HEIC q60 vs AVIF q60', (Codec Heif 60), (Codec Avif 60), 0),
     # The JPEG's chroma layout counts here too: q66 4:2:0 as 60.
     @('AVIF q60 vs q66 4:2:0', (Codec Avif 60), (Make $T::Jpeg 66 1 0 22), 2),
+    @('AVIF q60 vs q66 4:2:0 worth q64', (Codec Avif 60), (Own (Make $T::Jpeg 66 1 0 22) 64), 0),
     @('AVIF q60 vs q66 4:4:4', (Codec Avif 60), (Make $T::Jpeg 66 1 0 11), 0),
     @('WebP q50 vs q80 in LL', (Codec Webp 50), (Make $T::Lossless 0 0 80), 1),
     @('WebP q90 vs lossless', (Codec Webp 90), (Make $T::Lossless 0 0 0), 1),

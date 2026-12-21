@@ -47,6 +47,7 @@ namespace ad
 		lossyTrace = -1;
 		codecKind = -1;
 		restoredQuality = -1;
+		ownQuality = -1;
 		imageExif;
 
         index = AD_UNDEFINED;
@@ -120,6 +121,7 @@ namespace ad
 		lossyTrace = imageInfo.lossyTrace;
 		codecKind = imageInfo.codecKind;
 		restoredQuality = imageInfo.restoredQuality;
+		ownQuality = imageInfo.ownQuality;
 		imageExif = imageInfo.imageExif;
 
         index = imageInfo.index;
@@ -177,6 +179,7 @@ namespace ad
 		pImageInfo->lossyTrace = lossyTrace;
 		pImageInfo->codecKind = codecKind;
 		pImageInfo->restoredQuality = restoredQuality;
+		pImageInfo->ownQuality = ownQuality;
 		imageExif.Export(&pImageInfo->exifInfo);
 
         return true;
@@ -205,6 +208,7 @@ namespace ad
 		pImageInfo->lossyTrace = lossyTrace;
 		pImageInfo->codecKind = codecKind;
 		pImageInfo->restoredQuality = restoredQuality;
+		pImageInfo->ownQuality = ownQuality;
 		imageExif.Export(&pImageInfo->exifInfo);
 
         return true;

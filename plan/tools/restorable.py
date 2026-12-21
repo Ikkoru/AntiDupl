@@ -1,12 +1,12 @@
-"""How much of a JPEG's loss a restorer brings back, told from the file
-alone: the features the core reads from a JPEG's stored brightness
-coefficients (adRestorable.cpp), the model fitted on them, and the check
-that the core and this file agree.
+"""How much of a JPEG's loss a restorer brings back, and what a 4:2:0
+JPEG is worth as it is, both told from the file alone: the features the
+core reads from a JPEG's stored coefficients (adRestorable.cpp), the two
+models fitted on them, and the check that the core and this file agree.
 
     py -3 restorable.py features <work folder> <features.tsv> --jpegcoef <exe> [--qualities 30,50,70,85,90]
     <python with scikit-learn> restorable.py fit <methods.tsv>=<features.tsv> [...]
         [--test <methods.tsv>=<features.tsv> ...] [--restorers fbcnn,swinir] [--trees 300]
-        [--model <adRestorableModel.inc>]
+        [--model <adRestorableModel.inc>] [--pairs <pairs.tsv>]
     py -3 restorable.py predict <model.inc> <quality> <file.jpg> [...] --jpegcoef <exe>
     py -3 restorable.py check <model.inc> <core.tsv> --jpegcoef <exe>
 
@@ -23,18 +23,33 @@ median at its quality and chroma layout. Printed: the later restorers
 beside the first on the files that have both; the error leaving whole
 pictures out, per kind of picture and per quality, and on the pairs after
 --test, which the model never saw; and how well the estimate tells a file
-that restores well from one that does not. --model writes the trees,
-fitted on every table given, as the table the core compiles.
+that restores well from one that does not. Every worth is read off the
+same crop's plain 4:4:4 JPEGs, all that were measured (qs_gain.py's
+CURVE_ENDS lengthen that scale at both ends).
 
-predict: the model read back from that table, on files of the quality
-given: the worth restored and the features, as the core should give them.
+The second model is for 4:2:0 files alone: what the file is worth as it
+is, on the same scale, as the share of its number it lies under it.
+Printed for it, with pictures left out: its error beside that of the
+fixed points the program takes off without it, and how often each is
+right about a 4:2:0 file against the 4:4:4 file of the same crop saved 5
+to 20 lower. --pairs writes every such pair, at any quality of the 4:4:4
+file, where the two rules mark another file as the worse, with what was
+measured.
+
+--model writes both sets of trees, fitted on every table given, as the
+tables the core compiles.
+
+predict: the models read back from those tables, on files of the quality
+given: the worth restored, the worth as it is and the features, as the
+core should give them.
 
 check: core.tsv is core_search.py's --images table, with each image's
-path, the quality number the core read and its worth restored; exit 1
-where a JPEG's worth differs from predict's with that number.
+path, the quality number the core read and its two worths; exit 1 where a
+JPEG's differ from predict's with that number.
 """
 import argparse
 import csv
+import math
 import os
 import re
 import sys
@@ -52,7 +67,10 @@ OFF = 1e-6
 NAME = re.compile(r"(.+)-(\d+)-(420|444)-q(\d+)\.jpg$")
 # The model's inputs, in the order of the core's TFeatures.
 FEATURES = ["steps", "chroma", "side", "zero", "flat", "high", "mag", "hf", "edge_share", "smooth_share", "tex_share",
-            "act_med", "act_p90", "grad_flat", "grad_top", "grad_mean", "lap_noise", "tex"]
+            "act_med", "act_p90", "grad_flat", "grad_top", "grad_mean", "lap_noise", "tex",
+            "ones", "nz_mean", "nz_p90",
+            "c_steps", "c_zero", "c_flat", "c_act_med", "c_act_p90", "c_edge", "c_dc_sd", "c_mse_est", "c_lost"]
+COLOUR = FEATURES[FEATURES.index("c_steps"):]
 
 
 def idct_matrix():
@@ -82,6 +100,40 @@ def rank(values, percent):
     nth_element gives the same."""
     ordered = np.sort(values, axis=None)
     return float(ordered[(len(ordered) - 1) * percent // 100])
+
+
+def colour_of(comp, table):
+    """A colour component's inputs (COLOUR), from its coefficients alone:
+    the table's mean step; how many coefficients are zero and how many
+    blocks hold nothing but their mean; the blocks' typical and upper
+    energy and the share of strong ones; how far the blocks' means spread;
+    and, taking each frequency's values for a Laplacian whose width the
+    share of zeros gives, the error the table's steps made and the share
+    of the energy that fell to zero."""
+    table = table.astype(np.float64)
+    coef = np.concatenate([comp["coefs"][a:a + n] for a, n in bands(comp["coefs"].shape[0])]).astype(np.float64)
+    blocks = coef.shape[0] * coef.shape[1]
+    ac = coef.copy()
+    ac[..., 0, 0] = 0
+    nz = ac != 0
+    energy = np.sqrt(((ac * table) ** 2).sum(axis=(2, 3)) / 63)
+    dc = coef[..., 0, 0]
+    mean = float(dc.sum()) / blocks
+    spread = float(table[0, 0]) / 8 * math.sqrt(max(0.0, float((dc * dc).sum()) / blocks - mean * mean))
+    zeros = (ac == 0).sum(axis=(0, 1))
+    error = lost = whole = 0.0
+    for i in range(1, 64):
+        t = float(table[i // 8, i % 8])
+        p = min(max(float(zeros[i // 8, i % 8]) / blocks, 1e-6), 1 - 0.5 / blocks)
+        width = min(-t / (2 * math.log(1 - p)), 64 * t)
+        a = t / (2 * width)
+        fallen = width * width * (2 - math.exp(-a) * (a * a + 2 * a + 2))
+        error += fallen + (1 - p) * t * t / 12
+        lost += fallen
+        whole += 2 * width * width
+    return [math.log2(float(table.sum()) / 64), 1 - float(nz.sum()) / (blocks * 63), float((nz.sum(axis=(2, 3)) == 0).sum()) / blocks,
+            rank(energy, 50), rank(energy, 90), float((energy > 6).sum()) / blocks, spread,
+            math.log2(error / 63 + 1e-3), lost / max(1e-9, whole)]
 
 
 def features_of(j):
@@ -135,7 +187,11 @@ def features_of(j):
     lap_count = np.cumsum(np.bincount(np.minimum((lap * 4 + OFF).astype(np.int64), 4095), minlength=4096))
     lap_noise = float(np.searchsorted(lap_count, (lap.size - 1) // 2 + 1)) / 4
     chroma = comps[1] if len(comps) == 3 else luma
-    return {
+    colour = [0.0] * len(COLOUR)
+    if len(comps) == 3:
+        both = [colour_of(c, j["tables"][c["table"]]) for c in comps[1:]]
+        colour = [(a + b) / 2 for a, b in zip(*both)]
+    return dict(zip(COLOUR, colour)) | {
         "steps": float(np.log2(table.mean())),
         "chroma": chroma["h"] * chroma["v"] / (luma["h"] * luma["v"]),
         "side": float(np.log2(min(j["width"], j["height"]))),
@@ -154,6 +210,9 @@ def features_of(j):
         "grad_mean": float(g.mean()) if len(g) else 0.0,
         "lap_noise": lap_noise,
         "tex": float(((g >= 2 - OFF) & (g < 12 - OFF)).mean()) if len(g) else 0.0,
+        "ones": float((np.abs(ac) == 1).sum() / max(1, nz.sum())),
+        "nz_mean": float(nz.sum() / (rows * cols)),
+        "nz_p90": rank(per_block, 90),
     }
 
 
@@ -272,6 +331,75 @@ def target(d):
     return (d["worth"] - d["q"]) / (100.0 - d["q"])
 
 
+def own_target(d):
+    """What the second model learns, for a file with a quarter of the
+    colour samples: the share of its number the file is worth less as it
+    is, before any restoring."""
+    return (d["own"] - d["q"]) / d["q"]
+
+
+def own_estimated(d, part):
+    """The own worth for a part the second model gave: never over the
+    file's number (own_of)."""
+    return min(max(1.0, d["q"] + part * d["q"]), float(d["q"]))
+
+
+def marked(worth, other):
+    """Which of a 4:2:0 file counted as worth and a 4:4:4 file of quality
+    other the program marks as the worse (CoreImageInfo.WorseQuality)."""
+    return "neither" if worth == other else "the 4:2:0 file" if worth < other else "the 4:4:4 file"
+
+
+def changed_pairs(data, parts, path):
+    """Every pair of a 4:2:0 file and a 4:4:4 file of the same crop (at
+    each quality measured) that the fixed points and the estimate mark
+    differently, with the 4:2:0 file's measured worth; and how many of
+    them each rule has right, where the two files are 2 or more apart."""
+    import qs_gain
+    rows, right = [], [0, 0, 0]
+    for d, part in zip(data, parts):
+        estimate = int(np.floor(own_estimated(d, part) + 0.5))
+        for other in qs_gain.QUALITIES:
+            before, now = marked(own_shown(d), other), marked(estimate, other)
+            if before == now:
+                continue
+            truth = marked(d["own"], other) if abs(d["own"] - other) >= 2 else "too close to say"
+            rows.append((d["case"], d["scale"], d["q"], round(d["own"], 1), own_shown(d), estimate, other, before, now, truth))
+            right[0] += truth != "too close to say"
+            right[1] += before == truth
+            right[2] += now == truth
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("case\tscale\tquality_420\tworth_measured\tworth_fixed\tworth_estimated\tquality_444\tworse_before\tworse_now\tworse_measured\n")
+        for r in sorted(rows):
+            f.write("\t".join(str(v) for v in r) + "\n")
+    print(f"  {len(rows)} pairs marked differently -> {path}; of the {right[0]} whose files are 2 or more apart, "
+          f"the fixed points had {right[1]} right, the estimate has {right[2]}")
+
+
+def own_report(tag, data, parts):
+    """The estimate of a 4:2:0 file's own worth beside the fixed points the
+    program takes off without it (own_shown), and which of the two is
+    right more often about a 4:2:0 file against the 4:4:4 file of the same
+    crop saved 5 to 20 lower, where the two are over 2 apart in worth."""
+    q = np.array([d["q"] for d in data], float)
+    own = np.array([d["own"] for d in data])
+    est = np.array([own_estimated(d, s) for d, s in zip(data, parts)])
+    fixed = np.array([own_shown(d) for d in data], float)
+    for name, e in (("the fixed points", np.abs(fixed - own)), ("the estimate", np.abs(est - own))):
+        print(f"  {tag + ', ' + name:44} {len(e):5}  own worth error median {np.median(e):4.1f}  90th {np.percentile(e, 90):4.1f}  "
+              f"99th {np.percentile(e, 99):4.1f}")
+    total = by_fixed = by_estimate = 0
+    for i in range(len(data)):
+        for lower in range(int(q[i]) - 20, int(q[i]), 5):
+            if lower >= 20 and abs(own[i] - lower) >= 2:
+                total += 1
+                by_fixed += (fixed[i] > lower) == (own[i] > lower)
+                by_estimate += (est[i] > lower) == (own[i] > lower)
+    if total:
+        print(f"  {tag + ', against a 4:4:4 file 5 to 20 lower':44} {total:5} pairs  right by the fixed points "
+              f"{by_fixed / total:.1%}, by the estimate {by_estimate / total:.1%}")
+
+
 def shown(d, share, penalty=False):
     """The worth the program shows for a share the model gave: never under
     the number of a file whose colour is stored whole (worth_of). With
@@ -327,7 +455,7 @@ def by_groups(tag, data, shares):
             report(f"    {name} {k}", [data[i] for i in sel], shares[sel])
 
 
-def fit(train_pairs, test_pairs, restorers, trees, model_path):
+def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None):
     from sklearn.ensemble import GradientBoostingRegressor
     from sklearn.model_selection import GroupKFold, cross_val_predict
     data = load(train_pairs, restorers)
@@ -356,11 +484,30 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path):
     for n in sorted({60, 150, trees}):
         pred = cross_val_predict(make(n), x, y, groups=groups, cv=cv)
         if n == trees:
+            main = pred
             by_groups(f"{n} trees of depth 3", data, pred)
             report("    floored at the chroma penalty", data, pred, True)
             told_apart("high from low", data, pred)
         else:
             report(f"{n} trees of depth 3", data, pred)
+    # The second model: what a file with a quarter of the colour samples is
+    # worth as it is.
+    quarter = [i for i, d in enumerate(data) if d["x"][FEATURES.index("chroma")] <= 0.25]
+    own_x, own_y = x[quarter], np.array([own_target(data[i]) for i in quarter])
+    own_parts = cross_val_predict(make(trees), own_x, own_y, groups=groups[quarter], cv=cv)
+    own_report("4:2:0 files' own worth", [data[i] for i in quarter], own_parts)
+    if pairs_path:
+        changed_pairs([data[i] for i in quarter], own_parts, pairs_path)
+    # As the program shows the worth restored: never under the file's own
+    # worth as the second model has it (worth_of).
+    floors = {i: own_estimated(data[i], part) for i, part in zip(quarter, own_parts)}
+    err = np.array([abs(max(shown(d, s), floors.get(i, 0.0)) - d["worth"]) for i, (d, s) in enumerate(zip(data, main))])
+    print(f"  {'never under the own worth estimated':36} {len(err):5}  worth error median {np.median(err):4.1f}  "
+          f"90th {np.percentile(err, 90):4.1f}  99th {np.percentile(err, 99):4.1f}  max {err.max():4.1f}")
+    for q in sorted({d["q"] for d in data}):
+        sel = [i for i, d in enumerate(data) if d["q"] == q]
+        print(f"  {'    quality ' + str(q):36} {len(sel):5}  worth error median {np.median(err[sel]):4.1f}  "
+              f"90th {np.percentile(err[sel], 90):4.1f}")
     model = make(trees).fit(x, y)
     order = np.argsort(-model.feature_importances_)
     print("  weights:", ", ".join(f"{FEATURES[i]} {model.feature_importances_[i]:.2f}" for i in order[:10]))
@@ -372,20 +519,27 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path):
         by_groups(f"{trees} trees of depth 3", test, held)
         report("    floored at the chroma penalty", test, held, True)
         told_apart("high from low, held out", test, held)
+        held_quarter = [d for d in test if d["x"][FEATURES.index("chroma")] <= 0.25]
+        if held_quarter:
+            own_report("held out, 4:2:0 files' own worth", held_quarter,
+                       make(trees).fit(own_x, own_y).predict(np.array([d["x"] for d in held_quarter])))
     if model_path:
         # The table the core compiles is fitted on every picture measured,
         # the held-out ones too: the lines above say what to expect of it.
         both = data + test
         final = make(trees).fit(np.array([d["x"] for d in both]), np.array([target(d) for d in both]))
-        print("\nthe table: fitted on", len(both), "files of", len({d["case"] for d in both}), "pictures")
-        write_model(final, model_path)
+        part = [d for d in both if d["x"][FEATURES.index("chroma")] <= 0.25]
+        own = make(trees).fit(np.array([d["x"] for d in part]), np.array([own_target(d) for d in part]))
+        print("\nthe table: fitted on", len(both), "files of", len({d["case"] for d in both}), "pictures; the own worth on",
+              len(part), "files")
+        write_model(final, own, model_path)
 
 
-def write_model(model, path):
-    """The trees as the table adRestorable.cpp walks: a node per line,
-    the input's index (-1: a leaf), the threshold (left where the input,
-    as a float, is not above it), the two children, and a leaf's value
-    with the learning rate in it."""
+def tree_lines(model):
+    """A model's trees as the table adRestorable.cpp walks: a node per
+    line, the input's index (-1: a leaf), the threshold (left where the
+    input, as a float, is not above it), the two children, and a leaf's
+    value with the learning rate in it; and each tree's first node."""
     lines, roots = [], []
     for (tree,) in model.estimators_:
         t = tree.tree_
@@ -396,27 +550,39 @@ def write_model(model, path):
                 -1 if leaf else t.feature[i], "0" if leaf else repr(float(t.threshold[i])),
                 0 if leaf else roots[-1] + t.children_left[i], 0 if leaf else roots[-1] + t.children_right[i],
                 repr(float(t.value[i][0][0] * model.learning_rate)) if leaf else "0"))
-    base = float(model.init_.constant_[0][0])
+    return lines, roots
+
+
+def write_model(model, own, path):
+    """Both models as the tables the core compiles: RESTORABLE for the
+    worth restored, RESTORABLE_OWN for a 4:2:0 file's own worth."""
     out = ["// Written by plan/tools/restorable.py fit --model: not edited by hand.",
            "// Inputs: " + ", ".join(FEATURES),
-           "\tconst int RESTORABLE_INPUTS = %d;" % len(FEATURES),
-           "\tconst double RESTORABLE_BASE = %s;" % repr(base),
-           "\tconst TNode RESTORABLE_NODES[] = {"] + lines + ["\t};",
-           "\tconst int RESTORABLE_ROOTS[] = {"]
-    out += ["\t\t" + ", ".join(str(r) for r in roots[i:i + 16]) + "," for i in range(0, len(roots), 16)] + ["\t};", ""]
+           "\tconst int RESTORABLE_INPUTS = %d;" % len(FEATURES)]
+    for name, m in (("RESTORABLE", model), ("RESTORABLE_OWN", own)):
+        lines, roots = tree_lines(m)
+        out += ["\tconst double %s_BASE = %s;" % (name, repr(float(m.init_.constant_[0][0]))),
+                "\tconst TNode %s_NODES[] = {" % name] + lines + ["\t};", "\tconst int %s_ROOTS[] = {" % name]
+        out += ["\t\t" + ", ".join(str(r) for r in roots[i:i + 16]) + "," for i in range(0, len(roots), 16)] + ["\t};"]
+        print(name + ":", len(roots), "trees,", len(lines), "nodes")
     with open(path, "w", encoding="utf-8", newline="\r\n") as f:
-        f.write("\n".join(out))
-    print(len(roots), "trees,", len(lines), "nodes ->", path)
+        f.write("\n".join(out + [""]))
+    print("->", path)
 
 
 def read_model(path):
+    """The two tables of a model file, (base, nodes, roots) each."""
     with open(path, encoding="utf-8") as f:
         text = f.read()
-    base = float(re.search(r"RESTORABLE_BASE = ([-+0-9.e]+);", text)[1])
-    nodes = [(int(a), float(b), int(c), int(d), float(e)) for a, b, c, d, e in
-             re.findall(r"\{ (-?\d+), ([-+0-9.e]+), (\d+), (\d+), ([-+0-9.e]+) \}", text)]
-    roots = [int(r) for r in re.search(r"RESTORABLE_ROOTS\[\] = \{(.*?)\}", text, re.S)[1].replace("\n", " ").split(",") if r.strip()]
-    return base, nodes, roots
+    both = []
+    for name in ("RESTORABLE", "RESTORABLE_OWN"):
+        base = float(re.search(name + r"_BASE = ([-+0-9.e]+);", text)[1])
+        nodes = [(int(a), float(b), int(c), int(d), float(e)) for a, b, c, d, e in
+                 re.findall(r"\{ (-?\d+), ([-+0-9.e]+), (\d+), (\d+), ([-+0-9.e]+) \}",
+                            re.search(name + r"_NODES\[\] = \{(.*?)\n\t\};", text, re.S)[1])]
+        roots = [int(r) for r in re.search(name + r"_ROOTS\[\] = \{(.*?)\}", text, re.S)[1].replace("\n", " ").split(",") if r.strip()]
+        both.append((base, nodes, roots))
+    return both
 
 
 def share_of(model, x):
@@ -430,14 +596,29 @@ def share_of(model, x):
     return total
 
 
-def worth_of(model, feats, quality):
+def own_of(models, feats, quality):
+    """What the file is worth as it is (GetRestoredQuality's own): its
+    number where the colour is stored whole, the second model's estimate
+    where it has a quarter of the samples, 0 (not estimated) for any
+    other layout, which no measured file had."""
+    if feats["chroma"] >= 1:
+        return quality
+    if feats["chroma"] != 0.25:
+        return 0
+    part = share_of(models[1], [feats[n] for n in FEATURES])
+    return int(np.floor(min(max(quality + part * quality, 1.0), float(quality)) + 0.5))
+
+
+def worth_of(models, feats, quality):
     """The number the core's record holds (GetRestoredQuality)."""
-    share = share_of(model, [feats[n] for n in FEATURES])
+    share = share_of(models[0], [feats[n] for n in FEATURES])
     # Only a file whose colour is stored smaller than its brightness can be
     # worth less than its number says.
     if feats["chroma"] >= 1:
         share = max(share, 0.0)
-    return int(np.floor(min(max(quality + share * (100 - quality), 1.0), 100.0) + 0.5))
+    worth = int(np.floor(min(max(quality + share * (100 - quality), 1.0), 100.0) + 0.5))
+    # Restoring never leaves a file worth less than it was.
+    return max(worth, own_of(models, feats, quality))
 
 
 def predict(model_path, quality, files, exe):
@@ -448,7 +629,7 @@ def predict(model_path, quality, files, exe):
         if feats is None:
             print(path, "not taken")
             continue
-        print(path, worth_of(model, feats, quality), " ".join(f"{n}={feats[n]:.9g}" for n in FEATURES))
+        print(path, worth_of(model, feats, quality), own_of(model, feats, quality), " ".join(f"{n}={feats[n]:.9g}" for n in FEATURES))
 
 
 def check(model_path, core_tsv, exe):
@@ -463,16 +644,16 @@ def check(model_path, core_tsv, exe):
         for r in csv.DictReader(f, delimiter="\t"):
             if r["type"] != "JPEG":
                 continue
-            path, got, quality = r["path"], r["restored"], r["number"]
+            path, got, quality = r["path"], (int(r["restored"]), int(r["own"])), r["number"]
             try:
                 feats = features_of(jpegcoef.read_jpeg(path, exe))
             except Exception:
                 feats = None
-            want = 0 if feats is None else worth_of(model, feats, int(quality))
+            want = (0, 0) if feats is None else (worth_of(model, feats, int(quality)), own_of(model, feats, int(quality)))
             total += 1
-            if int(got) != want:
+            if got != want:
                 bad += 1
-                print(f"DIFFERENT: {path}: the core {got}, this file {want}")
+                print(f"DIFFERENT: {path}: the core {got}, this file {want} (restored, own)")
     print(total, "files,", bad, "different")
     return 1 if bad or not total else 0
 
@@ -487,11 +668,12 @@ if __name__ == "__main__":
     p.add_argument("--restorers", default="fbcnn")
     p.add_argument("--trees", type=int, default=300)
     p.add_argument("--model")
+    p.add_argument("--pairs")
     a = p.parse_args()
     if a.command == "features":
         features(a.args[0], a.args[1], a.jpegcoef, {int(q) for q in a.qualities.split(",")})
     elif a.command == "fit":
-        fit(a.args, a.test, a.restorers.split(","), a.trees, a.model)
+        fit(a.args, a.test, a.restorers.split(","), a.trees, a.model, a.pairs)
     elif a.command == "predict":
         predict(a.args[0], int(a.args[1]), a.args[2:], a.jpegcoef)
     else:

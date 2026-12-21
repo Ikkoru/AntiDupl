@@ -74,6 +74,7 @@ namespace AntiDupl.NET.Core
         /// 0 for a JPEG it does not read, -1 when not estimated.
         /// </summary>
         public int restoredQuality;
+        public int ownQuality;
         public CoreDll.adImageExifW exifInfo;
         //TODO: jpegPeaks -> New feature for Net.Core from WPF branch, not jet fully implemented
         public uint jpegPeaks;
@@ -97,6 +98,7 @@ namespace AntiDupl.NET.Core
             lossyTrace = imageInfo.lossyTrace;
             codecKind = imageInfo.codecKind;
             restoredQuality = imageInfo.restoredQuality;
+            ownQuality = imageInfo.ownQuality;
             exifInfo = imageInfo.exifInfo;
         }
 
@@ -191,7 +193,9 @@ namespace AntiDupl.NET.Core
         /// coefficients is that JPEG: "q85 in JXL", or "~q85 in JXL" where only
         /// the first steps of its tables could be read ("JPEG in JXL" where they
         /// fit no quality). Beside another JPEG with another chroma layout, the
-        /// layout follows ("q90 4:2:0"): it is then part of which file is worse.
+        /// layout follows ("q90 4:2:0"): it is then part of which file is worse,
+        /// and where it changes what the file counts as, that follows too
+        /// ("q90 4:2:0 (q78)", LayoutWorth).
         /// </summary>
         public string GetQualityString(CoreImageInfo other = null)
         {
@@ -212,7 +216,11 @@ namespace AntiDupl.NET.Core
                         own += " in JXL";
                     if (other != null && other.compression == CoreDll.CompressionType.Jpeg &&
                         jpegChroma > 10 && other.jpegChroma > 10 && jpegChroma != other.jpegChroma)
+                    {
                         own += " " + GetChromaString();
+                        if (LayoutsCount(this, other) && LayoutWorth() != EffectiveJpegQuality())
+                            own += " (q" + LayoutWorth().ToString() + ")";
+                    }
                     return own;
                 case CoreDll.CompressionType.Lossy:
                     if (type == CoreDll.ImageType.Jxl && codecKind == JXL_JPEG)
@@ -276,6 +284,38 @@ namespace AntiDupl.NET.Core
         private const int CHROMA_PENALTY_HALF = 3, CHROMA_PENALTY_QUARTER = 6;
 
         /// <summary>
+        /// Whether two images are JPEGs whose chroma layouts differ and both
+        /// say what the picture went through (ChromaPenalty): each then
+        /// counts as its LayoutWorth, not as its number.
+        /// </summary>
+        private static bool LayoutsCount(CoreImageInfo first, CoreImageInfo second)
+        {
+            return first.EffectiveJpegQuality() > 0 && second.EffectiveJpegQuality() > 0 &&
+                first.ChromaPenalty() >= 0 && second.ChromaPenalty() >= 0 && first.jpegChroma != second.jpegChroma;
+        }
+
+        /// <summary>
+        /// What a JPEG counts as beside a JPEG with another chroma layout:
+        /// the quality of the 4:4:4 JPEG about as far from its original. For
+        /// a 4:2:0 file the core's estimate from the file (ownQuality), which
+        /// follows how much that picture's colour suffered; without one (the
+        /// estimate was not asked for, another layout, or a file re-saved
+        /// from a stronger one, whose trace is the number that counts), the
+        /// number less the layout's middle cost (ChromaPenalty).
+        /// </summary>
+        /// <remarks>
+        /// The core estimates every file with a quarter of the colour
+        /// samples; only 4:2:0 files were measured, so only theirs is used.
+        /// </remarks>
+        private int LayoutWorth()
+        {
+            int quality = EffectiveJpegQuality();
+            if (compression == CoreDll.CompressionType.Jpeg && quality == jpegQuality && ownQuality > 0 && (jpegChroma == 22 || jpegChroma == 11))
+                return ownQuality;
+            return Math.Max(1, quality - Math.Max(0, ChromaPenalty()));
+        }
+
+        /// <summary>
         /// Which of two images is the worse by how they are stored: 1, 2, or 0
         /// when that says nothing. Only a lossy file against a lossless one, or
         /// two lossy files of different quality: a palette file may be the picture
@@ -285,10 +325,12 @@ namespace AntiDupl.NET.Core
         /// them, beyond the error these are read with (OWN_QUALITY_MARGIN); any
         /// other two by the JPEG quality each equals, beyond the error of that
         /// estimate (JPEG_EQUIVALENT_MARGIN). Between two
-        /// JPEGs whose chroma layouts both say what the picture went through,
-        /// each quality is lowered by what the layout costs (ChromaPenalty);
-        /// not against a lossless file with a JPEG trace, whose trace says
-        /// nothing of the layout it was saved with. A lossless file whose pixels
+        /// JPEGs whose chroma layouts differ and both say what the picture went
+        /// through, each counts as what its layout leaves of its number
+        /// (LayoutWorth); two of one layout are ranked by their numbers, which
+        /// are then on one scale. Not against a lossless file with a JPEG
+        /// trace, whose trace says nothing of the layout it was saved with. A
+        /// lossless file whose pixels
         /// surely show a WebP or AVIF save (lossyTrace from LOSSY_TRACE_SURE)
         /// ranks against nothing: the detector's word is a hint, enough to
         /// doubt that the file is the better one and not enough to call it the
@@ -298,11 +340,10 @@ namespace AntiDupl.NET.Core
         public static int WorseQuality(CoreImageInfo first, CoreImageInfo second)
         {
             int q1 = first.EffectiveJpegQuality(), q2 = second.EffectiveJpegQuality();
-            int penalty1 = first.ChromaPenalty(), penalty2 = second.ChromaPenalty();
-            if (q1 > 0 && q2 > 0 && penalty1 >= 0 && penalty2 >= 0)
+            if (LayoutsCount(first, second))
             {
-                q1 = Math.Max(1, q1 - penalty1);
-                q2 = Math.Max(1, q2 - penalty2);
+                q1 = first.LayoutWorth();
+                q2 = second.LayoutWorth();
             }
             bool lossy1 = q1 > 0 || first.compression == CoreDll.CompressionType.Lossy;
             bool lossy2 = q2 > 0 || second.compression == CoreDll.CompressionType.Lossy;
@@ -426,8 +467,8 @@ namespace AntiDupl.NET.Core
 
         /// <summary>
         /// The quality of the 4:4:4 JPEG about as far from its original as this
-        /// file: a JPEG's own, less what its chroma layout costs (so too for a
-        /// JPEG inside a JPEG XL file); for a WebP, an AVIF, an HEIC or a lossy
+        /// file: what a JPEG's chroma layout leaves of its own (LayoutWorth; so
+        /// too for a JPEG inside a JPEG XL file); for a WebP, an AVIF, an HEIC or a lossy
         /// JPEG XL the median over many pictures, which single pictures miss by
         /// ten points and more either way. 0 when the file does not say.
         /// </summary>
@@ -435,7 +476,7 @@ namespace AntiDupl.NET.Core
         {
             int quality = EffectiveJpegQuality();
             if (quality > 0)
-                return Math.Max(1, quality - Math.Max(0, ChromaPenalty()));
+                return LayoutWorth();
             quality = OwnQuality();
             if (quality == 0)
                 return 0;

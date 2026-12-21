@@ -470,6 +470,7 @@ namespace AntiDupl.NET.Core.Original
             public int lossyTrace;
             public int codecKind;
             public int restoredQuality;
+            public int ownQuality;
             public adImageExifW exifInfo;
             // Field for field as AntiDupl.h's adImageInfoW, nothing more: the
             // results come as an array read with this struct's size, so a
