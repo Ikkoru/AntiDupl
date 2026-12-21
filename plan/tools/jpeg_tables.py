@@ -1,14 +1,16 @@
 """The quantisation tables real JPEGs carry, for jpeg_from_pixels.py to
 try (T40b).
 
-    py -3 jpeg_tables.py <folder>... [--write <jpeg_tables.tsv>]
+    py -3 jpeg_tables.py <folder>... [--write <jpeg_tables.tsv>] [--add <jpeg_tables.tsv>]
 
 Reads the header of every JPEG below the folders, whatever its extension
 (each content once), and prints how many carry libjpeg's scaled standard
 tables at one quality, and the other table pairs with their number of
 files and chroma layouts. --write saves those pairs, the most common
 first: files, layouts, the 64 luma and 64 chroma steps in natural order.
-The file holds nothing else of where they came from.
+The file holds nothing else of where they came from. --add appends to a
+saved list the pairs it lacks, the most common first, and leaves its rows
+where they are: jpeg_encoders.py names a pair by its row.
 """
 import argparse
 import collections
@@ -80,6 +82,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("folders", nargs="+")
     ap.add_argument("--write")
+    ap.add_argument("--add")
     a = ap.parse_args()
     standard = {(tuple(ijg_table(STD_LUMA, q).astype(int).ravel()), tuple(ijg_table(STD_CHROMA, q).astype(int).ravel())): q
                 for q in range(1, 101)}
@@ -118,6 +121,18 @@ def main():
             for (luma, chroma), layouts in ranked:
                 f.write("\t".join((str(sum(layouts.values())), ",".join(sorted(layouts)),
                                    " ".join(map(str, luma)), " ".join(map(str, chroma)))) + "\n")
+
+
+    if a.add:
+        with open(a.add, encoding="utf-8") as f:
+            have = {tuple(line.rstrip("\n").split("\t")[2:4]) for line in f}
+        new = [(luma, chroma, layouts) for (luma, chroma), layouts in ranked
+               if (" ".join(map(str, luma)), " ".join(map(str, chroma))) not in have]
+        with open(a.add, "a", encoding="utf-8", newline="\n") as f:
+            for luma, chroma, layouts in new:
+                f.write("\t".join((str(sum(layouts.values())), ",".join(sorted(layouts)),
+                                   " ".join(map(str, luma)), " ".join(map(str, chroma)))) + "\n")
+        print(len(new), "pairs added to", a.add)
 
 
 if __name__ == "__main__":

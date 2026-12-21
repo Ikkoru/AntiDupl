@@ -3,7 +3,8 @@ chroma layouts write a JPEG, so that what was fitted on libjpeg-turbo's
 4:2:0 and 4:4:0-free files can be tested on the rest.
 
     py -3 jpeg_encoders.py make <set root> <work> --crops <features.tsv>... --cases <cases.tsv>...
-        [--per-crop 7] [--tables jpeg_tables.tsv] [--image ad-jpeg-encoders] [--ffmpeg ffmpeg] [--only <regex>]
+        [--per-crop 7] [--tables jpeg_tables.tsv] [--tables-from N] [--image ad-jpeg-encoders] [--ffmpeg ffmpeg]
+        [--only <regex>]
 
 --crops: tables with the columns case and scale (restorable.py's feature
 tables): the crops to make, each as qs_gain.py cuts it. --cases: lines of
@@ -22,6 +23,10 @@ each (the seed is the crop's name, so a second run makes the same):
     <layout>tabNN     libjpeg-turbo with the NNth table pair of
                       jpeg_tables.tsv, tables real programs wrote, in a
                       layout that pair was found with
+
+--tables-from N makes only the last kind, --per-crop files a crop, from
+the list's rows N and later: the pairs added to the list after a set was
+made, which leaves that set's own draws as they were.
 
 A file is <case>-<scale>-<kind>-q<setting>.jpg, with its decoding beside
 it as a PNG, the names qs_gain.py --methods and restorable.py read. The
@@ -47,6 +52,10 @@ QUALITIES = list(qs_gain.QUALITIES)
 FF_SETTINGS = (2, 3, 4, 5, 6, 8, 10, 13, 17, 22, 28)
 GZ_SETTINGS = (84, 86, 88, 90, 92, 95)
 GZ_SIDE = 256
+# The rows of the table list the main draw takes its pairs from. Rows
+# appended to the list go through --tables-from: with them in the main
+# draw, a set made before they were added could not be made again.
+MAIN_TABLES = 57
 
 
 def tables_of(path):
@@ -57,15 +66,23 @@ def tables_of(path):
                 for r in csv.DictReader(f, delimiter="\t")]
 
 
-def drawn(case, scale, side, tables, count):
-    """The kinds and settings of one crop."""
+def with_table(rng, tables, n):
+    layouts = [{"22": "420", "11": "444"}[x] for x in tables[n][0] if x in ("22", "11")] or ["444"]
+    return f"{rng.choice(layouts)}tab{n:02}", 0
+
+
+def drawn(case, scale, side, tables, count, first=None):
+    """The kinds and settings of one crop. first: only table pairs, from
+    that row of the list on."""
+    if first is not None:
+        rng = random.Random(f"{case}-{scale}-tables-{first}")
+        return [with_table(rng, tables, n) for n in rng.sample(range(first, len(tables)), count)]
     rng = random.Random(f"{case}-{scale}")
     q = lambda: rng.choice(QUALITIES)
     kinds = [("422turbo", q()), (rng.choice(("440turbo", "411turbo")), q()), (rng.choice(("420moz", "444moz")), q()),
              (rng.choice(("420li", "444li")), q()), (rng.choice(("420ff", "444ff")), rng.choice(FF_SETTINGS))]
-    for n in rng.sample(range(len(tables)), 2):
-        layouts = [{"22": "420", "11": "444"}[x] for x in tables[n][0] if x in ("22", "11")] or ["444"]
-        kinds.append((f"{rng.choice(layouts)}tab{n:02}", 0))
+    for n in rng.sample(range(MAIN_TABLES), 2):
+        kinds.append(with_table(rng, tables, n))
     if side <= GZ_SIDE and rng.random() < 0.5:
         kinds[-1] = ("444gz", rng.choice(GZ_SETTINGS))
     rng.shuffle(kinds)
@@ -95,7 +112,7 @@ def make(a):
             im = qs_gain.crop_of(orig, scale)
             if not os.path.exists(ref):
                 im.save(ref)
-            for kind, setting in drawn(case, scale, im.width, tables, a.per_crop):
+            for kind, setting in drawn(case, scale, im.width, tables, a.per_crop, a.tables_from):
                 stem = f"{case}-{scale}-{kind}-q{setting}"
                 out = os.path.join(a.work, stem + ".jpg")
                 if os.path.exists(out):
@@ -151,6 +168,7 @@ def main():
     ap.add_argument("--cases", action="append", required=True)
     ap.add_argument("--per-crop", type=int, default=7)
     ap.add_argument("--tables", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "jpeg_tables.tsv"))
+    ap.add_argument("--tables-from", type=int)
     ap.add_argument("--image", default="ad-jpeg-encoders")
     ap.add_argument("--ffmpeg", default="ffmpeg")
     ap.add_argument("--only")
