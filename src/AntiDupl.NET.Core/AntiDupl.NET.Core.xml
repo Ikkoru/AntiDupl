@@ -144,6 +144,13 @@
             0 for a JPEG it does not read, -1 when not estimated.
             </summary>
         </member>
+        <member name="F:AntiDupl.NET.Core.CoreImageInfo.restoredLow">
+            <summary>
+            The bounds restoredQuality lies between for nine files in ten, by
+            the core's estimate: how far the figure can be trusted for this
+            file. 0 and -1 as restoredQuality's.
+            </summary>
+        </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.GetQualityString(AntiDupl.NET.Core.CoreImageInfo)">
             <summary>
             "lossless", "palette", a JPEG's "q85" ("~q85" when its table is not
@@ -241,7 +248,19 @@
             </summary>
         </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.GetRestoreString">
-            <summary>The Restore column's text: "q83" for a JPEG worth that much restored, empty without an estimate.</summary>
+            <summary>
+            The Restore column's text: "q83" for a JPEG worth that much
+            restored, "q83?" where the estimate's bounds lie far apart
+            (RESTORED_UNSURE), empty without an estimate.
+            </summary>
+        </member>
+        <member name="M:AntiDupl.NET.Core.CoreImageInfo.RestoredLow">
+            <summary>
+            The bounds of what the file is worth beside a restored JPEG: the
+            core's for a JPEG with an estimate (a record without them: the
+            estimate itself); round the JPEG quality it equals as it is for
+            any other file; 0 where it has neither.
+            </summary>
         </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.GetRestoreString(AntiDupl.NET.Core.CoreImageInfo)">
             <summary>
@@ -255,10 +274,11 @@
             <summary>
             Which image of a pair is the worse once the JPEGs among them are
             restored: 1, 2, or 0 when neither has an estimate or the two are
-            too close to tell. A restored JPEG stays under a lossless file;
-            against any other file, its worth restored is compared with the
-            JPEG quality the other equals, beyond the error of both estimates
-            (JPEG_EQUIVALENT_MARGIN).
+            too close to tell. A restored JPEG stays under a lossless file.
+            Against any other file the bounds are compared, not the figures:
+            the worse is the one whose upper bound lies under the other's
+            lower bound, so a file whose estimate is unsure is marked, or has
+            the other marked, only from further apart.
             </summary>
         </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.OwnQuality">
