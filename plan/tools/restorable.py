@@ -282,12 +282,20 @@ def load(pairs, restorers):
 
 def added_by_others(data, restorers):
     """Per quality and layout, the median of what the restorers after the
-    first add to its worth, over the files all were run on."""
+    first add to its worth, over the files all were run on. A quality none
+    of those files has gets the value between its measured neighbours' (the
+    nearest one's past the ends): without it a file of such a quality would
+    be taught as gaining nothing where its neighbours gain points."""
     added = {}
     for d in data:
         if len(d["each"]) == len(restorers):
             added.setdefault((d["q"], d["sub"]), []).append(d["worth"] - d["each"][restorers[0]])
-    return {k: float(np.median(v)) for k, v in added.items()}
+    added = {k: float(np.median(v)) for k, v in added.items()}
+    for sub in {sub for _, sub in added}:
+        known = sorted(q for q, s in added if s == sub)
+        for q in {d["q"] for d in data if d["sub"] == sub} - set(known):
+            added[(q, sub)] = float(np.interp(q, known, [added[(k, sub)] for k in known]))
+    return added
 
 
 def against(data, restorers):
