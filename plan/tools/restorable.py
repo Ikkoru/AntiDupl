@@ -197,20 +197,23 @@ def load(pairs, restorers):
                 by.setdefault((r["case"], r["scale"], r["sub"]), {}).setdefault(r["method"], {})[int(r["quality"])] = float(r["s2"])
         for (case, scale, sub), ms in by.items():
             full = by.get((case, scale, "444"), {}).get("jpeg", {})
-            if sorted(ms.get("jpeg", {})) != list(qs_gain.QUALITIES) or sorted(full) != list(qs_gain.QUALITIES):
+            if not set(qs_gain.QUALITIES) <= set(ms.get("jpeg", {})) or not set(qs_gain.QUALITIES) <= set(full):
                 continue
             # Every file on the 4:4:4 JPEG's curve of the same crop: what a
-            # 4:2:0 file is worth before and after, on one scale.
-            curve = [full[k] for k in qs_gain.QUALITIES]
+            # 4:2:0 file is worth before and after, on one scale. The curve
+            # takes every plain 4:4:4 save measured, qs_gain's CURVE_ENDS
+            # with them: without those a result past a plain q95 reads 100.
+            points = sorted(full)
+            curve = [full[k] for k in points]
             if np.isnan(curve).any():
                 continue
-            for q in sorted(ms["jpeg"]):
+            for q in sorted(set(ms["jpeg"]) & set(qs_gain.QUALITIES)):
                 key = (case, scale, sub, str(q))
                 each = {m: ms[m][q] for m in restorers if q in ms.get(m, {}) and not np.isnan(ms[m][q])}
                 if key not in fs or not each or np.isnan(ms["jpeg"][q]):
                     continue
-                own = float(q) if sub == "444" else qs_gain.place_up(ms["jpeg"][q], curve)
-                placed = {m: max(qs_gain.place_up(s, curve), own) for m, s in each.items()}
+                own = float(q) if sub == "444" else qs_gain.place_up(ms["jpeg"][q], curve, points)
+                placed = {m: max(qs_gain.place_up(s, curve, points), own) for m, s in each.items()}
                 if restorers[0] not in placed:
                     continue
                 data.append({"case": case, "scale": int(scale), "sub": sub, "q": q, "own": own, "worth": max(placed.values()),
