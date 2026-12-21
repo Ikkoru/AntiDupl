@@ -459,15 +459,16 @@ namespace ad
         return (bgr ? bgr->stride * bgr->height : 0) + (bgrBlack ? bgrBlack->stride * bgrBlack->height : 0);
     }
 
-    // A pair's key. The last field holds the score kind (version) and, in
-    // its second byte, the background (TBackground::TKind): a score of an
-    // image with transparency over white is not the same as over black, or
-    // with the colour under it counted. A fill colour's score isn't kept.
+    // A pair's key. The last field holds the kind of score (version: 0, or
+    // the aligned one's version and level) and, above its two bytes, the
+    // background (TBackground::TKind): a score of an image with transparency
+    // over white is not the same as over black, or with the colour under it
+    // counted. A fill colour's score isn't kept.
     TButteraugliStore::TKey TButteraugliStore::Key(TImageDataPtr pFirst, TImageDataPtr pSecond, adTransformType transform,
         TInt32 version, const TBackground & background) const
     {
         TKey key = { pFirst->size, pSecond->size, pFirst->crc32c, pSecond->crc32c, transform,
-            m_pOptions->compare.butteraugliSize, m_pOptions->advanced.ignoreFrameWidth, version | (TInt32(background.kind) << 8) };
+            m_pOptions->compare.butteraugliSize, m_pOptions->advanced.ignoreFrameWidth, version | (TInt32(background.kind) << 16) };
         return key;
     }
 
@@ -1383,11 +1384,11 @@ namespace ad
     // when too little is left.
     static bool Overlay(const TView & first, const TView & second, const TAffine & transform, double frame, TOverlay & overlay)
     {
-        overlay.firstIsLarger = transform.Scale() >= 1;
-        const TView & larger = overlay.firstIsLarger ? first : second;
-        const TView & other = overlay.firstIsLarger ? second : first;
+        const bool firstIsLarger = transform.Scale() >= 1;
+        const TView & larger = firstIsLarger ? first : second;
+        const TView & other = firstIsLarger ? second : first;
         overlay.pOther = &other;
-        TAffine t = overlay.firstIsLarger ? transform : transform.Inverse();
+        TAffine t = firstIsLarger ? transform : transform.Inverse();
 
         TView reduced;
         const TView * pReference = &larger;

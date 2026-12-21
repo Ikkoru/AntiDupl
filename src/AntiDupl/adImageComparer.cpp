@@ -1192,21 +1192,6 @@ namespace ad
         CompareWithSet(m_sets[0], pOriginal, pTransformed, transform);
     }
 
-    bool TImageComparer_LocalColor::IsDuplPair(TImageDataPtr pFirst, TImageDataPtr pSecond, double *pDifference)
-    {
-        const double localColor = LocalColorDifference(pFirst, pSecond);
-        if(localColor < 0)
-            return false;
-        double difference = PixelDifference(pFirst, pSecond, localColor);
-        if(difference > m_threshold)
-            return false;
-
-        *pDifference = difference;
-        if(pFirst->crc32c != pSecond->crc32c)
-            *pDifference += ADDITIONAL_DIFFERENCE_FOR_DIFFERENT_CRC32;
-        return true;
-    }
-
     bool TImageComparer_LocalColor::ShiftedDifference(TImageDataPtr pFirst, TImageDataPtr pSecond, double *pDifference)
     {
         return false;
@@ -1266,6 +1251,21 @@ namespace ad
         double difference = PixelDifference(pFirst, pSecond, rms*DENOMINATOR/PIXEL_MAX_DIFFERENCE);
         if(difference > m_threshold)
             return false;
+        *pDifference = difference;
+        if(pFirst->crc32c != pSecond->crc32c)
+            *pDifference += ADDITIONAL_DIFFERENCE_FOR_DIFFERENT_CRC32;
+        return true;
+    }
+
+    bool TImageComparer_LocalColor::IsDuplPair(TImageDataPtr pFirst, TImageDataPtr pSecond, double *pDifference)
+    {
+        const double localColor = LocalColorDifference(pFirst, pSecond);
+        if(localColor < 0)
+            return false;
+        double difference = PixelDifference(pFirst, pSecond, localColor);
+        if(difference > m_threshold)
+            return false;
+
         *pDifference = difference;
         if(pFirst->crc32c != pSecond->crc32c)
             *pDifference += ADDITIONAL_DIFFERENCE_FOR_DIFFERENT_CRC32;
