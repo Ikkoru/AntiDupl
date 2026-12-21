@@ -44,8 +44,10 @@ namespace ad
 		// own format's scale (adCodecQuality.h). 0 otherwise.
 		int quality;
 		// The file's table is that IJG table entry for entry. Otherwise the
-		// file was saved with a table of its own (some cameras, Photoshop)
-		// and the quality is the nearest by overall coarseness.
+		// file was saved with a table of its own (some cameras, Photoshop,
+		// mozjpeg) and the quality is the IJG quality it comes nearest:
+		// what mozjpeg's files were measured to be worth for its table, the
+		// nearest by coarseness for any other.
 		bool standard;
 		// A JPEG's luminance quantisation table, in natural order: what a
 		// JPEG trace in its pixels is compared with (adJpegTrace.h).

@@ -59,13 +59,52 @@ namespace ad
 			58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63
 		};
 
-		// libjpeg's jpeg_quality_scaling() and jpeg_add_quant_table() with
-		// force_baseline, as cjpeg -quality uses them.
-		int ScaledEntry(int entry, int quality)
+		// libjpeg's jpeg_quality_scaling() and jpeg_add_quant_table(): a
+		// step is kept to 255 with force_baseline, as cjpeg -quality sets
+		// it, and to 32767 without.
+		int ScaledEntry(int entry, int quality, int top = 255)
 		{
 			int scale = quality < 50 ? 5000 / quality : 200 - quality * 2;
 			int value = (entry * scale + 50) / 100;
-			return value < 1 ? 1 : (value > 255 ? 255 : value);
+			return value < 1 ? 1 : (value > top ? top : value);
+		}
+
+		// mozjpeg's default luminance table, in natural order: its cjpeg
+		// scales it as libjpeg scales the standard one, without
+		// force_baseline.
+		const int MOZ_LUMA[64] =
+		{
+			16, 16, 16, 18, 25, 37, 56, 85,
+			16, 17, 20, 27, 34, 40, 53, 75,
+			16, 20, 24, 31, 43, 62, 91, 135,
+			18, 27, 31, 40, 53, 74, 106, 156,
+			25, 34, 43, 53, 69, 94, 131, 189,
+			37, 40, 62, 74, 94, 124, 169, 238,
+			56, 53, 91, 106, 131, 169, 226, 311,
+			85, 75, 135, 156, 189, 238, 311, 418
+		};
+
+		// The libjpeg quality a 4:4:4 file is worth that mozjpeg wrote with
+		// that table at its qualities MOZ_FIRST, MOZ_FIRST + MOZ_STEP ...:
+		// the median over the files jpeg_encoders.py makes, each placed on
+		// its picture's libjpeg curve (plan/tools/jpeg_number.py holds the
+		// same and says how to measure it again). mozjpeg's table is finer
+		// where a picture has most to store and coarser elsewhere, and its
+		// encoder drops small coefficients, so neither its own quality nor
+		// the table's coarseness is that number.
+		const int MOZ_FIRST = 20, MOZ_STEP = 5;
+		const int MOZ_WORTH[] = { 18, 20, 25, 30, 34, 36, 43, 46, 51, 57, 63, 71, 75, 80, 87, 92 };
+		const int MOZ_COUNT = sizeof(MOZ_WORTH) / sizeof(MOZ_WORTH[0]);
+
+		int MozWorth(int quality)
+		{
+			const int last = MOZ_FIRST + MOZ_STEP * (MOZ_COUNT - 1);
+			if (quality <= MOZ_FIRST)
+				return std::max(1, quality - (MOZ_FIRST - MOZ_WORTH[0]));
+			if (quality >= last)
+				return MOZ_WORTH[MOZ_COUNT - 1] + ((100 - MOZ_WORTH[MOZ_COUNT - 1]) * (quality - last) + (100 - last) / 2) / (100 - last);
+			const int i = (quality - MOZ_FIRST) / MOZ_STEP, part = quality - MOZ_FIRST - i * MOZ_STEP;
+			return MOZ_WORTH[i] + ((MOZ_WORTH[i + 1] - MOZ_WORTH[i]) * part + MOZ_STEP / 2) / MOZ_STEP;
 		}
 
 		// Reads the luminance table (Tq 0) from the DQT segments before the
@@ -482,32 +521,54 @@ namespace ad
 		result.type = AD_COMPRESSION_JPEG;
 		result.chroma = ReadChroma(data, size);
 
-		// An IJG table matches one quality entry for entry. Otherwise the
-		// tables are compared as sums, as tools that estimate JPEG quality
-		// do: a table of a program's own is placed by its overall
-		// coarseness. Neighbouring qualities near 100 can share a sum, so
-		// the exact match is looked for first, not after the nearest sum.
-		long total = 0;
-		for (int i = 0; i < 64; ++i)
-			total += table[i];
-		long bestError = -1;
+		// An IJG table matches one quality entry for entry. Neighbouring
+		// qualities near 100 can share a coarseness, so the exact match is
+		// looked for first, not after the nearest.
 		for (int quality = 1; quality <= 100; ++quality)
 		{
 			bool exact = true;
-			long sum = 0;
-			for (int i = 0; i < 64; ++i)
-			{
-				int entry = ScaledEntry(STD_LUMA[i], quality);
-				exact = exact && entry == table[i];
-				sum += entry;
-			}
+			for (int i = 0; i < 64 && exact; ++i)
+				exact = ScaledEntry(STD_LUMA[i], quality) == table[i];
 			if (exact)
 			{
 				result.quality = quality;
 				result.standard = true;
 				return result;
 			}
-			long error = std::labs(sum - total);
+		}
+		// mozjpeg's table at one of its qualities, kept to either top.
+		for (int quality = 1; quality <= 100; ++quality)
+		{
+			bool whole = true, baseline = true;
+			for (int i = 0; i < 64 && (whole || baseline); ++i)
+			{
+				whole = whole && ScaledEntry(MOZ_LUMA[i], quality, 32767) == table[i];
+				baseline = baseline && ScaledEntry(MOZ_LUMA[i], quality) == table[i];
+			}
+			if (whole || baseline)
+			{
+				result.quality = MozWorth(quality);
+				return result;
+			}
+		}
+		// Any other table of a program's own is placed by its coarseness:
+		// the quality whose IJG table has the same sum of steps, each
+		// counted against the standard table's step at its place. Counted
+		// so, a table that is coarse only where the standard one is too
+		// (the fine detail) reads higher than one that is coarse in the
+		// steps a picture's content mostly lies in; a plain sum of steps,
+		// which the fine detail's large steps dominate, read ffmpeg's and
+		// mozjpeg-like tables several points off what their files are
+		// worth. In whole numbers, so that jpeg_number.py computes the same.
+		long long total = 0, bestError = -1;
+		for (int i = 0; i < 64; ++i)
+			total += (long long)table[i] * (((1 << 20) + STD_LUMA[i] / 2) / STD_LUMA[i]);
+		for (int quality = 1; quality <= 100; ++quality)
+		{
+			long long sum = 0;
+			for (int i = 0; i < 64; ++i)
+				sum += (long long)ScaledEntry(STD_LUMA[i], quality) * (((1 << 20) + STD_LUMA[i] / 2) / STD_LUMA[i]);
+			const long long error = sum > total ? sum - total : total - sum;
 			if (bestError < 0 || error < bestError)
 			{
 				bestError = error;

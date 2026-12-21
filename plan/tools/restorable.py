@@ -230,28 +230,25 @@ def features_of(j):
 
 
 def features_of_file(args):
+    """A file's features and the quality number the program reads off its
+    table (jpeg_number.py), which for another encoder's file is not the
+    setting in its name."""
+    import jpeg_number
     import jpegcoef
     path, exe = args
     try:
-        return features_of(jpegcoef.read_jpeg(path, exe))
+        j = jpegcoef.read_jpeg(path, exe)
+        row = features_of(j)
+        if row is not None:
+            row["read"] = jpeg_number.number_of(j["tables"][j["components"][0]["table"]].reshape(64))[0]
+        return row
     except Exception as e:  # an unreadable file is a row without features, not the run's end
         return str(e)
 
 
-def features(work, out, exe, qualities, core=None):
-    """core: core_search.py's --images table of the same folder. Its number
-    is the quality the program reads from each file, which for another
-    encoder's file is not the setting in the name; it goes in the column
-    read. A file the table lacks is left out (it lists only the files that
-    are in a result): its number is not known."""
+def features(work, out, exe, qualities):
     names = sorted(n for n in os.listdir(work)
                    for m in [NAME.search(n)] if m and (len(m[3]) > 3 or int(m[4]) in qualities))
-    read = {}
-    if core:
-        with open(core, encoding="utf-8") as f:
-            read = {os.path.basename(r["path"]): r["number"] for r in csv.DictReader(f, delimiter="\t")}
-        print(sum(n not in read for n in names), "files are not in", core, "and are left out")
-        names = [n for n in names if n in read]
     with open(out, "w", encoding="utf-8", newline="") as f, ProcessPoolExecutor(10) as pool:
         f.write("\t".join(["case", "scale", "sub", "quality", "read"] + FEATURES) + "\n")
         done = 0
@@ -260,7 +257,7 @@ def features(work, out, exe, qualities, core=None):
                 print("no features:", name, row)
                 continue
             m = NAME.search(name)
-            f.write("\t".join([m[1], m[2], m[3], m[4], read.get(name, m[4])] + [f"{row[c]:.9g}" for c in FEATURES]) + "\n")
+            f.write("\t".join([m[1], m[2], m[3], m[4], str(row["read"])] + [f"{row[c]:.9g}" for c in FEATURES]) + "\n")
             done += 1
     print(done, "of", len(names), "files ->", out)
 
@@ -823,10 +820,9 @@ if __name__ == "__main__":
     p.add_argument("--pairs")
     p.add_argument("--loss", default="absolute_error", choices=["squared_error", "absolute_error", "huber"])
     p.add_argument("--depth", type=int, default=3)
-    p.add_argument("--core")
     a = p.parse_args()
     if a.command == "features":
-        features(a.args[0], a.args[1], a.jpegcoef, {int(q) for q in a.qualities.split(",")}, a.core)
+        features(a.args[0], a.args[1], a.jpegcoef, {int(q) for q in a.qualities.split(",")})
     elif a.command == "fit":
         fit(a.args, a.test, a.restorers.split(","), a.trees, a.model, a.pairs, a.loss, a.depth)
     elif a.command == "predict":
