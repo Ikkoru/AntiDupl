@@ -45,6 +45,8 @@ How far step 3's range reaches with each mark is measured by `tools/marks_range.
 | Two AVIFs from encoders that set their steps differently (T105) | **By their numbers only when of one kind**; otherwise each through its kind's own table to a JPEG quality, from 15 apart |
 | How much of a JPEG XL file the program reads (T106) | **The full reader in the core**, for the distance and a recompressed JPEG's quality, if it is the more accurate option overall, whatever the code's size: it is |
 | The Restore column (S6) | **Build it.** It need not tell a drawing from a photograph, only high recoverability from low. The restorers' ranking stated in full and concisely where the figure is shown, with more in the help: SwinIR (slowest) ≥ FBCNN ⋙ jpegQS ≥ other non-ML methods |
+| A 4:2:0 JPEG's own worth, estimated per file, in the Quality mark (T76) | **Use it if clearly better** than the fixed 6 points on the measured files, and list the test pairs whose mark changed: it is, and it is in |
+| A more exact Restore figure from the picture the program restores anyway (S12) | **A stretch goal**, for the previewed pair or for the whole list, once the Restore feature itself is approved: it is a little outside AntiDupl's scope, and not yet known to be wanted |
 
 ## Findings at a glance
 

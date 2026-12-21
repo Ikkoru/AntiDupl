@@ -195,7 +195,7 @@ namespace AntiDupl.NET.Core
         /// fit no quality). Beside another JPEG with another chroma layout, the
         /// layout follows ("q90 4:2:0"): it is then part of which file is worse,
         /// and where it changes what the file counts as, that follows too
-        /// ("q90 4:2:0 (q78)", LayoutWorth).
+        /// ("q90 4:2:0\u2248q78", LayoutWorth), kept short for the column.
         /// </summary>
         public string GetQualityString(CoreImageInfo other = null)
         {
@@ -219,7 +219,7 @@ namespace AntiDupl.NET.Core
                     {
                         own += " " + GetChromaString();
                         if (LayoutsCount(this, other) && LayoutWorth() != EffectiveJpegQuality())
-                            own += " (q" + LayoutWorth().ToString() + ")";
+                            own += "\u2248q" + LayoutWorth().ToString();
                     }
                     return own;
                 case CoreDll.CompressionType.Lossy:

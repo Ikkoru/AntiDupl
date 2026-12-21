@@ -73,16 +73,16 @@ foreach ($c in $labels) {
 }
 # The label beside a neighbour: the chroma layout is named only where both
 # are JPEGs that state one and the two differ; what the file then counts
-# as follows in brackets where that is not its number: the core's estimate
+# as follows after ≈ where that is not its number: the core's estimate
 # for a 4:2:0 file, the layout's fixed cost without one.
 $beside = @(
-    @('4:2:0 beside 4:4:4', (Make $T::Jpeg 90 1 0 22), (Make $T::Jpeg 88 1 0 11), 'q90 4:2:0 (q84)'),
-    @('4:2:0 worth q78 beside 4:4:4', (Own (Make $T::Jpeg 90 1 0 22) 78), (Own (Make $T::Jpeg 88 1 0 11) 88), 'q90 4:2:0 (q78)'),
+    @('4:2:0 beside 4:4:4', (Make $T::Jpeg 90 1 0 22), (Make $T::Jpeg 88 1 0 11), 'q90 4:2:0≈q84'),
+    @('4:2:0 worth q78 beside 4:4:4', (Own (Make $T::Jpeg 90 1 0 22) 78), (Own (Make $T::Jpeg 88 1 0 11) 88), 'q90 4:2:0≈q78'),
     @('4:2:0 worth its number', (Own (Make $T::Jpeg 90 1 0 22) 90), (Make $T::Jpeg 88 1 0 11), 'q90 4:2:0'),
-    @('4:2:0, not estimated', (Own (Make $T::Jpeg 90 1 0 22) -1), (Make $T::Jpeg 88 1 0 11), 'q90 4:2:0 (q84)'),
-    @('4:2:0 worth q78, a trace', (Own (Make $T::Jpeg 90 1 50 22) 78), (Make $T::Jpeg 48 1 0 11), 'q50 in q90 4:2:0 (q44)'),
-    @('4:1:1 with an estimate', (Own (Make $T::Jpeg 85 1 0 41) 60), (Make $T::Jpeg 80 1 0 21), 'q85 4:1:1 (q79)'),
-    @('4:2:2 beside 4:4:4', (Make $T::Jpeg 88 1 0 21), (Make $T::Jpeg 85 1 0 11), 'q88 4:2:2 (q85)'),
+    @('4:2:0, not estimated', (Own (Make $T::Jpeg 90 1 0 22) -1), (Make $T::Jpeg 88 1 0 11), 'q90 4:2:0≈q84'),
+    @('4:2:0 worth q78, a trace', (Own (Make $T::Jpeg 90 1 50 22) 78), (Make $T::Jpeg 48 1 0 11), 'q50 in q90 4:2:0≈q44'),
+    @('4:1:1 with an estimate', (Own (Make $T::Jpeg 85 1 0 41) 60), (Make $T::Jpeg 80 1 0 21), 'q85 4:1:1≈q79'),
+    @('4:2:2 beside 4:4:4', (Make $T::Jpeg 88 1 0 21), (Make $T::Jpeg 85 1 0 11), 'q88 4:2:2≈q85'),
     @('4:2:0 worth q78 beside 4:2:0', (Own (Make $T::Jpeg 90 1 0 22) 78), (Own (Make $T::Jpeg 80 1 0 22) 79), 'q90'),
     @('4:4:4 beside 4:2:0', (Make $T::Jpeg 88 1 0 11), (Make $T::Jpeg 90 1 0 22), 'q88 4:4:4'),
     @('4:2:2 beside 4:2:0, a trace', (Make $T::Jpeg 90 1 50 21), (Make $T::Jpeg 90 1 0 22), 'q50 in q90 4:2:2'),
