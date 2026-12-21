@@ -403,9 +403,8 @@ namespace AntiDupl.NET.Core
             return "q" + worth.ToString() + (RestoredHigh() - RestoredLow() >= RESTORED_UNSURE ? "?" : string.Empty);
         }
 
-        // Among the files measured, one in five of those whose bounds lie
-        // this far apart had an estimate 15 points or more off, one in a
-        // hundred of the others.
+        // From this width of the bounds an estimate is often far off, and
+        // rarely under it (restorable.py fit prints the rate per width).
         private const int RESTORED_UNSURE = 25;
         // A file without an estimate is compared by the JPEG quality it
         // equals, which a single picture misses by this much either way.
