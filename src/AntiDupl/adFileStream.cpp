@@ -152,6 +152,14 @@ namespace ad
 			Load(imageInfo.codecKind);
 			Load(imageInfo.restoredQuality);
 		}
+		else if(!(imageInfo.compression == AD_COMPRESSION_LOSSY &&
+			(imageInfo.type == AD_IMAGE_AVIF || imageInfo.type == AD_IMAGE_JXL)))
+		{
+			// A record without the kind: only a lossy AVIF or JPEG XL has
+			// one to read from its header (HeaderReadingNeed); any other
+			// file's is none, as a fresh reading gives it.
+			imageInfo.codecKind = 0;
+		}
 	}
 
 	void TInputFileStream::Load(TPixelData & pixelData) const

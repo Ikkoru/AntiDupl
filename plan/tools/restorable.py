@@ -19,7 +19,8 @@ SSIMULACRA2 against the source; the best of the restorers named counts,
 and never less than the file itself), against the features. The first
 restorer named is the one every file has; a file the others were not run
 on is given what they add over the first on the files that have them, the
-median at its quality and chroma layout. Printed: the error leaving whole
+median at its quality and chroma layout. Printed: the later restorers
+beside the first on the files that have both; the error leaving whole
 pictures out, per kind of picture and per quality, and on the pairs after
 --test, which the model never saw; and how well the estimate tells a file
 that restores well from one that does not. --model writes the trees,
@@ -227,6 +228,23 @@ def added_by_others(data, restorers):
     return {k: float(np.median(v)) for k, v in added.items()}
 
 
+def against(data, restorers):
+    """Each later restorer beside the first, over the files both were run
+    on, per quality and layout: the share of the way to 100 each brings,
+    and how much more the later one's result is worth."""
+    first = restorers[0]
+    for m in restorers[1:]:
+        both = [d for d in data if first in d["each"] and m in d["each"]]
+        print(f"{m} beside {first}: {len(both)} files of {len({d['case'] for d in both})} pictures have both")
+        for key in sorted({(d["q"], d["sub"]) for d in both}):
+            sel = [d for d in both if (d["q"], d["sub"]) == key]
+            share = lambda name: np.median([(d["each"][name] - d["q"]) / (100 - d["q"]) for d in sel])
+            more = np.array([d["each"][m] - d["each"][first] for d in sel])
+            print(f"  q{key[0]} {key[1]}: {len(sel):4} files  share {first} {share(first):5.2f}, {m} {share(m):5.2f}"
+                  f"   {m} is worth more by {np.median(more):5.1f} (10th {np.percentile(more, 10):5.1f}, "
+                  f"90th {np.percentile(more, 90):5.1f}), ahead by over half a point in {np.mean(more > 0.5):4.0%}")
+
+
 def give(data, restorers, added):
     """A file only the first restorer was run on gets the others' median
     addition, capped at 100."""
@@ -312,6 +330,7 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path):
     data = load(train_pairs, restorers)
     test = load(test_pairs, restorers) if test_pairs else []
     if len(restorers) > 1:
+        against(data + test, restorers)
         added = added_by_others(data + test, restorers)
         print("added over", restorers[0], "by the others, worth points, per quality and layout:",
               ", ".join(f"q{q} {sub}: {v:.1f}" for (q, sub), v in sorted(added.items())))
@@ -431,6 +450,10 @@ def predict(model_path, quality, files, exe):
 
 def check(model_path, core_tsv, exe):
     import jpegcoef
+    # A file jpegcoef cannot read counts as one the estimate does not read
+    # (0), so a wrong path to jpegcoef itself must not pass for that.
+    if not exe or not os.path.isfile(exe):
+        sys.exit(f"jpegcoef not found: {exe}")
     model = read_model(model_path)
     bad = total = 0
     with open(core_tsv, encoding="utf-8") as f:

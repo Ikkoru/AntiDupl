@@ -14,7 +14,7 @@ The steps the user takes a folder through, in their order (the user's descriptio
 |---|---|---|
 | 1 | Files with the same bytes: delete or hard-link | dupeGuru |
 | 2 | Files with the same pixels: delete or hard-link | the pairs shown as `0.00` |
-| 3 | The same picture at a really lower quality or resolution: delete the worse one. Where neither is better all round, keep both and link them (with the user's link-tracking tool), or delete what is not worth keeping for another reason | Perceptual at 12, then 15; the Quality column, the scale marks, the hint for the worse copy |
+| 3 | The same picture at a really lower quality or resolution: delete the worse one. Where neither is better all round, keep both and link them (with the user's link-tracking tool), or delete what is not worth keeping for another reason | Perceptual at 12, then 15; the Quality column, the Restore column (what a JPEG is worth once restored, [08](08-lower-quality.md#the-estimate-in-the-program-the-restore-column-s6)), the scale marks, the hint for the worse copy |
 | 4 | A crop identical to a part of the full picture: delete | Aligned perceptual |
 | 5 | A crop that is a lower-quality part of the full picture: delete | Aligned perceptual |
 | 6 | Variants close enough to pass for copies: find them, link them to each other (in time through the link-tracking tool), and delete those not worth keeping | the marks: `!` (T78), and the picture the same but for a part, or sharing tiles (T56); the list's switch to the marked pairs (T85) |
@@ -42,6 +42,9 @@ How far step 3's range reaches with each mark is measured by `tools/marks_range.
 | Difference display | Sort correctly, keep the column narrow, never show `0.00` for a changed image: **`0.00` only for identical, anything in (0; 0.01] shows `0.01`**, otherwise 2 decimals |
 | Speed | Slower (even "decently") comparisons are fine |
 | What a default should favour (T99) | **Showing more.** Many new users never open Options unless they have to, so a default that sends them there beats one that hides duplicates without their knowing |
+| Two AVIFs from encoders that set their steps differently (T105) | **By their numbers only when of one kind**; otherwise each through its kind's own table to a JPEG quality, from 15 apart |
+| How much of a JPEG XL file the program reads (T106) | **The full reader in the core**, for the distance and a recompressed JPEG's quality, if it is the more accurate option overall, whatever the code's size: it is |
+| The Restore column (S6) | **Build it.** It need not tell a drawing from a photograph, only high recoverability from low. The restorers' ranking stated in full and concisely where the figure is shown, with more in the help: SwinIR (slowest) ≥ FBCNN ⋙ jpegQS ≥ other non-ML methods |
 
 ## Findings at a glance
 
@@ -89,7 +92,7 @@ Visual Studio or its Build Tools with the ".NET desktop" + "Desktop C++" workloa
 | [05-metadata-merge.md](05-metadata-merge.md) | delete-and-keep-metadata (AI metadata, ExifTool) |
 | [06-stretch-and-ameliorations.md](06-stretch-and-ameliorations.md) | QuantSmooth spec, other improvements |
 | [07-settings-study.md](07-settings-study.md) | which algorithm and setting finds which kind of copy (compression, resolution, crops …) without pairing up versions, and which file is the worse copy; measured on the user's images |
-| [08-lower-quality.md](08-lower-quality.md) | recognising the lower-quality copy: upscales, what a restored JPEG is worth (FBCNN, SwinIR, jpegQS), the quality numbers of WebP, AVIF and HEIC files and what a JPEG XL file's headers give, a JPEG saved as PNG rebuilt from its pixels |
+| [08-lower-quality.md](08-lower-quality.md) | recognising the lower-quality copy: upscales, what a restored JPEG is worth (FBCNN, SwinIR, jpegQS), the estimate behind the Restore column, the quality numbers of WebP, AVIF, HEIC and JPEG XL files, a JPEG saved as PNG rebuilt from its pixels |
 | [09-research-audit.md](09-research-audit.md) | where the research above approximates (narrow test sets, methods and settings never tried, faults in the measurements) and the experiments that followed; its first table lists what to change. Read it before trusting a figure of 07 for a 12–25 % copy or a threshold for small pictures |
 | [10-explained-residual-core.md](10-explained-residual-core.md) | design for T73 and T78: how the explained residual of 09 goes into the Butteraugli search (which pairs, the steps, stored scores, the peak mark, interfaces, checks). Not built; one choice is the user's |
 | [11-tile-marks.md](11-tile-marks.md) | design for T56's marks and T85's switch: what two files share bit for bit, the pairs found by it, the list's all/unmarked/marked switch |

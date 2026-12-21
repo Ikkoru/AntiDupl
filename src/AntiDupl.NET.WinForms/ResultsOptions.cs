@@ -619,7 +619,7 @@ namespace AntiDupl.NET.WinForms
             columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.FileTime].order = 13;
 
             columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.Quality].visible = true;
-            columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.Quality].width = 55;
+            columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.Quality].width = 80;
             columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.Quality].order = 14;
 
             columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.Restore].visible = true;
@@ -710,19 +710,19 @@ namespace AntiDupl.NET.WinForms
             columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileTime].order = 20;
 
             columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].visible = true;
-            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].width = 55;
+            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].width = 80;
             columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].order = 21;
 
             columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].visible = true;
-            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].width = 55;
+            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].width = 80;
             columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].order = 22;
 
             columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.FirstRestore].visible = true;
-            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.FirstRestore].width = 55;
+            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.FirstRestore].width = 65;
             columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.FirstRestore].order = 23;
 
             columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondRestore].visible = true;
-            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondRestore].width = 55;
+            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondRestore].width = 65;
             columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondRestore].order = 24;
         }
 
