@@ -386,7 +386,8 @@ namespace ad
 	// older record of an AVIF, a JPEG XL or a JPEG gets them from the file,
 	// without decoding the image again.
 	// Version 18: an image's record holds what a JPEG is worth as it is
-	// (TImageInfo::ownQuality), and both worths come from other trees: an
+	// (TImageInfo::ownQuality) and the bounds of what it is worth restored
+	// (restoredLow, restoredHigh), and the worths come from other trees: an
 	// older record of a JPEG gets them from the file, without decoding it.
 	const TUInt32 FILE_VERSION = 18;
 	const size_t SIZE_CHECK_LIMIT = 2147483646; //string.max_size()

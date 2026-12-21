@@ -152,7 +152,11 @@ namespace ad
 			Load(imageInfo.codecKind);
 			Load(imageInfo.restoredQuality);
 			if(m_version > 17)
+			{
 				Load(imageInfo.ownQuality);
+				Load(imageInfo.restoredLow);
+				Load(imageInfo.restoredHigh);
+			}
 			else
 			{
 				// An estimate of an earlier model: the file is read for
@@ -393,6 +397,8 @@ namespace ad
 		Save(imageInfo.codecKind);
 		Save(imageInfo.restoredQuality);
 		Save(imageInfo.ownQuality);
+		Save(imageInfo.restoredLow);
+		Save(imageInfo.restoredHigh);
 	}
 
 	// Сохраняем пиксели изображения

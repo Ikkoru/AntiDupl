@@ -203,12 +203,19 @@ foreach ($p in $pairs) {
 }
 # The Restore column: a JPEG's worth restored as the record holds it; no
 # figure for another file, without an estimate, or for a JPEG re-saved from
-# a stronger one. The mark: under a lossless file always; otherwise against
-# the other's restored worth, or the JPEG quality it equals, from 15 apart.
-function Restored($image, $worth) { $image.restoredQuality = $worth; $image }
+# a stronger one; a question mark where the estimate's bounds lie 25 or more
+# apart. The mark: under a lossless file always; otherwise the file whose
+# upper bound lies under the other's lower bound, a file without an estimate
+# taking 10 either side of the JPEG quality it equals.
+function Restored($image, $worth, $low = $worth, $high = $worth) {
+    $image.restoredQuality = $worth; $image.restoredLow = $low; $image.restoredHigh = $high; $image
+}
 $restore = @(
     @('q70 worth q83', (Restored (Make $T::Jpeg 70 1 0 22) 83), 'q83'),
     @('q70 4:2:0 worth q64', (Restored (Make $T::Jpeg 70 1 0 22) 64), 'q64'),
+    @('q70 worth q83, bounds 24 apart', (Restored (Make $T::Jpeg 70 1 0 22) 83 70 94), 'q83'),
+    @('q70 worth q83, bounds 25 apart', (Restored (Make $T::Jpeg 70 1 0 22) 83 70 95), 'q83?'),
+    @('q70 worth q83, a record without bounds', (Restored (Make $T::Jpeg 70 1 0 22) 83 0 0), 'q83'),
     @('q70, not estimated', (Restored (Make $T::Jpeg 70 1 0 22) -1), ''),
     @('q70, not read by the estimate', (Restored (Make $T::Jpeg 70 1 0 22) 0), ''),
     @('q50 in q90', (Restored (Make $T::Jpeg 90 1 50 22) 95), ''),
@@ -223,13 +230,20 @@ foreach ($c in $restore) {
     if (-not $ok) { $bad++ }
 }
 $restorePairs = @(
-    @('restored q26 vs q37', (Restored (Make $T::Jpeg 30 1 0 22) 26), (Restored (Make $T::Jpeg 30 1 0 11) 37), 0),
-    @('restored q26 vs q41', (Restored (Make $T::Jpeg 30 1 0 22) 26), (Restored (Make $T::Jpeg 30 1 0 11) 41), 1),
+    @('q26 (20-32) vs q37 (30-44)', (Restored (Make $T::Jpeg 30 1 0 22) 26 20 32), (Restored (Make $T::Jpeg 30 1 0 11) 37 30 44), 0),
+    @('q26 (20-32) vs q37 (32-44)', (Restored (Make $T::Jpeg 30 1 0 22) 26 20 32), (Restored (Make $T::Jpeg 30 1 0 11) 37 32 44), 0),
+    @('q26 (20-32) vs q37 (33-44)', (Restored (Make $T::Jpeg 30 1 0 22) 26 20 32), (Restored (Make $T::Jpeg 30 1 0 11) 37 33 44), 1),
+    @('q37 (33-44) vs q26 (20-32)', (Restored (Make $T::Jpeg 30 1 0 11) 37 33 44), (Restored (Make $T::Jpeg 30 1 0 22) 26 20 32), 2),
+    @('q26 vs q56 (25-90), far and unsure', (Restored (Make $T::Jpeg 30 1 0 22) 26 22 30), (Restored (Make $T::Jpeg 30 1 0 11) 56 25 90), 0),
     @('restored q85 vs lossless', (Restored (Make $T::Jpeg 70 1 0 11) 85), (Make $T::Lossless 0 0 0), 1),
     @('lossless vs restored q85', (Make $T::Lossless 0 0 0), (Restored (Make $T::Jpeg 70 1 0 11) 85), 2),
-    # WebP q75 is about q63, WebP q95 about q88.
-    @('restored q85 vs WebP q75', (Restored (Make $T::Jpeg 70 1 0 11) 85), (Codec Webp 75), 2),
-    @('restored q85 vs WebP q95', (Restored (Make $T::Jpeg 70 1 0 11) 85), (Codec Webp 95), 0),
+    # WebP q75 is about q63, so 53 to 73; WebP q95 about q88, so 78 to 98.
+    @('q85 (74-90) vs WebP q75', (Restored (Make $T::Jpeg 70 1 0 11) 85 74 90), (Codec Webp 75), 2),
+    @('q85 (73-90) vs WebP q75', (Restored (Make $T::Jpeg 70 1 0 11) 85 73 90), (Codec Webp 75), 0),
+    @('q85 without bounds vs WebP q75', (Restored (Make $T::Jpeg 70 1 0 11) 85 0 0), (Codec Webp 75), 2),
+    @('q85 (80-90) vs WebP q95', (Restored (Make $T::Jpeg 70 1 0 11) 85 80 90), (Codec Webp 95), 0),
+    @('q45 (40-52) vs WebP q75', (Restored (Make $T::Jpeg 40 1 0 11) 45 40 52), (Codec Webp 75), 1),
+    @('q45 (40-53) vs WebP q75', (Restored (Make $T::Jpeg 40 1 0 11) 45 40 53), (Codec Webp 75), 0),
     @('q70 not estimated vs WebP q75', (Restored (Make $T::Jpeg 70 1 0 11) -1), (Codec Webp 75), 0),
     @('two files without a figure', (Codec Webp 95), (Codec Webp 50), 0)
 )

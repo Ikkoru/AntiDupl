@@ -75,6 +75,13 @@ namespace AntiDupl.NET.Core
         /// </summary>
         public int restoredQuality;
         public int ownQuality;
+        /// <summary>
+        /// The bounds restoredQuality lies between for nine files in ten, by
+        /// the core's estimate: how far the figure can be trusted for this
+        /// file. 0 and -1 as restoredQuality's.
+        /// </summary>
+        public int restoredLow;
+        public int restoredHigh;
         public CoreDll.adImageExifW exifInfo;
         //TODO: jpegPeaks -> New feature for Net.Core from WPF branch, not jet fully implemented
         public uint jpegPeaks;
@@ -99,6 +106,8 @@ namespace AntiDupl.NET.Core
             codecKind = imageInfo.codecKind;
             restoredQuality = imageInfo.restoredQuality;
             ownQuality = imageInfo.ownQuality;
+            restoredLow = imageInfo.restoredLow;
+            restoredHigh = imageInfo.restoredHigh;
             exifInfo = imageInfo.exifInfo;
         }
 
@@ -381,11 +390,49 @@ namespace AntiDupl.NET.Core
             return jpegTrace > 0 && jpegTrace <= jpegQuality - JPEG_TRACE_MARGIN ? 0 : restoredQuality;
         }
 
-        /// <summary>The Restore column's text: "q83" for a JPEG worth that much restored, empty without an estimate.</summary>
+        /// <summary>
+        /// The Restore column's text: "q83" for a JPEG worth that much
+        /// restored, "q83?" where the estimate's bounds lie far apart
+        /// (RESTORED_UNSURE), empty without an estimate.
+        /// </summary>
         public string GetRestoreString()
         {
             int worth = RestoredWorth();
-            return worth > 0 ? "q" + worth.ToString() : string.Empty;
+            if (worth <= 0)
+                return string.Empty;
+            return "q" + worth.ToString() + (RestoredHigh() - RestoredLow() >= RESTORED_UNSURE ? "?" : string.Empty);
+        }
+
+        // Among the files measured, one in five of those whose bounds lie
+        // this far apart had an estimate 15 points or more off, one in a
+        // hundred of the others.
+        private const int RESTORED_UNSURE = 25;
+        // A file without an estimate is compared by the JPEG quality it
+        // equals, which a single picture misses by this much either way.
+        private const int JPEG_EQUIVALENT_SPREAD = 10;
+
+        /// <summary>
+        /// The bounds of what the file is worth beside a restored JPEG: the
+        /// core's for a JPEG with an estimate (a record without them: the
+        /// estimate itself); round the JPEG quality it equals as it is for
+        /// any other file; 0 where it has neither.
+        /// </summary>
+        private double RestoredLow()
+        {
+            int worth = RestoredWorth();
+            if (worth > 0)
+                return restoredLow > 0 ? Math.Min(restoredLow, worth) : worth;
+            double equal = JpegEquivalent();
+            return equal > 0 ? equal - JPEG_EQUIVALENT_SPREAD : 0;
+        }
+
+        private double RestoredHigh()
+        {
+            int worth = RestoredWorth();
+            if (worth > 0)
+                return restoredHigh > 0 ? Math.Max(restoredHigh, worth) : worth;
+            double equal = JpegEquivalent();
+            return equal > 0 ? equal + JPEG_EQUIVALENT_SPREAD : 0;
         }
 
         /// <summary>
@@ -405,10 +452,11 @@ namespace AntiDupl.NET.Core
         /// <summary>
         /// Which image of a pair is the worse once the JPEGs among them are
         /// restored: 1, 2, or 0 when neither has an estimate or the two are
-        /// too close to tell. A restored JPEG stays under a lossless file;
-        /// against any other file, its worth restored is compared with the
-        /// JPEG quality the other equals, beyond the error of both estimates
-        /// (JPEG_EQUIVALENT_MARGIN).
+        /// too close to tell. A restored JPEG stays under a lossless file.
+        /// Against any other file the bounds are compared, not the figures:
+        /// the worse is the one whose upper bound lies under the other's
+        /// lower bound, so a file whose estimate is unsure is marked, or has
+        /// the other marked, only from further apart.
         /// </summary>
         public static int WorseRestored(CoreImageInfo first, CoreImageInfo second)
         {
@@ -421,9 +469,13 @@ namespace AntiDupl.NET.Core
                 return 1;
             if (lossless1)
                 return 2;
-            double e1 = w1 > 0 ? w1 : first.JpegEquivalent(), e2 = w2 > 0 ? w2 : second.JpegEquivalent();
-            if (e1 > 0 && e2 > 0 && Math.Abs(e1 - e2) >= JPEG_EQUIVALENT_MARGIN)
-                return e1 < e2 ? 1 : 2;
+            double low1 = first.RestoredLow(), low2 = second.RestoredLow();
+            if (low1 <= 0 || low2 <= 0)
+                return 0;
+            if (first.RestoredHigh() < low2)
+                return 1;
+            if (second.RestoredHigh() < low1)
+                return 2;
             return 0;
         }
 

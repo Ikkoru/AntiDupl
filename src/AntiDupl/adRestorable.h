@@ -40,9 +40,17 @@ namespace ad
 	// where it has a quarter of the samples, 0 for any other layout. The
 	// worth restored is never under it.
 	//
-	// 0, and 0 for own, for a file the estimate does not read: not a grey
-	// or YCbCr JPEG of 8 bits with its brightness at full size, or damaged.
-	int GetRestoredQuality(const unsigned char * data, size_t size, int quality, int & own);
+	// low, high: the bounds the worth restored lies between for nine files
+	// in ten, by two more sets of trees fitted to the measured worths' 5th
+	// and 95th percentiles. They say how far the estimate can be trusted
+	// for this file: a mark that compares two worths compares the bounds.
+	// low is never over the estimate or under own, high never under the
+	// estimate.
+	//
+	// 0, and 0 for own, low and high, for a file the estimate does not
+	// read: not a grey or YCbCr JPEG of 8 bits with its brightness at full
+	// size, or damaged.
+	int GetRestoredQuality(const unsigned char * data, size_t size, int quality, int & own, int & low, int & high);
 
 	// The models' inputs for the file, RESTORABLE_FEATURES of them, in the
 	// order of restorable.py's FEATURES; false as GetRestoredQuality's 0.

@@ -494,11 +494,11 @@ namespace ad
 		}
 	}
 
-	int GetRestoredQuality(const unsigned char * data, size_t size, int quality, int & own)
+	int GetRestoredQuality(const unsigned char * data, size_t size, int quality, int & own, int & low, int & high)
 	{
 		static_assert(RESTORABLE_INPUTS == RESTORABLE_FEATURES, "the model's inputs and the features gathered");
 		double features[RESTORABLE_FEATURES];
-		own = 0;
+		own = low = high = 0;
 		if (quality < 1 || quality > 100 || !GetRestorableFeatures(data, size, features))
 			return 0;
 		// What the file is worth as it is: its number where the colour is
@@ -512,14 +512,22 @@ namespace ad
 			const double part = Answer(RESTORABLE_OWN_NODES, RESTORABLE_OWN_ROOTS, RESTORABLE_OWN_BASE, features);
 			own = int(floor(std::min(std::max(quality + part * quality, 1.0), double(quality)) + 0.5));
 		}
-		// The share of the way from the file's number to 100.
-		double share = Answer(RESTORABLE_NODES, RESTORABLE_ROOTS, RESTORABLE_BASE, features);
+		// A share of the way from the file's number to 100, as a worth.
 		// Only a file whose colour is stored smaller than its brightness
 		// can be worth less than its number says.
-		if (features[1] >= 1 && share < 0)
-			share = 0;
-		const double worth = quality + share * (100 - quality);
+		const bool whole = features[1] >= 1;
+		auto worth = [&](double share)
+		{
+			if (whole && share < 0)
+				share = 0;
+			return int(floor(std::min(std::max(quality + share * (100 - quality), 1.0), 100.0) + 0.5));
+		};
 		// Restoring never leaves a file worth less than it was.
-		return std::max(int(floor(std::min(std::max(worth, 1.0), 100.0) + 0.5)), own);
+		const int restored = std::max(worth(Answer(RESTORABLE_NODES, RESTORABLE_ROOTS, RESTORABLE_BASE, features)), own);
+		// The bounds are other trees' answers, which need not lie on
+		// either side of the estimate: they are made to.
+		low = std::min(std::max(worth(Answer(RESTORABLE_LOW_NODES, RESTORABLE_LOW_ROOTS, RESTORABLE_LOW_BASE, features)), own), restored);
+		high = std::max(worth(Answer(RESTORABLE_HIGH_NODES, RESTORABLE_HIGH_ROOTS, RESTORABLE_HIGH_BASE, features)), restored);
+		return restored;
 	}
 }

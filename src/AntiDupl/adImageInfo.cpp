@@ -48,6 +48,8 @@ namespace ad
 		codecKind = -1;
 		restoredQuality = -1;
 		ownQuality = -1;
+		restoredLow = -1;
+		restoredHigh = -1;
 		imageExif;
 
         index = AD_UNDEFINED;
@@ -122,6 +124,8 @@ namespace ad
 		codecKind = imageInfo.codecKind;
 		restoredQuality = imageInfo.restoredQuality;
 		ownQuality = imageInfo.ownQuality;
+		restoredLow = imageInfo.restoredLow;
+		restoredHigh = imageInfo.restoredHigh;
 		imageExif = imageInfo.imageExif;
 
         index = imageInfo.index;
@@ -180,6 +184,8 @@ namespace ad
 		pImageInfo->codecKind = codecKind;
 		pImageInfo->restoredQuality = restoredQuality;
 		pImageInfo->ownQuality = ownQuality;
+		pImageInfo->restoredLow = restoredLow;
+		pImageInfo->restoredHigh = restoredHigh;
 		imageExif.Export(&pImageInfo->exifInfo);
 
         return true;
@@ -209,6 +215,8 @@ namespace ad
 		pImageInfo->codecKind = codecKind;
 		pImageInfo->restoredQuality = restoredQuality;
 		pImageInfo->ownQuality = ownQuality;
+		pImageInfo->restoredLow = restoredLow;
+		pImageInfo->restoredHigh = restoredHigh;
 		imageExif.Export(&pImageInfo->exifInfo);
 
         return true;

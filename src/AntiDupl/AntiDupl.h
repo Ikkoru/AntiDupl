@@ -637,6 +637,8 @@ extern "C"
 		adInt32 codecKind;
 		adInt32 restoredQuality;
 		adInt32 ownQuality;
+		adInt32 restoredLow;
+		adInt32 restoredHigh;
 		adExifInfoA exifInfo;
     };
     typedef adImageInfoA* adImageInfoPtrA;
@@ -663,6 +665,8 @@ extern "C"
 		adInt32 codecKind;
 		adInt32 restoredQuality;
 		adInt32 ownQuality;
+		adInt32 restoredLow;
+		adInt32 restoredHigh;
 		adExifInfoW exifInfo;
    };
     typedef adImageInfoW* adImageInfoPtrW;

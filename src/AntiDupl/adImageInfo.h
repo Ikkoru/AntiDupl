@@ -78,6 +78,10 @@ namespace ad
 		// (adRestorable.h); 0 for a JPEG without an estimate of it, -1 as
 		// restoredQuality's.
 		TInt32 ownQuality;
+		// The bounds restoredQuality lies between for nine files in ten
+		// (adRestorable.h): what a mark compares; 0 and -1 as its.
+		TInt32 restoredLow;
+		TInt32 restoredHigh;
 		TImageExif imageExif;
 
         size_t index;

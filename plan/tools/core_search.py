@@ -46,7 +46,7 @@ SEARCH_DIR  folders to search (subfolders included), with compare-inside-one-
 --images FILE      also write every image that is in a result, with the
             core's type, size, blockiness, blurring, quality label, a
             JPEG's chroma layout, and the record's lossy trace, quality
-            number, codec kind and a JPEG's worth restored and as it is,
+            number, codec kind and a JPEG's worth restored (with its bounds) and as it is,
             as UTF-8 TSV
 --butteraugli-size N  longest side of the images Butteraugli compares
             (builds with T12 only; the build's default otherwise)
@@ -280,7 +280,8 @@ def image_info(extra):
                     ("jpegQualityStandard", ctypes.c_int32), ("jpegTrace", ctypes.c_int32),
                     ("jpegChroma", ctypes.c_int32), ("lossyTrace", ctypes.c_int32),
                     ("codecKind", ctypes.c_int32), ("restoredQuality", ctypes.c_int32),
-                    ("ownQuality", ctypes.c_int32)][:extra] + \
+                    ("ownQuality", ctypes.c_int32), ("restoredLow", ctypes.c_int32),
+                    ("restoredHigh", ctypes.c_int32)][:extra] + \
                    [("exifInfo", ExifInfoW)]
     return ImageInfoW
 
@@ -314,10 +315,10 @@ def result_layout(extra, tail):
 # which makes an image's record longer: read with another layout, a pair's
 # second path is not where it is looked for. So do the two after it, what
 # a lossy AVIF's or JPEG XL's headers show beside the number and what a
-# JPEG is worth restored. What a JPEG is worth as it is, the ninth, fills
-# padding again: the layout without it is tried first, since a build with
-# it never reads plausibly so (exif_plausible), while a build without it
-# can read plausibly with the ninth.
+# JPEG is worth restored, and the three after those: what a JPEG is worth
+# as it is and the bounds of its worth restored. Read with too few or too
+# many of these, an image's EXIF does not read as the core fills it
+# (exif_plausible).
 # Builds with the explained score (T73) end a result with the pair's plain
 # difference, those with the peak reading (T78) with that after it, and
 # those with the tiles' reading (T56) with two more fields, each of which
@@ -329,7 +330,7 @@ COMPRESSION = {1: "lossy?", 3: "palette", 4: "lossless"}
 # The formats whose own quality the core reads, as the GUI names them.
 CODEC = {14: "WebP", 15: "HEIC", 16: "AVIF"}
 JXL = 17
-RESULT_LAYOUTS = (result_layout(8, 5), result_layout(9, 5), result_layout(6, 5), result_layout(6, 2), result_layout(4, 2), result_layout(5, 2), result_layout(4, 1), result_layout(5, 1),
+RESULT_LAYOUTS = (result_layout(11, 5), result_layout(8, 5), result_layout(6, 5), result_layout(6, 2), result_layout(4, 2), result_layout(5, 2), result_layout(4, 1), result_layout(5, 1),
                   result_layout(4, 0), result_layout(5, 0), result_layout(0, 0))
 CHROMA = {11: "4:4:4", 21: "4:2:2", 12: "4:4:0", 22: "4:2:0", 41: "4:1:1", 42: "4:1:0"}
 
@@ -784,7 +785,7 @@ def main():
                     print(f"  {images[path]}")
             if a.images:
                 with open(a.images, "w", encoding="utf-8", newline="\n") as f:
-                    f.write("path\ttype\twidth\theight\tblockiness\tblurring\tquality\tchroma\tlossy_trace\tnumber\tkind\trestored\town\n")
+                    f.write("path\ttype\twidth\theight\tblockiness\tblurring\tquality\tchroma\tlossy_trace\tnumber\tkind\trestored\town\tlow\thigh\n")
                     for path in sorted(values):
                         i = values[path]
                         kind = IMAGE_TYPES[i.type] if 0 <= i.type < len(IMAGE_TYPES) else str(i.type)
@@ -812,7 +813,8 @@ def main():
                         number = getattr(i, "jpegQuality", "")
                         restored = getattr(i, "restoredQuality", "")
                         f.write(f"{path}\t{kind}\t{i.width}\t{i.height}\t{i.blockiness}\t{i.blurring}\t{q}\t{chroma}\t{lossy}"
-                                f"\t{number}\t{getattr(i, 'codecKind', '')}\t{restored}\t{getattr(i, 'ownQuality', '')}\n")
+                                f"\t{number}\t{getattr(i, 'codecKind', '')}\t{restored}\t{getattr(i, 'ownQuality', '')}"
+                                f"\t{getattr(i, 'restoredLow', '')}\t{getattr(i, 'restoredHigh', '')}\n")
     finally:
         core.adRelease(h)
     return 0

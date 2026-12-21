@@ -341,6 +341,8 @@ namespace ad
             pImageData->lossyTrace = -1;
             pImageData->restoredQuality = -1;
             pImageData->ownQuality = -1;
+            pImageData->restoredLow = -1;
+            pImageData->restoredHigh = -1;
         }
         const TButteraugliStore * pStore = m_pEngine->ButteraugliStore();
         // The image database is saved for a new image or an older version,

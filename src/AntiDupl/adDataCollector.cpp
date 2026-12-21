@@ -48,11 +48,14 @@ namespace ad
     // How a file stores its image, by more than its header where there is
     // more. A JPEG XL file that holds a JPEG and what rebuilds it byte for
     // byte is read as that JPEG: its tables say what the JPEG XL headers
-    // only hint at. restoredQuality, ownQuality: for a JPEG, rebuilt or
-    // not, what it is worth restored and as it is (adRestorable.h) where
-    // estimate asks for them, -1 otherwise.
-    static TCompression ReadStorage(adImageType type, const unsigned char * bytes, size_t size, bool estimate,
-        TInt32 & restoredQuality, TInt32 & ownQuality)
+    // only hint at. worth: for a JPEG, rebuilt or not, what it is worth
+    // restored and as it is, with the bounds of the first (adRestorable.h),
+    // where estimate asks for them, -1 otherwise.
+    struct TWorth
+    {
+        TInt32 restored, own, low, high;
+    };
+    static TCompression ReadStorage(adImageType type, const unsigned char * bytes, size_t size, bool estimate, TWorth & worth)
     {
         TCompression compression = GetCompression(type, bytes, size);
         std::vector<unsigned char> rebuilt;
@@ -67,12 +70,14 @@ namespace ad
                 size = rebuilt.size();
             }
         }
-        restoredQuality = ownQuality = -1;
+        worth.restored = worth.own = worth.low = worth.high = -1;
         if(estimate && compression.type == AD_COMPRESSION_JPEG)
         {
-            int own = 0;
-            restoredQuality = GetRestoredQuality(bytes, size, compression.quality, own);
-            ownQuality = own;
+            int own = 0, low = 0, high = 0;
+            worth.restored = GetRestoredQuality(bytes, size, compression.quality, own, low, high);
+            worth.own = own;
+            worth.low = low;
+            worth.high = high;
         }
         return compression;
     }
@@ -365,15 +370,18 @@ namespace ad
 			pImageData->imageExif = pImage->ImageExif();
 
 			TCompression compression;
-			pImageData->restoredQuality = -1;
-			pImageData->ownQuality = -1;
+			TWorth worth = { -1, -1, -1, -1 };
 			const unsigned char * bytes = (const unsigned char*)::GlobalLock(pImageData->hGlobal);
 			if (bytes)
 			{
 				compression = ReadStorage(pImageData->type, bytes, ::GlobalSize(pImageData->hGlobal),
-					m_pOptions->defect.readJpegHistory == TRUE, pImageData->restoredQuality, pImageData->ownQuality);
+					m_pOptions->defect.readJpegHistory == TRUE, worth);
 				::GlobalUnlock(pImageData->hGlobal);
 			}
+			pImageData->restoredQuality = worth.restored;
+			pImageData->ownQuality = worth.own;
+			pImageData->restoredLow = worth.low;
+			pImageData->restoredHigh = worth.high;
 			pImageData->compression = compression.type;
 			pImageData->jpegQuality = compression.quality;
 			pImageData->jpegQualityStandard = compression.standard;
@@ -441,9 +449,9 @@ namespace ad
             // Each field ends with a value that says it was asked, whatever
             // the file is by now (a chroma layout of at least 10, "none to
             // name"): the record is then not read again at every search.
-            TInt32 restoredQuality, ownQuality;
+            TWorth worth;
             const TCompression compression = ReadStorage(pImageData->type, bytes, ::GlobalSize(pImageData->hGlobal),
-                m_pOptions->defect.readJpegHistory == TRUE, restoredQuality, ownQuality);
+                m_pOptions->defect.readJpegHistory == TRUE, worth);
             pImageData->jpegChroma = std::max(10, compression.chroma);
             pImageData->codecKind = compression.kind;
             if(pImageData->compression == AD_COMPRESSION_LOSSY)
@@ -454,8 +462,10 @@ namespace ad
             }
             if(pImageData->compression == AD_COMPRESSION_JPEG && compression.type == AD_COMPRESSION_JPEG)
             {
-                pImageData->restoredQuality = restoredQuality;
-                pImageData->ownQuality = ownQuality;
+                pImageData->restoredQuality = worth.restored;
+                pImageData->ownQuality = worth.own;
+                pImageData->restoredLow = worth.low;
+                pImageData->restoredHigh = worth.high;
             }
             ::GlobalUnlock(pImageData->hGlobal);
         }

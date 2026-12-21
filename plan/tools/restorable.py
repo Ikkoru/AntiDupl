@@ -1,12 +1,13 @@
-"""How much of a JPEG's loss a restorer brings back, and what a 4:2:0
-JPEG is worth as it is, both told from the file alone: the features the
-core reads from a JPEG's stored coefficients (adRestorable.cpp), the two
-models fitted on them, and the check that the core and this file agree.
+"""How much of a JPEG's loss a restorer brings back, how sure that is,
+and what a 4:2:0 JPEG is worth as it is, all told from the file alone:
+the features the core reads from a JPEG's stored coefficients
+(adRestorable.cpp), the models fitted on them, and the check that the
+core and this file agree.
 
     py -3 restorable.py features <work folder> <features.tsv> --jpegcoef <exe> [--qualities 30,50,70,85,90]
     <python with scikit-learn> restorable.py fit <methods.tsv>=<features.tsv> [...]
         [--test <methods.tsv>=<features.tsv> ...] [--restorers fbcnn,swinir] [--trees 300]
-        [--model <adRestorableModel.inc>] [--pairs <pairs.tsv>] [--loss absolute_error] [--depth 3]
+        [--model <adRestorableModel.inc>] [--pairs <pairs.tsv>] [--loss squared_error] [--depth 3]
     py -3 restorable.py predict <model.inc> <quality> <file.jpg> [...] --jpegcoef <exe>
     py -3 restorable.py check <model.inc> <core.tsv> --jpegcoef <exe>
 
@@ -36,16 +37,25 @@ to 20 lower. --pairs writes every such pair, at any quality of the 4:4:4
 file, where the two rules mark another file as the worse, with what was
 measured.
 
---model writes both sets of trees, fitted on every table given, as the
-tables the core compiles.
+Two more models give the bounds of the worth restored: trees fitted to
+the 5th and the 95th percentile of the same share (BOUNDS). Printed for
+them, with pictures left out: how many files' measured worth lies between
+them, how the estimate's error grows with their distance, and how often a
+mark that compares the bounds names the wrong file, beside one that marks
+from MARGIN apart whatever the file: against a file of another format
+(whose JPEG equivalent is itself SPREAD off for some pictures) and
+between two JPEGs of one crop.
+
+--model writes the four sets of trees, fitted on every table given, as
+the tables the core compiles.
 
 predict: the models read back from those tables, on files of the quality
-given: the worth restored, the worth as it is and the features, as the
-core should give them.
+given: the worth restored, the worth as it is, the two bounds and the
+features, as the core should give them.
 
 check: core.tsv is core_search.py's --images table, with each image's
-path, the quality number the core read and its two worths; exit 1 where a
-JPEG's differ from predict's with that number.
+path, the quality number the core read, its two worths and the bounds;
+exit 1 where a JPEG's differ from predict's with that number.
 """
 import argparse
 import csv
@@ -417,6 +427,53 @@ def shown(d, share, penalty=False):
     return min(max(floor, d["q"] + share * (100 - d["q"])), 100.0)
 
 
+# The percentiles the bounds are fitted to. The program's mark
+# (CoreImageInfo.WorseRestored) names a file whose upper bound lies under
+# the other's lower bound, a file of another format taking SPREAD either
+# side of the JPEG quality it equals; the rule it is tried against marks
+# from MARGIN apart whatever the files.
+BOUNDS = (0.05, 0.95)
+MARGIN, SPREAD = 15, 10
+
+
+def bounds_report(tag, data, worth, low, high):
+    """What the bounds are good for. worth, low, high: per file, as the
+    program holds them (whole numbers, low <= worth <= high)."""
+    true = np.array([d["worth"] for d in data])
+    err, width = np.abs(worth - true), high - low
+    print(f"  {tag + ', bounds':36} {len(data):5}  hold the measured worth for {np.mean((true >= low - 0.5) & (true <= high + 0.5)):.1%}; "
+          f"apart by median {np.median(width):.0f}, 90th {np.percentile(width, 90):.0f}")
+    for name, sel in (("bounds under 10 apart", width < 10), ("10 to 24", (width >= 10) & (width < 25)), ("25 or more", width >= 25)):
+        if sel.any():
+            print(f"  {'    ' + name:36} {sel.sum():5}  worth error median {np.median(err[sel]):4.1f}  "
+                  f"90th {np.percentile(err[sel], 90):4.1f}  15 or more off {np.mean(err[sel] >= 15):5.1%}")
+
+    def tally(name, marked, says_worse, truth, decidable):
+        wrong = marked & decidable & (says_worse != truth)
+        print(f"  {'    ' + name:36} {marked.sum():8} marks, wrong {wrong.sum():6} ({wrong.sum() / max(1, marked.sum()):.2%})")
+
+    # Against a file of another format, of every true worth from 20 to
+    # 100, read by the program with an error of SPREAD for one in ten.
+    rng = np.random.default_rng(1)
+    other = np.repeat(np.arange(20, 101, 1.0), 3)[None, :]
+    read = np.round(other + rng.normal(0, SPREAD / 1.645, size=(len(data), other.shape[1])))
+    t, w, l, h = true[:, None], worth[:, None], low[:, None], high[:, None]
+    decidable = np.abs(t - other) >= 2
+    print(f"  {'  against a file of another format':36}")
+    tally(f"from {MARGIN} apart", np.abs(w - read) >= MARGIN, w < read, t < other, decidable)
+    tally("the bounds apart", (h < read - SPREAD) | (read + SPREAD < l), w < read, t < other, decidable)
+    # Two JPEGs of one crop.
+    by = {}
+    for i, d in enumerate(data):
+        by.setdefault((d["case"], d["scale"]), []).append(i)
+    a = np.array([v[x] for v in by.values() for x in range(len(v)) for y in range(x + 1, len(v))])
+    b = np.array([v[y] for v in by.values() for x in range(len(v)) for y in range(x + 1, len(v))])
+    decidable = np.abs(true[a] - true[b]) >= 2
+    print(f"  {'  two JPEGs of one crop':36} {len(a):8} pairs")
+    tally(f"from {MARGIN} apart", np.abs(worth[a] - worth[b]) >= MARGIN, worth[a] < worth[b], true[a] < true[b], decidable)
+    tally("the bounds apart", (high[a] < low[b]) | (high[b] < low[a]), worth[a] < worth[b], true[a] < true[b], decidable)
+
+
 def report(tag, data, shares, penalty=False):
     err = np.array([abs(shown(d, s, penalty) - d["worth"]) for d, s in zip(data, shares)])
     if len(err):
@@ -463,7 +520,7 @@ def by_groups(tag, data, shares):
             report(f"    {name} {k}", [data[i] for i in sel], shares[sel])
 
 
-def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, loss="squared_error", depth=3):
+def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, loss="absolute_error", depth=3):
     from sklearn.ensemble import GradientBoostingRegressor
     from sklearn.model_selection import GroupKFold, cross_val_predict
     data = load(train_pairs, restorers)
@@ -516,6 +573,16 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, 
         sel = [i for i, d in enumerate(data) if d["q"] == q]
         print(f"  {'    quality ' + str(q):36} {len(sel):5}  worth error median {np.median(err[sel]):4.1f}  "
               f"90th {np.percentile(err[sel], 90):4.1f}")
+    # The bounds, as the program holds them (worth_of, bounds_of).
+    edge = lambda alpha: GradientBoostingRegressor(n_estimators=trees, max_depth=depth, learning_rate=0.05 * 300 / trees,
+                                                   subsample=0.8, loss="quantile", alpha=alpha, random_state=0)
+    whole = lambda values: np.floor(np.asarray(values) + 0.5)
+    held_low, held_high = (cross_val_predict(edge(alpha), x, y, groups=groups, cv=cv) for alpha in BOUNDS)
+    floor = np.array([floors.get(i, 0.0) for i in range(len(data))])
+    worth = whole([max(shown(d, s), f) for d, s, f in zip(data, main, floor)])
+    low = np.minimum(whole([max(shown(d, s), f) for d, s, f in zip(data, held_low, floor)]), worth)
+    high = np.maximum(whole([shown(d, s) for d, s in zip(data, held_high)]), worth)
+    bounds_report("leaving pictures out", data, worth, low, high)
     model = make(trees).fit(x, y)
     order = np.argsort(-model.feature_importances_)
     print("  weights:", ", ".join(f"{FEATURES[i]} {model.feature_importances_[i]:.2f}" for i in order[:10]))
@@ -538,9 +605,10 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, 
         final = make(trees).fit(np.array([d["x"] for d in both]), np.array([target(d) for d in both]))
         part = [d for d in both if d["x"][FEATURES.index("chroma")] <= 0.25]
         own = make(trees).fit(np.array([d["x"] for d in part]), np.array([own_target(d) for d in part]))
+        ends = [edge(alpha).fit(np.array([d["x"] for d in both]), np.array([target(d) for d in both])) for alpha in BOUNDS]
         print("\nthe table: fitted on", len(both), "files of", len({d["case"] for d in both}), "pictures; the own worth on",
               len(part), "files")
-        write_model(final, own, model_path, [d["x"] for d in both[::max(1, len(both) // 300)]])
+        write_model([final, own] + ends, model_path, [d["x"] for d in both[::max(1, len(both) // 300)]])
 
 
 def tree_lines(model):
@@ -561,15 +629,19 @@ def tree_lines(model):
     return lines, roots
 
 
-def write_model(model, own, path, rows):
-    """Both models as the tables the core compiles: RESTORABLE for the
-    worth restored, RESTORABLE_OWN for a 4:2:0 file's own worth. The
+TABLES = ("RESTORABLE", "RESTORABLE_OWN", "RESTORABLE_LOW", "RESTORABLE_HIGH")
+
+
+def write_model(models, path, rows):
+    """The models as the tables the core compiles, in TABLES' order:
+    RESTORABLE for the worth restored, RESTORABLE_OWN for a 4:2:0 file's
+    own worth, RESTORABLE_LOW and _HIGH for the bounds of the first. The
     tables read back must answer as the models do on rows, or the file is
     not one the core may compile."""
     out = ["// Written by plan/tools/restorable.py fit --model: not edited by hand.",
            "// Inputs: " + ", ".join(FEATURES),
            "\tconst int RESTORABLE_INPUTS = %d;" % len(FEATURES)]
-    for name, m in (("RESTORABLE", model), ("RESTORABLE_OWN", own)):
+    for name, m in zip(TABLES, models):
         lines, roots = tree_lines(m)
         out += ["\tconst double %s_BASE = %s;" % (name, repr(float(m.init_.constant_[0][0]))),
                 "\tconst TNode %s_NODES[] = {" % name] + lines + ["\t};", "\tconst int %s_ROOTS[] = {" % name]
@@ -577,7 +649,7 @@ def write_model(model, own, path, rows):
         print(name + ":", len(roots), "trees,", len(lines), "nodes")
     with open(path, "w", encoding="utf-8", newline="\r\n") as f:
         f.write("\n".join(out + [""]))
-    for table, m in zip(read_model(path), (model, own)):
+    for table, m in zip(read_model(path), models):
         apart = max(abs(share_of(table, row) - float(m.predict([row])[0])) for row in rows)
         if apart > 1e-9:
             os.remove(path)
@@ -586,11 +658,12 @@ def write_model(model, own, path, rows):
 
 
 def read_model(path):
-    """The two tables of a model file, (base, nodes, roots) each."""
+    """The tables of a model file in TABLES' order, (base, nodes, roots)
+    each."""
     with open(path, encoding="utf-8") as f:
         text = f.read()
     both = []
-    for name in ("RESTORABLE", "RESTORABLE_OWN"):
+    for name in TABLES:
         base = float(re.search(name + r"_BASE = ([-+0-9.e]+);", text)[1])
         nodes = [(int(a), float(b), int(c), int(d), float(e)) for a, b, c, d, e in
                  re.findall(r"\{ (-?\d+), ([-+0-9.e]+), (\d+), (\d+), ([-+0-9.e]+) \}",
@@ -636,6 +709,18 @@ def worth_of(models, feats, quality):
     return max(worth, own_of(models, feats, quality))
 
 
+def bounds_of(models, feats, quality):
+    """The bounds the core's record holds beside the worth
+    (GetRestoredQuality's low and high)."""
+    def worth(share):
+        if feats["chroma"] >= 1:
+            share = max(share, 0.0)
+        return int(np.floor(min(max(quality + share * (100 - quality), 1.0), 100.0) + 0.5))
+    x = [feats[n] for n in FEATURES]
+    restored, own = worth_of(models, feats, quality), own_of(models, feats, quality)
+    return min(max(worth(share_of(models[2], x)), own), restored), max(worth(share_of(models[3], x)), restored)
+
+
 def predict(model_path, quality, files, exe):
     import jpegcoef
     model = read_model(model_path)
@@ -644,7 +729,8 @@ def predict(model_path, quality, files, exe):
         if feats is None:
             print(path, "not taken")
             continue
-        print(path, worth_of(model, feats, quality), own_of(model, feats, quality), " ".join(f"{n}={feats[n]:.9g}" for n in FEATURES))
+        print(path, worth_of(model, feats, quality), own_of(model, feats, quality), *bounds_of(model, feats, quality),
+              " ".join(f"{n}={feats[n]:.9g}" for n in FEATURES))
 
 
 def check(model_path, core_tsv, exe):
@@ -659,16 +745,17 @@ def check(model_path, core_tsv, exe):
         for r in csv.DictReader(f, delimiter="\t"):
             if r["type"] != "JPEG":
                 continue
-            path, got, quality = r["path"], (int(r["restored"]), int(r["own"])), r["number"]
+            path, got, quality = r["path"], (int(r["restored"]), int(r["own"]), int(r["low"]), int(r["high"])), r["number"]
             try:
                 feats = features_of(jpegcoef.read_jpeg(path, exe))
             except Exception:
                 feats = None
-            want = (0, 0) if feats is None else (worth_of(model, feats, int(quality)), own_of(model, feats, int(quality)))
+            want = (0, 0, 0, 0) if feats is None else (worth_of(model, feats, int(quality)), own_of(model, feats, int(quality)),
+                                                       *bounds_of(model, feats, int(quality)))
             total += 1
             if got != want:
                 bad += 1
-                print(f"DIFFERENT: {path}: the core {got}, this file {want} (restored, own)")
+                print(f"DIFFERENT: {path}: the core {got}, this file {want} (restored, own, low, high)")
     print(total, "files,", bad, "different")
     return 1 if bad or not total else 0
 
@@ -684,7 +771,7 @@ if __name__ == "__main__":
     p.add_argument("--trees", type=int, default=300)
     p.add_argument("--model")
     p.add_argument("--pairs")
-    p.add_argument("--loss", default="squared_error", choices=["squared_error", "absolute_error", "huber"])
+    p.add_argument("--loss", default="absolute_error", choices=["squared_error", "absolute_error", "huber"])
     p.add_argument("--depth", type=int, default=3)
     a = p.parse_args()
     if a.command == "features":
