@@ -421,7 +421,7 @@ def report(tag, data, shares, penalty=False):
     err = np.array([abs(shown(d, s, penalty) - d["worth"]) for d, s in zip(data, shares)])
     if len(err):
         print(f"  {tag:36} {len(err):5}  worth error median {np.median(err):4.1f}  90th {np.percentile(err, 90):4.1f}  "
-              f"99th {np.percentile(err, 99):4.1f}  max {err.max():4.1f}")
+              f"99th {np.percentile(err, 99):4.1f}  max {err.max():4.1f}  15 or more off {np.mean(err >= 15):5.1%}")
     return err
 
 
