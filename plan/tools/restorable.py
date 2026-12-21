@@ -6,7 +6,7 @@ models fitted on them, and the check that the core and this file agree.
     py -3 restorable.py features <work folder> <features.tsv> --jpegcoef <exe> [--qualities 30,50,70,85,90]
     <python with scikit-learn> restorable.py fit <methods.tsv>=<features.tsv> [...]
         [--test <methods.tsv>=<features.tsv> ...] [--restorers fbcnn,swinir] [--trees 300]
-        [--model <adRestorableModel.inc>] [--pairs <pairs.tsv>]
+        [--model <adRestorableModel.inc>] [--pairs <pairs.tsv>] [--loss absolute_error] [--depth 3]
     py -3 restorable.py predict <model.inc> <quality> <file.jpg> [...] --jpegcoef <exe>
     py -3 restorable.py check <model.inc> <core.tsv> --jpegcoef <exe>
 
@@ -455,7 +455,7 @@ def by_groups(tag, data, shares):
             report(f"    {name} {k}", [data[i] for i in sel], shares[sel])
 
 
-def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None):
+def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, loss="squared_error", depth=3):
     from sklearn.ensemble import GradientBoostingRegressor
     from sklearn.model_selection import GroupKFold, cross_val_predict
     data = load(train_pairs, restorers)
@@ -479,17 +479,17 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None):
     report("the file's own worth (no restoring)", data, np.full(len(y), -9.0), True)
     by_q = {q: float(np.median([t for t, d in zip(y, data) if d["q"] == q])) for q in {d["q"] for d in data}}
     report("one share per quality", data, [by_q[d["q"]] for d in data])
-    make = lambda n: GradientBoostingRegressor(n_estimators=n, max_depth=3, learning_rate=0.05 * 300 / n, subsample=0.8,
-                                               random_state=0)
+    make = lambda n: GradientBoostingRegressor(n_estimators=n, max_depth=depth, learning_rate=0.05 * 300 / n, subsample=0.8,
+                                               loss=loss, random_state=0)
     for n in sorted({60, 150, trees}):
         pred = cross_val_predict(make(n), x, y, groups=groups, cv=cv)
         if n == trees:
             main = pred
-            by_groups(f"{n} trees of depth 3", data, pred)
+            by_groups(f"{n} trees of depth {depth}", data, pred)
             report("    floored at the chroma penalty", data, pred, True)
             told_apart("high from low", data, pred)
         else:
-            report(f"{n} trees of depth 3", data, pred)
+            report(f"{n} trees of depth {depth}", data, pred)
     # The second model: what a file with a quarter of the colour samples is
     # worth as it is.
     quarter = [i for i, d in enumerate(data) if d["x"][FEATURES.index("chroma")] <= 0.25]
@@ -516,7 +516,7 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None):
         held = model.predict(np.array([d["x"] for d in test]))
         report("the file's own worth (no restoring)", test, np.full(len(test), -9.0), True)
         report("one share per quality", test, [by_q.get(d["q"], 0.0) for d in test])
-        by_groups(f"{trees} trees of depth 3", test, held)
+        by_groups(f"{trees} trees of depth {depth}", test, held)
         report("    floored at the chroma penalty", test, held, True)
         told_apart("high from low, held out", test, held)
         held_quarter = [d for d in test if d["x"][FEATURES.index("chroma")] <= 0.25]
@@ -676,11 +676,13 @@ if __name__ == "__main__":
     p.add_argument("--trees", type=int, default=300)
     p.add_argument("--model")
     p.add_argument("--pairs")
+    p.add_argument("--loss", default="squared_error", choices=["squared_error", "absolute_error", "huber"])
+    p.add_argument("--depth", type=int, default=3)
     a = p.parse_args()
     if a.command == "features":
         features(a.args[0], a.args[1], a.jpegcoef, {int(q) for q in a.qualities.split(",")})
     elif a.command == "fit":
-        fit(a.args, a.test, a.restorers.split(","), a.trees, a.model, a.pairs)
+        fit(a.args, a.test, a.restorers.split(","), a.trees, a.model, a.pairs, a.loss, a.depth)
     elif a.command == "predict":
         predict(a.args[0], int(a.args[1]), a.args[2:], a.jpegcoef)
     else:
