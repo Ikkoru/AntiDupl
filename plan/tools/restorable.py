@@ -242,13 +242,16 @@ def features(work, out, exe, qualities, core=None):
     """core: core_search.py's --images table of the same folder. Its number
     is the quality the program reads from each file, which for another
     encoder's file is not the setting in the name; it goes in the column
-    read."""
+    read. A file the table lacks is left out (it lists only the files that
+    are in a result): its number is not known."""
     names = sorted(n for n in os.listdir(work)
                    for m in [NAME.search(n)] if m and (len(m[3]) > 3 or int(m[4]) in qualities))
     read = {}
     if core:
         with open(core, encoding="utf-8") as f:
             read = {os.path.basename(r["path"]): r["number"] for r in csv.DictReader(f, delimiter="\t")}
+        print(sum(n not in read for n in names), "files are not in", core, "and are left out")
+        names = [n for n in names if n in read]
     with open(out, "w", encoding="utf-8", newline="") as f, ProcessPoolExecutor(10) as pool:
         f.write("\t".join(["case", "scale", "sub", "quality", "read"] + FEATURES) + "\n")
         done = 0
