@@ -74,7 +74,10 @@ sys.path.insert(0, os.path.join(HERE, "jpegcoef"))
 # neighbours often lie exactly on a limit or a bin's edge, where the last
 # bit of the arithmetic would decide: every limit is moved off them.
 OFF = 1e-6
-NAME = re.compile(r"(.+)-(\d+)-(420|444)-q(\d+)\.jpg$")
+# <case>-<scale>-<chroma layout><encoder>-q<setting>.jpg: no encoder for
+# qs_gain.py's own files (libjpeg-turbo, the setting its quality), one of
+# jpeg_encoders.py's kinds for the rest.
+NAME = re.compile(r"(.+)-(\d+)-(\d{3}[a-z0-9]*)-q(\d+)\.jpg$")
 # The model's inputs, in the order of the core's TFeatures.
 FEATURES = ["steps", "chroma", "side", "zero", "flat", "high", "mag", "hf", "edge_share", "smooth_share", "tex_share",
             "act_med", "act_p90", "grad_flat", "grad_top", "grad_mean", "lap_noise", "tex",
@@ -235,38 +238,75 @@ def features_of_file(args):
         return str(e)
 
 
-def features(work, out, exe, qualities):
-    names = sorted(n for n in os.listdir(work) if NAME.search(n) and int(NAME.search(n)[4]) in qualities)
+def features(work, out, exe, qualities, core=None):
+    """core: core_search.py's --images table of the same folder. Its number
+    is the quality the program reads from each file, which for another
+    encoder's file is not the setting in the name; it goes in the column
+    read."""
+    names = sorted(n for n in os.listdir(work)
+                   for m in [NAME.search(n)] if m and (len(m[3]) > 3 or int(m[4]) in qualities))
+    read = {}
+    if core:
+        with open(core, encoding="utf-8") as f:
+            read = {os.path.basename(r["path"]): r["number"] for r in csv.DictReader(f, delimiter="\t")}
     with open(out, "w", encoding="utf-8", newline="") as f, ProcessPoolExecutor(10) as pool:
-        f.write("\t".join(["case", "scale", "sub", "quality"] + FEATURES) + "\n")
+        f.write("\t".join(["case", "scale", "sub", "quality", "read"] + FEATURES) + "\n")
         done = 0
         for name, row in zip(names, pool.map(features_of_file, [(os.path.join(work, n), exe) for n in names], chunksize=8)):
             if not isinstance(row, dict):
                 print("no features:", name, row)
                 continue
             m = NAME.search(name)
-            f.write("\t".join([m[1], m[2], m[3], m[4]] + [f"{row[c]:.9g}" for c in FEATURES]) + "\n")
+            f.write("\t".join([m[1], m[2], m[3], m[4], read.get(name, m[4])] + [f"{row[c]:.9g}" for c in FEATURES]) + "\n")
             done += 1
     print(done, "of", len(names), "files ->", out)
 
 
-def load(pairs, restorers):
-    """Per file: case, scale, sub, quality, the worth restored (best of
-    the restorers measured for it), the file's own worth, its features,
-    and each restorer's worth."""
+def scores_of(methods):
+    """A qs_gain.py --methods table: per (case, scale, sub) and method,
+    the SSIMULACRA2 score at each setting."""
+    by = {}
+    with open(methods, encoding="utf-8") as f:
+        for r in csv.DictReader(f, delimiter="\t"):
+            by.setdefault((r["case"], r["scale"], r["sub"]), {}).setdefault(r["method"], {})[int(r["quality"])] = float(r["s2"])
+    return by
+
+
+def curves_of(pairs):
+    """Per crop the scores of its plain 4:4:4 JPEGs, the scale every worth
+    is read off, from all the tables: jpeg_encoders.py's files are placed
+    on the curve the crop got when qs_gain.py's were measured."""
+    full = {}
+    for pair in pairs:
+        for (case, scale, sub), ms in scores_of(pair.split("=")[0]).items():
+            if sub == "444" and "jpeg" in ms:
+                full.setdefault((case, scale), {}).update(ms["jpeg"])
+    return full
+
+
+def band(q):
+    """The quality a file is counted at where files are grouped: another
+    encoder's file is read at any number."""
+    return int(5 * round(q / 5))
+
+
+def load(pairs, restorers, curves=None):
+    """Per file: case, scale, sub (the chroma layout), enc (the encoder,
+    empty for qs_gain.py's own files), q (the quality the program reads),
+    the worth restored (best of the restorers measured for it), the file's
+    own worth, its features, and each restorer's worth. curves: curves_of
+    of more tables than these."""
     import qs_gain
     data = []
+    curves = curves_of(pairs) if curves is None else curves
     for pair in pairs:
         methods, feats = pair.split("=")
         with open(feats, encoding="utf-8") as f:
             fs = {(r["case"], r["scale"], r["sub"], r["quality"]): r for r in csv.DictReader(f, delimiter="\t")}
-        by = {}
-        with open(methods, encoding="utf-8") as f:
-            for r in csv.DictReader(f, delimiter="\t"):
-                by.setdefault((r["case"], r["scale"], r["sub"]), {}).setdefault(r["method"], {})[int(r["quality"])] = float(r["s2"])
-        for (case, scale, sub), ms in by.items():
-            full = by.get((case, scale, "444"), {}).get("jpeg", {})
-            if not set(qs_gain.QUALITIES) <= set(ms.get("jpeg", {})) or not set(qs_gain.QUALITIES) <= set(full):
+        for (case, scale, kind), ms in scores_of(methods).items():
+            sub, enc = kind[:3], kind[3:]
+            full = curves.get((case, scale), {})
+            if not set(qs_gain.QUALITIES) <= set(full) or not (enc or set(qs_gain.QUALITIES) <= set(ms.get("jpeg", {}))):
                 continue
             # Every file on the 4:4:4 JPEG's curve of the same crop: what a
             # 4:2:0 file is worth before and after, on one scale. The curve
@@ -276,17 +316,22 @@ def load(pairs, restorers):
             curve = [full[k] for k in points]
             if np.isnan(curve).any():
                 continue
-            for q in sorted(set(ms["jpeg"]) & set(qs_gain.QUALITIES)):
-                key = (case, scale, sub, str(q))
-                each = {m: ms[m][q] for m in restorers if q in ms.get(m, {}) and not np.isnan(ms[m][q])}
-                if key not in fs or not each or np.isnan(ms["jpeg"][q]):
+            for setting in sorted(ms.get("jpeg", {})) if enc else sorted(set(ms["jpeg"]) & set(qs_gain.QUALITIES)):
+                key = (case, scale, kind, str(setting))
+                each = {m: ms[m][setting] for m in restorers if setting in ms.get(m, {}) and not np.isnan(ms[m][setting])}
+                if key not in fs or not each or np.isnan(ms["jpeg"][setting]):
                     continue
-                own = float(q) if sub == "444" else qs_gain.place_up(ms["jpeg"][q], curve, points)
+                # A file read as q100 has no way left to 100: no share.
+                q = int(fs[key].get("read") or setting)
+                if not 1 <= q < 100:
+                    continue
+                own = float(q) if kind == "444" else qs_gain.place_up(ms["jpeg"][setting], curve, points)
                 placed = {m: max(qs_gain.place_up(s, curve, points), own) for m, s in each.items()}
                 if restorers[0] not in placed:
                     continue
-                data.append({"case": case, "scale": int(scale), "sub": sub, "q": q, "own": own, "worth": max(placed.values()),
-                             "each": placed, "x": [float(fs[key][n]) for n in FEATURES], "given": 0.0})
+                data.append({"case": case, "scale": int(scale), "sub": sub, "enc": enc, "q": q, "setting": setting, "own": own,
+                             "worth": max(placed.values()), "each": placed, "x": [float(fs[key][n]) for n in FEATURES],
+                             "given": 0.0})
     return data
 
 
@@ -299,11 +344,11 @@ def added_by_others(data, restorers):
     added = {}
     for d in data:
         if len(d["each"]) == len(restorers):
-            added.setdefault((d["q"], d["sub"]), []).append(d["worth"] - d["each"][restorers[0]])
+            added.setdefault((band(d["q"]), d["sub"]), []).append(d["worth"] - d["each"][restorers[0]])
     added = {k: float(np.median(v)) for k, v in added.items()}
     for sub in {sub for _, sub in added}:
         known = sorted(q for q, s in added if s == sub)
-        for q in {d["q"] for d in data if d["sub"] == sub} - set(known):
+        for q in {band(d["q"]) for d in data if d["sub"] == sub} - set(known):
             added[(q, sub)] = float(np.interp(q, known, [added[(k, sub)] for k in known]))
     return added
 
@@ -316,8 +361,8 @@ def against(data, restorers):
     for m in restorers[1:]:
         both = [d for d in data if first in d["each"] and m in d["each"]]
         print(f"{m} beside {first}: {len(both)} files of {len({d['case'] for d in both})} pictures have both")
-        for key in sorted({(d["q"], d["sub"]) for d in both}):
-            sel = [d for d in both if (d["q"], d["sub"]) == key]
+        for key in sorted({(band(d["q"]), d["sub"]) for d in both}):
+            sel = [d for d in both if (band(d["q"]), d["sub"]) == key]
             share = lambda name: np.median([(d["each"][name] - d["q"]) / (100 - d["q"]) for d in sel])
             more = np.array([d["each"][m] - d["each"][first] for d in sel])
             print(f"  q{key[0]} {key[1]}: {len(sel):4} files  share {first} {share(first):5.2f}, {m} {share(m):5.2f}"
@@ -330,7 +375,7 @@ def give(data, restorers, added):
     addition, capped at 100."""
     for d in data:
         if len(d["each"]) < len(restorers):
-            d["given"] = min(added.get((d["q"], d["sub"]), 0.0), 100.0 - d["worth"])
+            d["given"] = min(added.get((band(d["q"]), d["sub"]), 0.0), 100.0 - d["worth"])
             d["worth"] += d["given"]
 
 
@@ -494,8 +539,8 @@ def told_apart(tag, data, shares):
     does not: the rank correlation of the estimated and the measured
     share, and how the files it puts in its lowest and highest third were
     measured (the median share of each)."""
-    for q in [None] + sorted({d["q"] for d in data}):
-        sel = [i for i, d in enumerate(data) if q is None or d["q"] == q]
+    for q in [None] + sorted({band(d["q"]) for d in data}):
+        sel = [i for i, d in enumerate(data) if q is None or band(d["q"]) == q]
         if len(sel) < 9:
             continue
         got = np.asarray(shares)[sel]
@@ -514,7 +559,8 @@ def kind_of(case):
 def by_groups(tag, data, shares):
     shares = np.asarray(shares)
     report(tag, data, shares)
-    for name, key in (("kind", lambda d: kind_of(d["case"])), ("quality", lambda d: d["q"]), ("layout", lambda d: d["sub"])):
+    for name, key in (("kind", lambda d: kind_of(d["case"])), ("quality", lambda d: band(d["q"])), ("layout", lambda d: d["sub"]),
+                      ("encoder", lambda d: re.sub(r"\d+$", "", d["enc"]) or "libjpeg-turbo")):
         for k in sorted({key(d) for d in data}):
             sel = [i for i, d in enumerate(data) if key(d) == k]
             report(f"    {name} {k}", [data[i] for i in sel], shares[sel])
@@ -523,8 +569,9 @@ def by_groups(tag, data, shares):
 def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, loss="absolute_error", depth=3):
     from sklearn.ensemble import GradientBoostingRegressor
     from sklearn.model_selection import GroupKFold, cross_val_predict
-    data = load(train_pairs, restorers)
-    test = load(test_pairs, restorers) if test_pairs else []
+    curves = curves_of(train_pairs + test_pairs)
+    data = load(train_pairs, restorers, curves)
+    test = load(test_pairs, restorers, curves) if test_pairs else []
     if len(restorers) > 1:
         against(data + test, restorers)
         added = added_by_others(data + test, restorers)
@@ -542,8 +589,8 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, 
     cv = GroupKFold(n_splits=min(len(set(groups)), 20))
     print("leaving pictures out:")
     report("the file's own worth (no restoring)", data, np.full(len(y), -9.0), True)
-    by_q = {q: float(np.median([t for t, d in zip(y, data) if d["q"] == q])) for q in {d["q"] for d in data}}
-    report("one share per quality", data, [by_q[d["q"]] for d in data])
+    by_q = {q: float(np.median([t for t, d in zip(y, data) if band(d["q"]) == q])) for q in {band(d["q"]) for d in data}}
+    report("one share per quality", data, [by_q[band(d["q"])] for d in data])
     make = lambda n: GradientBoostingRegressor(n_estimators=n, max_depth=depth, learning_rate=0.05 * 300 / n, subsample=0.8,
                                                loss=loss, random_state=0)
     for n in sorted({60, 150, trees}):
@@ -569,8 +616,8 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, 
     err = np.array([abs(max(shown(d, s), floors.get(i, 0.0)) - d["worth"]) for i, (d, s) in enumerate(zip(data, main))])
     print(f"  {'never under the own worth estimated':36} {len(err):5}  worth error median {np.median(err):4.1f}  "
           f"90th {np.percentile(err, 90):4.1f}  99th {np.percentile(err, 99):4.1f}  max {err.max():4.1f}")
-    for q in sorted({d["q"] for d in data}):
-        sel = [i for i, d in enumerate(data) if d["q"] == q]
+    for q in sorted({band(d["q"]) for d in data}):
+        sel = [i for i, d in enumerate(data) if band(d["q"]) == q]
         print(f"  {'    quality ' + str(q):36} {len(sel):5}  worth error median {np.median(err[sel]):4.1f}  "
               f"90th {np.percentile(err[sel], 90):4.1f}")
     # The bounds, as the program holds them (worth_of, bounds_of).
@@ -590,7 +637,7 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, 
         print("\nheld out:", len(test), "files of", len({d["case"] for d in test}), "pictures")
         held = model.predict(np.array([d["x"] for d in test]))
         report("the file's own worth (no restoring)", test, np.full(len(test), -9.0), True)
-        report("one share per quality", test, [by_q.get(d["q"], 0.0) for d in test])
+        report("one share per quality", test, [by_q.get(band(d["q"]), 0.0) for d in test])
         by_groups(f"{trees} trees of depth {depth}", test, held)
         report("    floored at the chroma penalty", test, held, True)
         told_apart("high from low, held out", test, held)
@@ -773,9 +820,10 @@ if __name__ == "__main__":
     p.add_argument("--pairs")
     p.add_argument("--loss", default="absolute_error", choices=["squared_error", "absolute_error", "huber"])
     p.add_argument("--depth", type=int, default=3)
+    p.add_argument("--core")
     a = p.parse_args()
     if a.command == "features":
-        features(a.args[0], a.args[1], a.jpegcoef, {int(q) for q in a.qualities.split(",")})
+        features(a.args[0], a.args[1], a.jpegcoef, {int(q) for q in a.qualities.split(",")}, a.core)
     elif a.command == "fit":
         fit(a.args, a.test, a.restorers.split(","), a.trees, a.model, a.pairs, a.loss, a.depth)
     elif a.command == "predict":

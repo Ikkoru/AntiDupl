@@ -106,6 +106,17 @@ def metrics(libjxl, ref, path):
     return float(s2.stdout.split()[-1]), float(m.group(1)) if m else float("nan")
 
 
+def crop_of(orig, scale):
+    """The part of a picture that is measured at a scale in percent: the
+    picture reduced, then its centre, at most 1024 px a side, in whole
+    16 px blocks."""
+    im = orig if scale == 100 else orig.resize((orig.width * scale // 100, orig.height * scale // 100),
+                                               Image.Resampling.BOX)
+    side = min(1024, im.width, im.height) // 16 * 16
+    x0, y0 = (im.width - side) // 2 // 16 * 16, (im.height - side) // 2 // 16 * 16
+    return im.crop((x0, y0, x0 + side, y0 + side))
+
+
 def make(a):
     """The work folder's files without any measuring."""
     os.makedirs(a.work, exist_ok=True)
@@ -120,13 +131,9 @@ def make(a):
         for scale in SCALES:
             if scale == 100 and path.lower().endswith((".jpg", ".jpeg")):
                 continue
-            im = orig if scale == 100 else orig.resize((orig.width * scale // 100, orig.height * scale // 100),
-                                                       Image.Resampling.BOX)
-            side = min(1024, im.width, im.height) // 16 * 16
-            if side < a.min_side:
+            im = crop_of(orig, scale)
+            if im.width < a.min_side:
                 continue
-            x0, y0 = (im.width - side) // 2 // 16 * 16, (im.height - side) // 2 // 16 * 16
-            im = im.crop((x0, y0, x0 + side, y0 + side))
             if not os.path.exists(os.path.join(a.work, f"{case}-{scale}.png")):
                 im.save(os.path.join(a.work, f"{case}-{scale}.png"))
             for sub, subname in ((2, "420"), (0, "444")):
@@ -140,6 +147,9 @@ def make(a):
     print(count, "JPEGs added to", a.work)
 
 
+# <case>-<scale>-<chroma layout and, for a file jpeg_encoders.py made, the
+# encoder>-q<setting>.jpg
+METHOD_NAME = r"(.+)-(\d+)-(\d{3}[a-z0-9]*)-q(\d+)\.jpg"
 METHOD_COLS = ["case", "scale", "sub", "quality", "method", "s2", "ba", "detail", "blocks", "faint_kept", "faint_added", "faint_legible"]
 
 
@@ -156,7 +166,7 @@ def measure_methods(a):
             done = {tuple(r[c] for c in METHOD_COLS[:5]) for r in csv.DictReader(f, delimiter="\t")}
     jobs = []
     for f in sorted(os.listdir(a.methods)):
-        m = re.fullmatch(r"(.+)-(\d+)-(420|444)-q(\d+)\.jpg", f)
+        m = re.fullmatch(METHOD_NAME, f)
         if not m:
             continue
         for name, folder in methods.items():
