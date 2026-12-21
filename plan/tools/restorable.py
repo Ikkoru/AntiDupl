@@ -532,7 +532,7 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None):
         own = make(trees).fit(np.array([d["x"] for d in part]), np.array([own_target(d) for d in part]))
         print("\nthe table: fitted on", len(both), "files of", len({d["case"] for d in both}), "pictures; the own worth on",
               len(part), "files")
-        write_model(final, own, model_path)
+        write_model(final, own, model_path, [d["x"] for d in both[::max(1, len(both) // 300)]])
 
 
 def tree_lines(model):
@@ -553,9 +553,11 @@ def tree_lines(model):
     return lines, roots
 
 
-def write_model(model, own, path):
+def write_model(model, own, path, rows):
     """Both models as the tables the core compiles: RESTORABLE for the
-    worth restored, RESTORABLE_OWN for a 4:2:0 file's own worth."""
+    worth restored, RESTORABLE_OWN for a 4:2:0 file's own worth. The
+    tables read back must answer as the models do on rows, or the file is
+    not one the core may compile."""
     out = ["// Written by plan/tools/restorable.py fit --model: not edited by hand.",
            "// Inputs: " + ", ".join(FEATURES),
            "\tconst int RESTORABLE_INPUTS = %d;" % len(FEATURES)]
@@ -567,7 +569,12 @@ def write_model(model, own, path):
         print(name + ":", len(roots), "trees,", len(lines), "nodes")
     with open(path, "w", encoding="utf-8", newline="\r\n") as f:
         f.write("\n".join(out + [""]))
-    print("->", path)
+    for table, m in zip(read_model(path), (model, own)):
+        apart = max(abs(share_of(table, row) - float(m.predict([row])[0])) for row in rows)
+        if apart > 1e-9:
+            os.remove(path)
+            sys.exit(f"the table written does not answer as the model: {apart} apart")
+    print("->", path, "(read back, the same answers on", len(rows), "files)")
 
 
 def read_model(path):
