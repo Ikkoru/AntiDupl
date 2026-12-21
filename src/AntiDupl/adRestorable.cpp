@@ -503,11 +503,12 @@ namespace ad
 			return 0;
 		// What the file is worth as it is: its number where the colour is
 		// stored whole; the second model's estimate, as the share of the
-		// number it is worth less, where it has a quarter of the samples;
-		// not estimated for any other layout, which no measured file had.
+		// number it is worth less, where it has a half or a quarter of the
+		// samples (4:2:2, 4:4:0, 4:2:0, 4:1:1); not estimated for any other
+		// layout, which no measured file had.
 		if (features[1] >= 1)
 			own = quality;
-		else if (features[1] == 0.25)
+		else if (features[1] == 0.25 || features[1] == 0.5)
 		{
 			const double part = Answer(RESTORABLE_OWN_NODES, RESTORABLE_OWN_ROOTS, RESTORABLE_OWN_BASE, features);
 			own = int(floor(std::min(std::max(quality + part * quality, 1.0), double(quality)) + 0.5));

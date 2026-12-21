@@ -305,21 +305,18 @@ namespace AntiDupl.NET.Core
 
         /// <summary>
         /// What a JPEG counts as beside a JPEG with another chroma layout:
-        /// the quality of the 4:4:4 JPEG about as far from its original. For
-        /// a 4:2:0 file the core's estimate from the file (ownQuality), which
-        /// follows how much that picture's colour suffered; without one (the
-        /// estimate was not asked for, another layout, or a file re-saved
-        /// from a stronger one, whose trace is the number that counts), the
-        /// number less the layout's middle cost (ChromaPenalty).
+        /// the quality of the 4:4:4 JPEG about as far from its original: the
+        /// core's estimate from the file (ownQuality), which follows how
+        /// much that picture's colour suffered; without one (the estimate
+        /// was not asked for, a layout the core estimates nothing for, or a
+        /// file re-saved from a stronger one, whose trace is the number that
+        /// counts), the number less the layout's middle cost
+        /// (ChromaPenalty).
         /// </summary>
-        /// <remarks>
-        /// The core estimates every file with a quarter of the colour
-        /// samples; only 4:2:0 files were measured, so only theirs is used.
-        /// </remarks>
         private int LayoutWorth()
         {
             int quality = EffectiveJpegQuality();
-            if (compression == CoreDll.CompressionType.Jpeg && quality == jpegQuality && ownQuality > 0 && (jpegChroma == 22 || jpegChroma == 11))
+            if (compression == CoreDll.CompressionType.Jpeg && quality == jpegQuality && ownQuality > 0)
                 return ownQuality;
             return Math.Max(1, quality - Math.Max(0, ChromaPenalty()));
         }

@@ -1,5 +1,6 @@
 """How much of a JPEG's loss a restorer brings back, how sure that is,
-and what a 4:2:0 JPEG is worth as it is, all told from the file alone:
+and what a JPEG with fewer colour samples is worth as it is, all told
+from the file alone:
 the features the core reads from a JPEG's stored coefficients
 (adRestorable.cpp), the models fitted on them, and the check that the
 core and this file agree.
@@ -11,8 +12,10 @@ core and this file agree.
     py -3 restorable.py predict <model.inc> <quality> <file.jpg> [...] --jpegcoef <exe>
     py -3 restorable.py check <model.inc> <core.tsv> --jpegcoef <exe>
 
-features: one row per JPEG of a work folder (qs_gain.py --make), named
-<case>-<scale>-<420|444>-q<quality>.jpg.
+features: one row per JPEG of a work folder (qs_gain.py --make, or
+jpeg_encoders.py for other layouts and encoders), named
+<case>-<scale>-<layout><encoder>-q<setting>.jpg, with the quality number
+the program reads off the file's table (jpeg_number.py).
 
 fit: what each file is worth restored, as the quality of a plain 4:4:4
 JPEG of the same picture (qs_gain.py --methods gives each file's
@@ -28,14 +31,15 @@ that restores well from one that does not. Every worth is read off the
 same crop's plain 4:4:4 JPEGs, all that were measured (qs_gain.py's
 CURVE_ENDS lengthen that scale at both ends).
 
-The second model is for 4:2:0 files alone: what the file is worth as it
-is, on the same scale, as the share of its number it lies under it.
-Printed for it, with pictures left out: its error beside that of the
-fixed points the program takes off without it, and how often each is
-right about a 4:2:0 file against the 4:4:4 file of the same crop saved 5
-to 20 lower. --pairs writes every such pair, at any quality of the 4:4:4
-file, where the two rules mark another file as the worse, with what was
-measured.
+The second model is for the files whose colour is stored with fewer
+samples than the brightness (4:2:0, 4:2:2, 4:4:0, 4:1:1): what the file
+is worth as it is, on the same scale, as the share of its number it lies
+under it. Printed for it, with pictures left out, per layout and
+encoder: its error beside that of the fixed points the program takes off
+without it, and how often each is right about such a file against the
+4:4:4 file of the same crop saved 5 to 20 lower. --pairs writes every
+such pair, at any quality of the 4:4:4 file, where the two rules mark
+another file as the worse, with what was measured.
 
 Two more models give the bounds of the worth restored: trees fitted to
 the 5th and the 95th percentile of the same share (BOUNDS). Printed for
@@ -395,9 +399,9 @@ def target(d):
 
 
 def own_target(d):
-    """What the second model learns, for a file with a quarter of the
-    colour samples: the share of its number the file is worth less as it
-    is, before any restoring."""
+    """What the second model learns, for a file with fewer colour samples
+    than brightness samples: the share of its number the file is worth
+    less as it is, before any restoring."""
     return (d["own"] - d["q"]) / d["q"]
 
 
@@ -408,16 +412,18 @@ def own_estimated(d, part):
 
 
 def marked(worth, other):
-    """Which of a 4:2:0 file counted as worth and a 4:4:4 file of quality
-    other the program marks as the worse (CoreImageInfo.WorseQuality)."""
-    return "neither" if worth == other else "the 4:2:0 file" if worth < other else "the 4:4:4 file"
+    """Which of a file with fewer colour samples, counted as worth, and a
+    4:4:4 file of quality other the program marks as the worse
+    (CoreImageInfo.WorseQuality)."""
+    return "neither" if worth == other else "the subsampled file" if worth < other else "the 4:4:4 file"
 
 
 def changed_pairs(data, parts, path):
-    """Every pair of a 4:2:0 file and a 4:4:4 file of the same crop (at
-    each quality measured) that the fixed points and the estimate mark
-    differently, with the 4:2:0 file's measured worth; and how many of
-    them each rule has right, where the two files are 2 or more apart."""
+    """Every pair of a file with fewer colour samples and a 4:4:4 file of
+    the same crop (at each quality measured) that the fixed points and the
+    estimate mark differently, with the first file's measured worth; and
+    how many of them each rule has right, where the two files are 2 or
+    more apart."""
     import qs_gain
     rows, right = [], [0, 0, 0]
     for d, part in zip(data, parts):
@@ -427,12 +433,14 @@ def changed_pairs(data, parts, path):
             if before == now:
                 continue
             truth = marked(d["own"], other) if abs(d["own"] - other) >= 2 else "too close to say"
-            rows.append((d["case"], d["scale"], d["q"], round(d["own"], 1), own_shown(d), estimate, other, before, now, truth))
+            rows.append((d["case"], d["scale"], d["sub"], d["enc"] or "libjpeg-turbo", d["q"], round(d["own"], 1), own_shown(d), estimate,
+                         other, before, now, truth))
             right[0] += truth != "too close to say"
             right[1] += before == truth
             right[2] += now == truth
     with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write("case\tscale\tquality_420\tworth_measured\tworth_fixed\tworth_estimated\tquality_444\tworse_before\tworse_now\tworse_measured\n")
+        f.write("case\tscale\tlayout\tencoder\tquality\tworth_measured\tworth_fixed\tworth_estimated\tquality_444\tworse_before\t"
+                "worse_now\tworse_measured\n")
         for r in sorted(rows):
             f.write("\t".join(str(v) for v in r) + "\n")
     print(f"  {len(rows)} pairs marked differently -> {path}; of the {right[0]} whose files are 2 or more apart, "
@@ -440,10 +448,11 @@ def changed_pairs(data, parts, path):
 
 
 def own_report(tag, data, parts):
-    """The estimate of a 4:2:0 file's own worth beside the fixed points the
-    program takes off without it (own_shown), and which of the two is
-    right more often about a 4:2:0 file against the 4:4:4 file of the same
-    crop saved 5 to 20 lower, where the two are over 2 apart in worth."""
+    """The estimate of the own worth of files with fewer colour samples
+    beside the fixed points the program takes off without it (own_shown),
+    and which of the two is right more often about such a file against
+    the 4:4:4 file of the same crop saved 5 to 20 lower, where the two are
+    over 2 apart in worth."""
     q = np.array([d["q"] for d in data], float)
     own = np.array([d["own"] for d in data])
     est = np.array([own_estimated(d, s) for d, s in zip(data, parts)])
@@ -461,6 +470,17 @@ def own_report(tag, data, parts):
     if total:
         print(f"  {tag + ', against a 4:4:4 file 5 to 20 lower':44} {total:5} pairs  right by the fixed points "
               f"{by_fixed / total:.1%}, by the estimate {by_estimate / total:.1%}")
+
+
+def own_groups(tag, data, parts):
+    """own_report over all the files, then per chroma layout and per
+    encoder."""
+    parts = np.asarray(parts)
+    own_report(tag, data, parts)
+    for name, key in (("layout", lambda d: d["sub"]), ("encoder", lambda d: re.sub(r"\d+$", "", d["enc"]) or "libjpeg-turbo")):
+        for k in sorted({key(d) for d in data}):
+            sel = [i for i, d in enumerate(data) if key(d) == k]
+            own_report(f"    {name} {k}", [data[i] for i in sel], parts[sel])
 
 
 def shown(d, share, penalty=False):
@@ -602,12 +622,12 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, 
             told_apart("high from low", data, pred)
         else:
             report(f"{n} trees of depth {depth}", data, pred)
-    # The second model: what a file with a quarter of the colour samples is
-    # worth as it is.
-    quarter = [i for i, d in enumerate(data) if d["x"][FEATURES.index("chroma")] <= 0.25]
+    # The second model: what a file with fewer colour samples than
+    # brightness samples is worth as it is.
+    quarter = [i for i, d in enumerate(data) if d["x"][FEATURES.index("chroma")] < 1]
     own_x, own_y = x[quarter], np.array([own_target(data[i]) for i in quarter])
     own_parts = cross_val_predict(make(trees), own_x, own_y, groups=groups[quarter], cv=cv)
-    own_report("4:2:0 files' own worth", [data[i] for i in quarter], own_parts)
+    own_groups("own worth", [data[i] for i in quarter], own_parts)
     if pairs_path:
         changed_pairs([data[i] for i in quarter], own_parts, pairs_path)
     # As the program shows the worth restored: never under the file's own
@@ -641,16 +661,16 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, 
         by_groups(f"{trees} trees of depth {depth}", test, held)
         report("    floored at the chroma penalty", test, held, True)
         told_apart("high from low, held out", test, held)
-        held_quarter = [d for d in test if d["x"][FEATURES.index("chroma")] <= 0.25]
+        held_quarter = [d for d in test if d["x"][FEATURES.index("chroma")] < 1]
         if held_quarter:
-            own_report("held out, 4:2:0 files' own worth", held_quarter,
+            own_groups("held out, own worth", held_quarter,
                        make(trees).fit(own_x, own_y).predict(np.array([d["x"] for d in held_quarter])))
     if model_path:
         # The table the core compiles is fitted on every picture measured,
         # the held-out ones too: the lines above say what to expect of it.
         both = data + test
         final = make(trees).fit(np.array([d["x"] for d in both]), np.array([target(d) for d in both]))
-        part = [d for d in both if d["x"][FEATURES.index("chroma")] <= 0.25]
+        part = [d for d in both if d["x"][FEATURES.index("chroma")] < 1]
         own = make(trees).fit(np.array([d["x"] for d in part]), np.array([own_target(d) for d in part]))
         ends = [edge(alpha).fit(np.array([d["x"] for d in both]), np.array([target(d) for d in both])) for alpha in BOUNDS]
         print("\nthe table: fitted on", len(both), "files of", len({d["case"] for d in both}), "pictures; the own worth on",
@@ -681,7 +701,7 @@ TABLES = ("RESTORABLE", "RESTORABLE_OWN", "RESTORABLE_LOW", "RESTORABLE_HIGH")
 
 def write_model(models, path, rows):
     """The models as the tables the core compiles, in TABLES' order:
-    RESTORABLE for the worth restored, RESTORABLE_OWN for a 4:2:0 file's
+    RESTORABLE for the worth restored, RESTORABLE_OWN for a subsampled file's
     own worth, RESTORABLE_LOW and _HIGH for the bounds of the first. The
     tables read back must answer as the models do on rows, or the file is
     not one the core may compile."""
@@ -734,11 +754,11 @@ def share_of(model, x):
 def own_of(models, feats, quality):
     """What the file is worth as it is (GetRestoredQuality's own): its
     number where the colour is stored whole, the second model's estimate
-    where it has a quarter of the samples, 0 (not estimated) for any
-    other layout, which no measured file had."""
+    where it has a half or a quarter of the samples, 0 (not estimated) for
+    any other layout, which no measured file had."""
     if feats["chroma"] >= 1:
         return quality
-    if feats["chroma"] != 0.25:
+    if feats["chroma"] not in (0.25, 0.5):
         return 0
     part = share_of(models[1], [feats[n] for n in FEATURES])
     return int(np.floor(min(max(quality + part * quality, 1.0), float(quality)) + 0.5))
