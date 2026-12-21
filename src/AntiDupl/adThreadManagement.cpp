@@ -333,21 +333,23 @@ namespace ad
     {
         // With the option off, readings from earlier searches are cleared
         // here, for every image, decoded again or not; turned on, unread
-        // images are decoded again (PixelDataFillingNeed).
+        // images are decoded again (PixelDataFillingNeed) or read again
+        // (HeaderReadingNeed).
         if(m_pOptions->defect.readJpegHistory != TRUE)
         {
             pImageData->jpegTrace = -1;
             pImageData->lossyTrace = -1;
+            pImageData->restoredQuality = -1;
         }
         const TButteraugliStore * pStore = m_pEngine->ButteraugliStore();
         // The image database is saved for a new image or an older version,
         // and this record can be neither: one kept without its tiles while
         // the option was off, or without what its file's header says.
         const bool tiles = pImageData->TilesFillingNeed(m_pOptions);
-        if(tiles || pImageData->HeaderReadingNeed())
+        if(tiles || pImageData->HeaderReadingNeed(m_pOptions))
             m_pEngine->ImageDataStorage()->SetSaveState(true);
         if(tiles || pImageData->DefectCheckingNeed(m_pOptions) || pImageData->PixelDataFillingNeed(m_pOptions) || pImageData->crc32c == 0 ||
-            pImageData->HeaderReadingNeed() ||
+            pImageData->HeaderReadingNeed(m_pOptions) ||
             (pStore && pStore->NeedsKeypoints()))
         {
             pImageData->hGlobal = LoadFileToMemory(pImageData->path.Original().c_str());

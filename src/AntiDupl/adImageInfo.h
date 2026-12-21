@@ -62,6 +62,16 @@ namespace ad
 		// is over its limit, 0 where it is not, -1 when not looked for (the
 		// option is off, or the file is not lossless).
 		TInt32 lossyTrace;
+		// What a lossy AVIF's or JPEG XL's headers show beside the quality
+		// number (adCodecKind in AntiDupl.h); 0 for any other file that was
+		// asked, -1 for a record of an older database until the file's
+		// header is read for it (TImageData::HeaderReadingNeed).
+		TInt32 codecKind;
+		// What a JPEG is worth restored, as a plain JPEG's quality
+		// (adRestorable.h); 0 for a JPEG the estimate does not read, -1
+		// where not estimated: another file, the option off, or a record
+		// of an older database until the file is read for it.
+		TInt32 restoredQuality;
 		TImageExif imageExif;
 
         size_t index;

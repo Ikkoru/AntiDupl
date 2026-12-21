@@ -131,13 +131,16 @@ namespace ad
 			(type == AD_IMAGE_JPEG && !data->alpha);
 	}
 
-	// A record from before a JPEG's chroma layout, or a WebP's, an AVIF's or
-	// an HEIC's quality, was read: the file's header has it, so the file is
-	// read and not decoded.
-	bool TImageData::HeaderReadingNeed() const
+	// A record without something the file itself says, undecoded: a JPEG's
+	// chroma layout; a WebP's, an AVIF's or an HEIC's quality; what else a
+	// lossy AVIF's or JPEG XL's headers show; what a JPEG is worth restored,
+	// where the option asks for it. The file is read and not decoded.
+	bool TImageData::HeaderReadingNeed(const TOptions * pOptions) const
 	{
-		return jpegChroma < 0 && (compression == AD_COMPRESSION_JPEG || (compression == AD_COMPRESSION_LOSSY &&
-			(type == AD_IMAGE_WEBP || type == AD_IMAGE_AVIF || type == AD_IMAGE_HEIF)));
+		return (jpegChroma < 0 && (compression == AD_COMPRESSION_JPEG || (compression == AD_COMPRESSION_LOSSY &&
+			(type == AD_IMAGE_WEBP || type == AD_IMAGE_AVIF || type == AD_IMAGE_HEIF)))) ||
+			(codecKind < 0 && compression == AD_COMPRESSION_LOSSY && (type == AD_IMAGE_AVIF || type == AD_IMAGE_JXL)) ||
+			(pOptions->defect.readJpegHistory == TRUE && restoredQuality == -1 && compression == AD_COMPRESSION_JPEG);
 	}
 
 	// A record from a database without the tiles: the image is decoded again

@@ -27,6 +27,8 @@
 #include "adPerformance.h"
 #include "adLogger.h"
 
+#include <new>
+
 #include <jxl/decode.h>
 #include <jxl/decode_cxx.h>
 #include <jxl/resizable_parallel_runner.h>
@@ -51,6 +53,51 @@ namespace ad
 
 		}
 		return false;
+	}
+
+	bool TJxl::RebuildJpeg(const unsigned char * data, size_t size, std::vector<unsigned char> & jpeg)
+	{
+		// A JPEG is seldom more than a third larger than its JPEG XL file:
+		// far past that, the file is not what it says.
+		const size_t most = size * 16 + (size_t(1) << 20);
+		auto decoder = JxlDecoderMake(nullptr);
+		if (JxlDecoderSubscribeEvents(decoder.get(), JXL_DEC_JPEG_RECONSTRUCTION | JXL_DEC_FULL_IMAGE) != JXL_DEC_SUCCESS ||
+			JxlDecoderSetInput(decoder.get(), data, size) != JXL_DEC_SUCCESS)
+			return false;
+		JxlDecoderCloseInput(decoder.get());
+		bool rebuilding = false;
+		try
+		{
+			for (;;)
+			{
+				const JxlDecoderStatus status = JxlDecoderProcessInput(decoder.get());
+				if (status == JXL_DEC_JPEG_RECONSTRUCTION && !rebuilding)
+				{
+					jpeg.resize(size + size / 2 + 4096);
+					if (JxlDecoderSetJPEGBuffer(decoder.get(), jpeg.data(), jpeg.size()) != JXL_DEC_SUCCESS)
+						return false;
+					rebuilding = true;
+				}
+				else if (status == JXL_DEC_JPEG_NEED_MORE_OUTPUT && rebuilding && jpeg.size() < most)
+				{
+					const size_t written = jpeg.size() - JxlDecoderReleaseJPEGBuffer(decoder.get());
+					jpeg.resize(jpeg.size() * 2);
+					if (JxlDecoderSetJPEGBuffer(decoder.get(), jpeg.data() + written, jpeg.size() - written) != JXL_DEC_SUCCESS)
+						return false;
+				}
+				else if (status == JXL_DEC_FULL_IMAGE && rebuilding)
+				{
+					jpeg.resize(jpeg.size() - JxlDecoderReleaseJPEGBuffer(decoder.get()));
+					return !jpeg.empty();
+				}
+				else // no JPEG in the file (the decoder asks for a pixel buffer), or an error
+					return false;
+			}
+		}
+		catch (const std::bad_alloc &)
+		{
+			return false;
+		}
 	}
 
 	TJxl* TJxl::Load(HGLOBAL hGlobal)

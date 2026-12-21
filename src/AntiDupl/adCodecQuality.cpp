@@ -716,8 +716,37 @@ namespace ad
             return v & 64 ? v - 128 : v;
         }
 
-        // A key frame's base_q_idx, and whether nothing is lost in it.
-        bool ReadFrame(TBits & b, const TAv1Sequence & s, int & base, bool & lossless)
+        // What a key frame's header says after its quantiser deltas: whether
+        // the steps follow a quantiser matrix (coarser for the high
+        // frequencies than base_q_idx says), and whether blocks may be coded
+        // at another quantiser than base_q_idx, by a segment with one of its
+        // own or a delta sent per superblock. A header that ends before says
+        // no to what it did not reach.
+        void ReadShaping(TBits & b, const TAv1Sequence & s, int base, bool & matrix, bool & differ)
+        {
+            matrix = b.U(1) != 0;
+            if (matrix)
+            {
+                b.U(4);
+                matrix = !b.Failed();
+                b.U(4 + (s.separateDelta ? 4 : 0));
+            }
+            bool segment = false;
+            if (b.U(1)) // segmentation: an intra frame always sends its data
+            {
+                const int BITS[8] = { 8 + 1, 6 + 1, 6 + 1, 6 + 1, 6 + 1, 3, 0, 0 }; // the first is the quantiser's
+                for (int i = 0; i < 8; ++i)
+                    for (int j = 0; j < 8; ++j)
+                        if (b.U(1))
+                            segment = (b.U(BITS[j]) != 0 && j == 0) || segment;
+            }
+            differ = segment || (base > 0 && b.U(1));
+            differ = differ && !b.Failed();
+        }
+
+        // A key frame's base_q_idx, whether nothing is lost in it, and
+        // ReadShaping's two.
+        bool ReadFrame(TBits & b, const TAv1Sequence & s, int & base, bool & lossless, bool & matrix, bool & differ)
         {
             unsigned int screen = s.screenTools;
             bool override = false, update;
@@ -786,10 +815,14 @@ namespace ad
                     deltas = ReadDelta(b) != 0 || deltas;
             }
             lossless = base == 0 && !deltas;
-            return !b.Failed();
+            matrix = differ = false;
+            if (b.Failed())
+                return false;
+            ReadShaping(b, s, base, matrix, differ);
+            return true;
         }
 
-        bool Av1Quantiser(const TItem & item, int & base, bool & lossless)
+        bool Av1Quantiser(const TItem & item, int & base, bool & lossless, bool & matrix, bool & differ)
         {
             TAv1Sequence sequence = {};
             const TBytes parts[2] = { item.config.Part(4, item.config.size), item.data };
@@ -816,7 +849,7 @@ namespace ad
                         sequence = ReadSequence(bits);
                     else if ((kind == 3 || kind == 6) && sequence.read)
                     {
-                        if (!ReadFrame(bits, sequence, base, lossless))
+                        if (!ReadFrame(bits, sequence, base, lossless, matrix, differ))
                             return false;
                         // An RGB picture's other matrices round its colours.
                         lossless = lossless && (sequence.identity || sequence.mono);
@@ -853,9 +886,10 @@ namespace ad
         };
     }
 
-    int GetCodecQuality(adImageType type, const unsigned char * data, size_t size, bool & lossless)
+    int GetCodecQuality(adImageType type, const unsigned char * data, size_t size, bool & lossless, int & kind)
     {
         lossless = false;
+        kind = 0;
         const TBytes file(data, size);
         if (type == AD_IMAGE_WEBP)
         {
@@ -865,7 +899,7 @@ namespace ad
         const std::vector<TItem> items = Items(file);
         double sum = 0;
         size_t count = 0, withoutLoss = 0;
-        bool hevc = false;
+        bool hevc = false, matrix = false, differ = false;
         for (const TItem & item : items)
         {
             double qp = 0;
@@ -878,11 +912,12 @@ namespace ad
             else
             {
                 int base;
-                bool none;
-                if (!Av1Quantiser(item, base, none))
+                bool none, differs;
+                if (!Av1Quantiser(item, base, none, matrix, differs))
                     return 0;
                 qp = base;
                 withoutLoss += none;
+                differ = differ || differs;
             }
             sum += qp;
             ++count;
@@ -890,6 +925,8 @@ namespace ad
         if (count == 0)
             return 0;
         lossless = withoutLoss == count;
+        if (!hevc && !lossless)
+            kind = (matrix ? AD_AVIF_MATRIX : 0) | (differ ? AD_AVIF_BLOCKS : 0);
         const double quality = hevc ? 100 - 2 * sum / count :
             Along(AVIF_QUALITY, sizeof(AVIF_QUALITY) / sizeof(AVIF_QUALITY[0]), sum / count);
         return int(std::min(std::max(quality, 1.0), 100.0) + 0.5);

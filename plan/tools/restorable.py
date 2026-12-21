@@ -1,0 +1,472 @@
+"""How much of a JPEG's loss a restorer brings back, told from the file
+alone: the features the core reads from a JPEG's stored brightness
+coefficients (adRestorable.cpp), the model fitted on them, and the check
+that the core and this file agree.
+
+    py -3 restorable.py features <work folder> <features.tsv> --jpegcoef <exe> [--qualities 30,50,70,85,90]
+    <python with scikit-learn> restorable.py fit <methods.tsv>=<features.tsv> [...]
+        [--test <methods.tsv>=<features.tsv> ...] [--restorers fbcnn,swinir] [--trees 300]
+        [--model <adRestorableModel.inc>]
+    py -3 restorable.py predict <model.inc> <quality> <file.jpg> [...] --jpegcoef <exe>
+    py -3 restorable.py check <model.inc> <core.tsv> --jpegcoef <exe>
+
+features: one row per JPEG of a work folder (qs_gain.py --make), named
+<case>-<scale>-<420|444>-q<quality>.jpg.
+
+fit: what each file is worth restored, as the quality of a plain 4:4:4
+JPEG of the same picture (qs_gain.py --methods gives each file's
+SSIMULACRA2 against the source; the best of the restorers named counts,
+and never less than the file itself), against the features. The first
+restorer named is the one every file has; a file the others were not run
+on is given what they add over the first on the files that have them, the
+median at its quality and chroma layout. Printed: the error leaving whole
+pictures out, per kind of picture and per quality, and on the pairs after
+--test, which the model never saw; and how well the estimate tells a file
+that restores well from one that does not. --model writes the trees,
+fitted on every table given, as the table the core compiles.
+
+predict: the model read back from that table, on files of the quality
+given: the worth restored and the features, as the core should give them.
+
+check: core.tsv is core_search.py's --images table, with each image's
+path, the quality number the core read and its worth restored; exit 1
+where a JPEG's worth differs from predict's with that number.
+"""
+import argparse
+import csv
+import os
+import re
+import sys
+from concurrent.futures import ProcessPoolExecutor
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "jpegcoef"))
+# Flat blocks differ by whole eighths of a table step, so steps between
+# neighbours often lie exactly on a limit or a bin's edge, where the last
+# bit of the arithmetic would decide: every limit is moved off them.
+OFF = 1e-6
+NAME = re.compile(r"(.+)-(\d+)-(420|444)-q(\d+)\.jpg$")
+# The model's inputs, in the order of the core's TFeatures.
+FEATURES = ["steps", "chroma", "side", "zero", "flat", "high", "mag", "hf", "edge_share", "smooth_share", "tex_share",
+            "act_med", "act_p90", "grad_flat", "grad_top", "grad_mean", "lap_noise", "tex"]
+
+
+def idct_matrix():
+    k = np.arange(8)
+    m = np.cos((2 * k[None, :] + 1) * k[:, None] * np.pi / 16) * 0.5
+    m[0] *= 1 / np.sqrt(2)
+    return m
+
+
+# A picture of more block rows than LIMIT is read in LIMIT / GROUP bands of
+# GROUP block rows, spread evenly from its top to its bottom: what the
+# inputs measure is the same all over most pictures, and reading it all
+# costs a large picture's whole brightness plane.
+LIMIT, GROUP = 128, 4
+
+
+def bands(rows):
+    """The block rows read, as (first, count) runs."""
+    if rows <= LIMIT:
+        return [(0, rows)]
+    n = LIMIT // GROUP
+    return [(g * (rows - GROUP) // (n - 1), GROUP) for g in range(n)]
+
+
+def rank(values, percent):
+    """The value at a percentile, by rank: no interpolation, so the core's
+    nth_element gives the same."""
+    ordered = np.sort(values, axis=None)
+    return float(ordered[(len(ordered) - 1) * percent // 100])
+
+
+def features_of(j):
+    """A JPEG's features from jpegcoef's reading of it; None for a file
+    the core does not take (brightness not first, or not at full size)."""
+    comps = j["components"]
+    luma = comps[0]
+    if len(comps) not in (1, 3) or any(c["h"] > luma["h"] or c["v"] > luma["v"] for c in comps):
+        return None
+    table = j["tables"][luma["table"]].astype(np.float64)
+    runs = bands(luma["coefs"].shape[0])
+    coef = np.concatenate([luma["coefs"][a:a + n] for a, n in runs]).astype(np.float64)
+    rows, cols = coef.shape[:2]
+    ac = coef.copy()
+    ac[..., 0, 0] = 0
+    nz = ac != 0
+    per_block = nz.sum(axis=(2, 3))
+    high = np.ones((8, 8), bool)
+    high[:3, :3] = False
+    deq = np.abs(ac * table)
+    energy = np.sqrt((deq ** 2).sum(axis=(2, 3)) / 63)
+    part = np.sort((deq ** 2).reshape(rows, cols, 64), axis=2)
+    total = part.sum(axis=2)
+    conc = np.where(total > 0, part[..., -3:].sum(axis=2) / np.maximum(total, 1e-9), 1.0)
+    # The brightness plane, whole blocks, as an exact inverse transform
+    # gives it: no decoder's rounding, so the core computes the same. Each
+    # band is a plane of its own: no step is taken across the rows left out
+    # between two.
+    d = idct_matrix()
+    plane = np.clip(d.T @ (coef * table) @ d + 128, 0, 255).transpose(0, 2, 1, 3).reshape(rows * 8, cols * 8)
+    planes, at = [], 0
+    for _, n in runs:
+        planes.append(plane[at * 8:(at + n) * 8])
+        at += n
+    g = np.concatenate([np.abs(np.diff(y, axis=a)).ravel() for y in planes for a in (1, 0)])
+    # The mass of the strongest twentieth of the steps between neighbours,
+    # from a histogram of quarter levels; the bin the count ends in is
+    # taken at its mean.
+    bins = np.minimum((g * 4 + OFF).astype(np.int64), 1023)
+    count = np.bincount(bins, minlength=1024)
+    mass = np.bincount(bins, weights=g, minlength=1024)
+    left, top = max(1, len(g) // 20), 0.0
+    for b in range(1023, -1, -1):
+        if count[b] >= left:
+            top += mass[b] / count[b] * left
+            break
+        top += mass[b]
+        left -= count[b]
+    lap = np.concatenate([np.abs(y[1:-1, 1:-1] * 4 - y[:-2, 1:-1] - y[2:, 1:-1] - y[1:-1, :-2] - y[1:-1, 2:]).ravel()
+                          for y in planes])
+    lap_count = np.cumsum(np.bincount(np.minimum((lap * 4 + OFF).astype(np.int64), 4095), minlength=4096))
+    lap_noise = float(np.searchsorted(lap_count, (lap.size - 1) // 2 + 1)) / 4
+    chroma = comps[1] if len(comps) == 3 else luma
+    return {
+        "steps": float(np.log2(table.mean())),
+        "chroma": chroma["h"] * chroma["v"] / (luma["h"] * luma["v"]),
+        "side": float(np.log2(min(j["width"], j["height"]))),
+        "zero": float(1 - nz.sum() / (rows * cols * 63)),
+        "flat": float((per_block == 0).mean()),
+        "high": float((nz & high).sum() / max(1, nz.sum())),
+        "mag": float(np.abs(ac[nz]).mean()) if nz.any() else 0.0,
+        "hf": float((deq * high).sum() / max(1e-9, deq.sum())),
+        "edge_share": float((energy > 12).mean()),
+        "smooth_share": float((energy < 2).mean()),
+        "tex_share": float(((per_block >= 6) & (conc < 0.6)).mean()),
+        "act_med": rank(energy, 50),
+        "act_p90": rank(energy, 90),
+        "grad_flat": float((g < 2 - OFF).mean()) if len(g) else 1.0,
+        "grad_top": float(top / max(1e-9, g.sum())),
+        "grad_mean": float(g.mean()) if len(g) else 0.0,
+        "lap_noise": lap_noise,
+        "tex": float(((g >= 2 - OFF) & (g < 12 - OFF)).mean()) if len(g) else 0.0,
+    }
+
+
+def features_of_file(args):
+    import jpegcoef
+    path, exe = args
+    try:
+        return features_of(jpegcoef.read_jpeg(path, exe))
+    except Exception as e:  # an unreadable file is a row without features, not the run's end
+        return str(e)
+
+
+def features(work, out, exe, qualities):
+    names = sorted(n for n in os.listdir(work) if NAME.search(n) and int(NAME.search(n)[4]) in qualities)
+    with open(out, "w", encoding="utf-8", newline="") as f, ProcessPoolExecutor(10) as pool:
+        f.write("\t".join(["case", "scale", "sub", "quality"] + FEATURES) + "\n")
+        done = 0
+        for name, row in zip(names, pool.map(features_of_file, [(os.path.join(work, n), exe) for n in names], chunksize=8)):
+            if not isinstance(row, dict):
+                print("no features:", name, row)
+                continue
+            m = NAME.search(name)
+            f.write("\t".join([m[1], m[2], m[3], m[4]] + [f"{row[c]:.9g}" for c in FEATURES]) + "\n")
+            done += 1
+    print(done, "of", len(names), "files ->", out)
+
+
+def load(pairs, restorers):
+    """Per file: case, scale, sub, quality, the worth restored (best of
+    the restorers measured for it), the file's own worth, its features,
+    and each restorer's worth."""
+    import qs_gain
+    data = []
+    for pair in pairs:
+        methods, feats = pair.split("=")
+        with open(feats, encoding="utf-8") as f:
+            fs = {(r["case"], r["scale"], r["sub"], r["quality"]): r for r in csv.DictReader(f, delimiter="\t")}
+        by = {}
+        with open(methods, encoding="utf-8") as f:
+            for r in csv.DictReader(f, delimiter="\t"):
+                by.setdefault((r["case"], r["scale"], r["sub"]), {}).setdefault(r["method"], {})[int(r["quality"])] = float(r["s2"])
+        for (case, scale, sub), ms in by.items():
+            full = by.get((case, scale, "444"), {}).get("jpeg", {})
+            if sorted(ms.get("jpeg", {})) != list(qs_gain.QUALITIES) or sorted(full) != list(qs_gain.QUALITIES):
+                continue
+            # Every file on the 4:4:4 JPEG's curve of the same crop: what a
+            # 4:2:0 file is worth before and after, on one scale.
+            curve = [full[k] for k in qs_gain.QUALITIES]
+            if np.isnan(curve).any():
+                continue
+            for q in sorted(ms["jpeg"]):
+                key = (case, scale, sub, str(q))
+                each = {m: ms[m][q] for m in restorers if q in ms.get(m, {}) and not np.isnan(ms[m][q])}
+                if key not in fs or not each or np.isnan(ms["jpeg"][q]):
+                    continue
+                own = float(q) if sub == "444" else qs_gain.place_up(ms["jpeg"][q], curve)
+                placed = {m: max(qs_gain.place_up(s, curve), own) for m, s in each.items()}
+                if restorers[0] not in placed:
+                    continue
+                data.append({"case": case, "scale": int(scale), "sub": sub, "q": q, "own": own, "worth": max(placed.values()),
+                             "each": placed, "x": [float(fs[key][n]) for n in FEATURES], "given": 0.0})
+    return data
+
+
+def added_by_others(data, restorers):
+    """Per quality and layout, the median of what the restorers after the
+    first add to its worth, over the files all were run on."""
+    added = {}
+    for d in data:
+        if len(d["each"]) == len(restorers):
+            added.setdefault((d["q"], d["sub"]), []).append(d["worth"] - d["each"][restorers[0]])
+    return {k: float(np.median(v)) for k, v in added.items()}
+
+
+def give(data, restorers, added):
+    """A file only the first restorer was run on gets the others' median
+    addition, capped at 100."""
+    for d in data:
+        if len(d["each"]) < len(restorers):
+            d["given"] = min(added.get((d["q"], d["sub"]), 0.0), 100.0 - d["worth"])
+            d["worth"] += d["given"]
+
+
+# What the program takes a file's own worth to be (CoreImageInfo's
+# ChromaPenalty): the quality, less 6 where the colour has a quarter of
+# the samples and 3 where it has half.
+def own_shown(d):
+    chroma = d["x"][FEATURES.index("chroma")]
+    return d["q"] - (6 if chroma <= 0.25 else 3 if chroma <= 0.5 else 0)
+
+
+def target(d):
+    """What the model learns: the share of the way from the quality to 100
+    that the restored file is worth more (less than 0 where a 4:2:0 file,
+    restored, is still worth less than its number)."""
+    return (d["worth"] - d["q"]) / (100.0 - d["q"])
+
+
+def shown(d, share, penalty=False):
+    """The worth the program shows for a share the model gave: never under
+    the number of a file whose colour is stored whole (worth_of). With
+    penalty, the rule tried against it: never under the number less the
+    chroma penalty, whatever the layout."""
+    floor = own_shown(d) if penalty else d["q"] if d["x"][FEATURES.index("chroma")] >= 1 else 1.0
+    return min(max(floor, d["q"] + share * (100 - d["q"])), 100.0)
+
+
+def report(tag, data, shares, penalty=False):
+    err = np.array([abs(shown(d, s, penalty) - d["worth"]) for d, s in zip(data, shares)])
+    if len(err):
+        print(f"  {tag:36} {len(err):5}  worth error median {np.median(err):4.1f}  90th {np.percentile(err, 90):4.1f}  "
+              f"99th {np.percentile(err, 99):4.1f}  max {err.max():4.1f}")
+    return err
+
+
+def ranks(values):
+    order = np.argsort(values, kind="stable")
+    out = np.empty(len(values))
+    out[order] = np.arange(len(values))
+    return out
+
+
+def told_apart(tag, data, shares):
+    """How well the estimate tells a file that restores well from one that
+    does not: the rank correlation of the estimated and the measured
+    share, and how the files it puts in its lowest and highest third were
+    measured (the median share of each)."""
+    for q in [None] + sorted({d["q"] for d in data}):
+        sel = [i for i, d in enumerate(data) if q is None or d["q"] == q]
+        if len(sel) < 9:
+            continue
+        got = np.asarray(shares)[sel]
+        real = np.array([target(data[i]) for i in sel])
+        by = np.argsort(got, kind="stable")
+        third = len(sel) // 3
+        print(f"  {tag if q is None else '    quality ' + str(q):36} {len(sel):5}  rank correlation "
+              f"{np.corrcoef(ranks(got), ranks(real))[0, 1]:.2f}  measured share of the lowest third {np.median(real[by[:third]]):5.2f}, "
+              f"the middle {np.median(real[by[third:-third]]):5.2f}, the highest {np.median(real[by[-third:]]):5.2f}")
+
+
+def kind_of(case):
+    return re.sub(r"-\d+$", "", case)
+
+
+def by_groups(tag, data, shares):
+    shares = np.asarray(shares)
+    report(tag, data, shares)
+    for name, key in (("kind", lambda d: kind_of(d["case"])), ("quality", lambda d: d["q"]), ("layout", lambda d: d["sub"])):
+        for k in sorted({key(d) for d in data}):
+            sel = [i for i, d in enumerate(data) if key(d) == k]
+            report(f"    {name} {k}", [data[i] for i in sel], shares[sel])
+
+
+def fit(train_pairs, test_pairs, restorers, trees, model_path):
+    from sklearn.ensemble import GradientBoostingRegressor
+    from sklearn.model_selection import GroupKFold, cross_val_predict
+    data = load(train_pairs, restorers)
+    test = load(test_pairs, restorers) if test_pairs else []
+    if len(restorers) > 1:
+        added = added_by_others(data + test, restorers)
+        print("added over", restorers[0], "by the others, worth points, per quality and layout:",
+              ", ".join(f"q{q} {sub}: {v:.1f}" for (q, sub), v in sorted(added.items())))
+        give(data, restorers, added)
+        give(test, restorers, added)
+    y = np.array([target(d) for d in data])
+    x = np.array([d["x"] for d in data])
+    groups = np.array([d["case"] for d in data])
+    print(len(data), "files of", len(set(groups)), "pictures; restorers", restorers)
+    for m in restorers:
+        best = [d for d in data if m in d["each"] and d["each"][m] >= d["worth"] - 1e-9]
+        print(f"  {m}: measured on {sum(m in d['each'] for d in data)}, the best or level with it on {len(best)}")
+    cv = GroupKFold(n_splits=min(len(set(groups)), 20))
+    print("leaving pictures out:")
+    report("the file's own worth (no restoring)", data, np.full(len(y), -9.0), True)
+    by_q = {q: float(np.median([t for t, d in zip(y, data) if d["q"] == q])) for q in {d["q"] for d in data}}
+    report("one share per quality", data, [by_q[d["q"]] for d in data])
+    make = lambda n: GradientBoostingRegressor(n_estimators=n, max_depth=3, learning_rate=0.05 * 300 / n, subsample=0.8,
+                                               random_state=0)
+    for n in sorted({60, 150, trees}):
+        pred = cross_val_predict(make(n), x, y, groups=groups, cv=cv)
+        if n == trees:
+            by_groups(f"{n} trees of depth 3", data, pred)
+            report("    floored at the chroma penalty", data, pred, True)
+            told_apart("high from low", data, pred)
+        else:
+            report(f"{n} trees of depth 3", data, pred)
+    model = make(trees).fit(x, y)
+    order = np.argsort(-model.feature_importances_)
+    print("  weights:", ", ".join(f"{FEATURES[i]} {model.feature_importances_[i]:.2f}" for i in order[:10]))
+    if test_pairs:
+        print("\nheld out:", len(test), "files of", len({d["case"] for d in test}), "pictures")
+        held = model.predict(np.array([d["x"] for d in test]))
+        report("the file's own worth (no restoring)", test, np.full(len(test), -9.0), True)
+        report("one share per quality", test, [by_q.get(d["q"], 0.0) for d in test])
+        by_groups(f"{trees} trees of depth 3", test, held)
+        report("    floored at the chroma penalty", test, held, True)
+        told_apart("high from low, held out", test, held)
+    if model_path:
+        # The table the core compiles is fitted on every picture measured,
+        # the held-out ones too: the lines above say what to expect of it.
+        both = data + test
+        final = make(trees).fit(np.array([d["x"] for d in both]), np.array([target(d) for d in both]))
+        print("\nthe table: fitted on", len(both), "files of", len({d["case"] for d in both}), "pictures")
+        write_model(final, model_path)
+
+
+def write_model(model, path):
+    """The trees as the table adRestorable.cpp walks: a node per line,
+    the input's index (-1: a leaf), the threshold (left where the input,
+    as a float, is not above it), the two children, and a leaf's value
+    with the learning rate in it."""
+    lines, roots = [], []
+    for (tree,) in model.estimators_:
+        t = tree.tree_
+        roots.append(len(lines))
+        for i in range(t.node_count):
+            leaf = t.children_left[i] < 0
+            lines.append("\t\t{ %d, %s, %d, %d, %s }," % (
+                -1 if leaf else t.feature[i], "0" if leaf else repr(float(t.threshold[i])),
+                0 if leaf else roots[-1] + t.children_left[i], 0 if leaf else roots[-1] + t.children_right[i],
+                repr(float(t.value[i][0][0] * model.learning_rate)) if leaf else "0"))
+    base = float(model.init_.constant_[0][0])
+    out = ["// Written by plan/tools/restorable.py fit --model: not edited by hand.",
+           "// Inputs: " + ", ".join(FEATURES),
+           "\tconst int RESTORABLE_INPUTS = %d;" % len(FEATURES),
+           "\tconst double RESTORABLE_BASE = %s;" % repr(base),
+           "\tconst TNode RESTORABLE_NODES[] = {"] + lines + ["\t};",
+           "\tconst int RESTORABLE_ROOTS[] = {"]
+    out += ["\t\t" + ", ".join(str(r) for r in roots[i:i + 16]) + "," for i in range(0, len(roots), 16)] + ["\t};", ""]
+    with open(path, "w", encoding="utf-8", newline="\r\n") as f:
+        f.write("\n".join(out))
+    print(len(roots), "trees,", len(lines), "nodes ->", path)
+
+
+def read_model(path):
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    base = float(re.search(r"RESTORABLE_BASE = ([-+0-9.e]+);", text)[1])
+    nodes = [(int(a), float(b), int(c), int(d), float(e)) for a, b, c, d, e in
+             re.findall(r"\{ (-?\d+), ([-+0-9.e]+), (\d+), (\d+), ([-+0-9.e]+) \}", text)]
+    roots = [int(r) for r in re.search(r"RESTORABLE_ROOTS\[\] = \{(.*?)\}", text, re.S)[1].replace("\n", " ").split(",") if r.strip()]
+    return base, nodes, roots
+
+
+def share_of(model, x):
+    base, nodes, roots = model
+    x32 = np.asarray(x, dtype=np.float32)
+    total = base
+    for i in roots:
+        while nodes[i][0] >= 0:
+            i = nodes[i][2] if float(x32[nodes[i][0]]) <= nodes[i][1] else nodes[i][3]
+        total += nodes[i][4]
+    return total
+
+
+def worth_of(model, feats, quality):
+    """The number the core's record holds (GetRestoredQuality)."""
+    share = share_of(model, [feats[n] for n in FEATURES])
+    # Only a file whose colour is stored smaller than its brightness can be
+    # worth less than its number says.
+    if feats["chroma"] >= 1:
+        share = max(share, 0.0)
+    return int(np.floor(min(max(quality + share * (100 - quality), 1.0), 100.0) + 0.5))
+
+
+def predict(model_path, quality, files, exe):
+    import jpegcoef
+    model = read_model(model_path)
+    for path in files:
+        feats = features_of(jpegcoef.read_jpeg(path, exe))
+        if feats is None:
+            print(path, "not taken")
+            continue
+        print(path, worth_of(model, feats, quality), " ".join(f"{n}={feats[n]:.9g}" for n in FEATURES))
+
+
+def check(model_path, core_tsv, exe):
+    import jpegcoef
+    model = read_model(model_path)
+    bad = total = 0
+    with open(core_tsv, encoding="utf-8") as f:
+        for r in csv.DictReader(f, delimiter="\t"):
+            if r["type"] != "JPEG":
+                continue
+            path, got, quality = r["path"], r["restored"], r["number"]
+            try:
+                feats = features_of(jpegcoef.read_jpeg(path, exe))
+            except Exception:
+                feats = None
+            want = 0 if feats is None else worth_of(model, feats, int(quality))
+            total += 1
+            if int(got) != want:
+                bad += 1
+                print(f"DIFFERENT: {path}: the core {got}, this file {want}")
+    print(total, "files,", bad, "different")
+    return 1 if bad or not total else 0
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("command", choices=["features", "fit", "predict", "check"])
+    p.add_argument("args", nargs="*")
+    p.add_argument("--jpegcoef")
+    p.add_argument("--qualities", default="30,50,70,85,90")
+    p.add_argument("--test", nargs="*", default=[])
+    p.add_argument("--restorers", default="fbcnn")
+    p.add_argument("--trees", type=int, default=300)
+    p.add_argument("--model")
+    a = p.parse_args()
+    if a.command == "features":
+        features(a.args[0], a.args[1], a.jpegcoef, {int(q) for q in a.qualities.split(",")})
+    elif a.command == "fit":
+        fit(a.args, a.test, a.restorers.split(","), a.trees, a.model)
+    elif a.command == "predict":
+        predict(a.args[0], int(a.args[1]), a.args[2:], a.jpegcoef)
+    else:
+        sys.exit(check(a.args[0], a.args[1], a.jpegcoef))

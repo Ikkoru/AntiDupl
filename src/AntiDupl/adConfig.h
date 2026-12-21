@@ -380,7 +380,12 @@ namespace ad
 	// (TResult::sharedTiles, largestDifference).
 	// Version 16: a result holds whether its difference is of what both
 	// pictures show, laid over each other (TResult::aligned).
-	const TUInt32 FILE_VERSION = 16;
+	// Version 17: an image's record holds what a lossy AVIF's or JPEG XL's
+	// headers show beside the quality number (TImageInfo::codecKind) and what
+	// a JPEG is worth restored (TImageInfo::restoredQuality); an
+	// older record of an AVIF, a JPEG XL or a JPEG gets them from the file,
+	// without decoding the image again.
+	const TUInt32 FILE_VERSION = 17;
 	const size_t SIZE_CHECK_LIMIT = 2147483646; //string.max_size()
 
 	const size_t BLOCKINESS_SIZE = 8;

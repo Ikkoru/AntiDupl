@@ -113,6 +113,8 @@ namespace AntiDupl.NET.WinForms
             columnsTableLayoutPanel.Controls.Add(m_checkBoxes[(int)ResultsListView.ColumnsTypeVertical.FileTime], 2, 2);
             m_checkBoxes[(int)ResultsListView.ColumnsTypeVertical.Quality] = InitFactory.CheckBox.Create(OnOptionChanged);
             columnsTableLayoutPanel.Controls.Add(m_checkBoxes[(int)ResultsListView.ColumnsTypeVertical.Quality], 2, 3);
+            m_checkBoxes[(int)ResultsListView.ColumnsTypeVertical.Restore] = InitFactory.CheckBox.Create(OnOptionChanged);
+            columnsTableLayoutPanel.Controls.Add(m_checkBoxes[(int)ResultsListView.ColumnsTypeVertical.Restore], 2, 4);
 
             TableLayoutPanel buttonsTableLayoutPanel = InitFactory.Layout.Create(3, 1);
             buttonsTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40F));
@@ -155,6 +157,7 @@ namespace AntiDupl.NET.WinForms
             m_checkBoxes[(int)ResultsListView.ColumnsTypeVertical.FileSize].Text = s.ResultsListView_FileSize_Column_Text;
             m_checkBoxes[(int)ResultsListView.ColumnsTypeVertical.FileTime].Text = s.ResultsListView_FileTime_Column_Text;
             m_checkBoxes[(int)ResultsListView.ColumnsTypeVertical.Quality].Text = s.ResultsListView_Quality_Column_Text;
+            m_checkBoxes[(int)ResultsListView.ColumnsTypeVertical.Restore].Text = s.ResultsListView_Restore_Column_Text;
         }
 
         private void OnButtonClick(object sender, EventArgs e)

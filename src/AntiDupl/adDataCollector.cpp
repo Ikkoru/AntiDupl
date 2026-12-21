@@ -39,10 +39,37 @@
 #include "adBlurringDetector.h"
 #include "adCompression.h"
 #include "adJpegTrace.h"
+#include "adJxl.h"
 #include "adLossyTrace.h"
+#include "adRestorable.h"
 
 namespace ad
 {
+    // How a file stores its image, by more than its header where there is
+    // more. A JPEG XL file that holds a JPEG and what rebuilds it byte for
+    // byte is read as that JPEG: its tables say what the JPEG XL headers
+    // only hint at. restoredQuality: for a JPEG, rebuilt or not, what it is
+    // worth restored (adRestorable.h) where estimate asks for it, -1
+    // otherwise.
+    static TCompression ReadStorage(adImageType type, const unsigned char * bytes, size_t size, bool estimate, TInt32 & restoredQuality)
+    {
+        TCompression compression = GetCompression(type, bytes, size);
+        std::vector<unsigned char> rebuilt;
+        if(compression.kind == AD_JXL_JPEG && TJxl::RebuildJpeg(bytes, size, rebuilt))
+        {
+            TCompression own = GetJpegQuality(rebuilt.data(), rebuilt.size());
+            if(own.type == AD_COMPRESSION_JPEG)
+            {
+                own.kind = AD_JXL_JPEG;
+                compression = own;
+                bytes = rebuilt.data();
+                size = rebuilt.size();
+            }
+        }
+        restoredQuality = estimate && compression.type == AD_COMPRESSION_JPEG ? GetRestoredQuality(bytes, size, compression.quality) : -1;
+        return compression;
+    }
+
     // Агрегация сумм по BLOCKINESS_SIZE-блокам: (max−next)/(max+next)×100.
     static double GetBlockinessSums(const std::vector<unsigned int> & sums)
     {
@@ -269,14 +296,17 @@ namespace ad
         AD_FUNCTION_PERFORMANCE_TEST
         if(!pImageData->crc32c)
             SetCrc32c(pImageData);
+        // The header goes first: what it says of an older record can ask
+        // for the pixels after all (a file it finds lossless, for its
+        // lossy trace).
+        if(!pImageData->PixelDataFillingNeed(m_pOptions) && pImageData->HeaderReadingNeed(m_pOptions))
+            FillFromHeader(pImageData);
         if(pImageData->PixelDataFillingNeed(m_pOptions))
             FillPixelData(pImageData);
         else
         {
             if(m_pKeypointStore)
                 FillKeypoints(pImageData);
-            if(pImageData->HeaderReadingNeed())
-                FillFromHeader(pImageData);
             if(pImageData->TilesFillingNeed(m_pOptions))
                 FillTileTable(pImageData);
         }
@@ -328,16 +358,19 @@ namespace ad
 			pImageData->imageExif = pImage->ImageExif();
 
 			TCompression compression;
+			pImageData->restoredQuality = -1;
 			const unsigned char * bytes = (const unsigned char*)::GlobalLock(pImageData->hGlobal);
 			if (bytes)
 			{
-				compression = GetCompression(pImageData->type, bytes, ::GlobalSize(pImageData->hGlobal));
+				compression = ReadStorage(pImageData->type, bytes, ::GlobalSize(pImageData->hGlobal),
+					m_pOptions->defect.readJpegHistory == TRUE, pImageData->restoredQuality);
 				::GlobalUnlock(pImageData->hGlobal);
 			}
 			pImageData->compression = compression.type;
 			pImageData->jpegQuality = compression.quality;
 			pImageData->jpegQualityStandard = compression.standard;
 			pImageData->jpegChroma = compression.chroma;
+			pImageData->codecKind = compression.kind;
 			// Only where a trace can say more than the file does: a lossless
 			// file made from a JPEG, a JPEG re-saved from a stronger one.
 			pImageData->jpegTrace = m_pOptions->defect.readJpegHistory == TRUE &&
@@ -397,15 +430,22 @@ namespace ad
         const unsigned char * bytes = (const unsigned char*)::GlobalLock(pImageData->hGlobal);
         if(bytes)
         {
-            // At least 10, "none to name", whatever the file is by now: the
-            // record is then not read again at every search.
-            const TCompression compression = GetCompression(pImageData->type, bytes, ::GlobalSize(pImageData->hGlobal));
+            // Each field ends with a value that says it was asked, whatever
+            // the file is by now (a chroma layout of at least 10, "none to
+            // name"): the record is then not read again at every search.
+            TInt32 restoredQuality;
+            const TCompression compression = ReadStorage(pImageData->type, bytes, ::GlobalSize(pImageData->hGlobal),
+                m_pOptions->defect.readJpegHistory == TRUE, restoredQuality);
             pImageData->jpegChroma = std::max(10, compression.chroma);
+            pImageData->codecKind = compression.kind;
             if(pImageData->compression == AD_COMPRESSION_LOSSY)
             {
                 pImageData->compression = compression.type;
                 pImageData->jpegQuality = compression.quality;
+                pImageData->jpegQualityStandard = compression.standard;
             }
+            if(pImageData->compression == AD_COMPRESSION_JPEG && compression.type == AD_COMPRESSION_JPEG)
+                pImageData->restoredQuality = restoredQuality;
             ::GlobalUnlock(pImageData->hGlobal);
         }
     }

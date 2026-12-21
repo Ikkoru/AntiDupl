@@ -25,6 +25,8 @@
 #ifndef __adJxl_h__
 #define __adJxl_h__
 
+#include <vector>
+
 #include "adImage.h"
 
 namespace ad
@@ -34,6 +36,10 @@ namespace ad
 	public:
 		static TJxl* Load(HGLOBAL hGlobal);
 		static bool Supported(HGLOBAL hGlobal);
+		// The JPEG a JPEG XL file was made from, byte for byte, where the
+		// file holds what rebuilds it (cjxl keeps that for a JPEG given to
+		// it, unless told not to); false for any other file.
+		static bool RebuildJpeg(const unsigned char * data, size_t size, std::vector<unsigned char> & jpeg);
 
 	private:
 	};

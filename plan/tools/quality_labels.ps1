@@ -1,9 +1,9 @@
 <#
 Checks the Quality column's labels and the red-marking rule of a built
-checkout (T68, the chroma layout of T76, the other formats of T69), in
-CoreImageInfo, without
-the GUI: image infos built from the C# struct, each label against what it
-should read.
+checkout (the chroma layout, the other formats, an AVIF's kind, JPEG XL),
+and the Restore column's figures and mark, in CoreImageInfo, without the
+GUI: image infos built from the C# struct,
+each label against what it should read.
 Exit 1 on a difference.
 
     pwsh -File quality_labels.ps1 <checkout>
@@ -12,10 +12,10 @@ param([Parameter(Mandatory)][string]$Checkout)
 $ErrorActionPreference = 'Stop'
 Add-Type -Path (Join-Path $Checkout 'bin\Release\AntiDupl.NET.Core.dll')
 $T = [AntiDupl.NET.Core.Original.CoreDll+CompressionType]
-function Make($c, $q, $std, $trace, $chroma = -1, $lossy = -1, $type = 'None') {
+function Make($c, $q, $std, $trace, $chroma = -1, $lossy = -1, $type = 'None', $kind = 0) {
     $s = New-Object 'AntiDupl.NET.Core.Original.CoreDll+adImageInfoW'
     $s.compression = $c; $s.jpegQuality = $q; $s.jpegQualityStandard = $std; $s.jpegTrace = $trace
-    $s.jpegChroma = $chroma; $s.lossyTrace = $lossy; $s.type = $type
+    $s.jpegChroma = $chroma; $s.lossyTrace = $lossy; $s.type = $type; $s.codecKind = $kind
     $s.path = 'x'
     New-Object AntiDupl.NET.Core.CoreImageInfo -ArgumentList ([ref]$s)
 }
@@ -31,7 +31,10 @@ $labels = @(
     @('palette', $T::Palette, 0, 0, -1, 'palette'),
     @('lossy, quality unknown', $T::Lossy, 0, 0, -1, 'lossy?')
 )
-function Codec($type, $q) { Make $T::Lossy $q 0 -1 10 -1 $type }
+# A lossy file with its number and its kind (adCodecKind): an AVIF is one
+# with a quantiser matrix and blocks of their own quantiser (3) unless told
+# otherwise, the kind the program's first table is for.
+function Codec($type, $q, $kind = $(if ($type -eq 'Avif') { 3 } else { 0 })) { Make $T::Lossy $q 0 -1 10 -1 $type $kind }
 # A lossless file's lossy trace (100 times the detector's score): told as
 # sure from 316, as a guess under it; a JPEG trace is named before it.
 $lossyLabels = @(
@@ -45,7 +48,14 @@ $lossyLabels = @(
     @('AVIF of quality 60', (Codec Avif 60), 'AVIF q60'),
     @('HEIC of quality 70', (Codec Heif 70), 'HEIC q70'),
     @('WebP, quality not read', (Codec Webp 0), 'lossy?'),
-    @('JPEG XL, quality not read', (Codec Jxl 0), 'lossy?')
+    @('JPEG XL, quality not read', (Codec Jxl 0), 'lossy?'),
+    @('JPEG XL, distance read', (Codec Jxl 90 1), 'JXL q90'),
+    @('JPEG XL, distance about', (Codec Jxl 88 2), 'JXL ~q88'),
+    @('JPEG XL, a JPEG by its first steps', (Codec Jxl 75 3), '~q75 in JXL'),
+    @('JPEG XL, a JPEG of no quality', (Codec Jxl 0 3), 'JPEG in JXL'),
+    @('JPEG XL, a JPEG rebuilt', (Make $T::Jpeg 85 1 0 22 -1 Jxl 3), 'q85 in JXL'),
+    @('JPEG XL, a rebuilt JPEG, own table', (Make $T::Jpeg 90 0 0 22 -1 Jxl 3), '~q90 in JXL'),
+    @('JPEG XL, a rebuilt JPEG re-saved', (Make $T::Jpeg 90 1 50 22 -1 Jxl 3), 'q50 in q90 in JXL')
 )
 foreach ($c in $lossyLabels) {
     $got = $c[1].GetQualityString()
@@ -136,10 +146,90 @@ $pairs = @(
     @('WebP q90 vs lossless', (Codec Webp 90), (Make $T::Lossless 0 0 0), 1),
     @('WebP q90 vs palette', (Codec Webp 90), (Make $T::Palette 0 0 -1), 0),
     @('WebP, not read, vs WebP q30', (Codec Webp 0), (Codec Webp 30), 0),
-    @('JPEG XL vs q50', (Codec Jxl 0), (Make $T::Jpeg 50 1 0), 0)
+    @('JPEG XL vs q50', (Codec Jxl 0), (Make $T::Jpeg 50 1 0), 0),
+    # Two AVIFs of one kind by their numbers; of two kinds by what each
+    # kind's number is worth, 15 or more apart: flat q57 is about JPEG q50,
+    # flat q58 q52, shaped q50 q64, shaped q62 q76.
+    @('AVIF q57 flat vs AVIF q50 flat', (Codec Avif 57 0), (Codec Avif 50 0), 2),
+    @('AVIF q57 flat vs AVIF q50 shaped', (Codec Avif 57 0), (Codec Avif 50 3), 0),
+    @('AVIF q58 flat vs AVIF q62 shaped', (Codec Avif 58 0), (Codec Avif 62 3), 1),
+    @('AVIF q61 blocks vs AVIF q58 flat', (Codec Avif 61 2), (Codec Avif 58 0), 0),
+    @('AVIF q56 blocks vs AVIF q62 shaped', (Codec Avif 56 2), (Codec Avif 62 3), 1),
+    @('AVIF q63 vs AVIF q60, kind not read', (Codec Avif 63 3), (Codec Avif 60 -1), 0),
+    @('AVIF q58 flat vs q75', (Codec Avif 58 0), (Make $T::Jpeg 75 1 0 11), 1),
+    # JPEG XL: two exact readings by their numbers; one read about, or a
+    # JPEG XL against another format, by the JPEG quality each equals
+    # (JXL q68 is about q60, q90 q90, q85 q84).
+    @('JXL q90 vs JXL q85', (Codec Jxl 90 1), (Codec Jxl 85 1), 2),
+    @('JXL q90 vs JXL ~q85', (Codec Jxl 90 1), (Codec Jxl 85 2), 0),
+    @('JXL q90 vs JXL ~q60', (Codec Jxl 90 1), (Codec Jxl 60 2), 2),
+    @('JXL q68 vs q80', (Codec Jxl 68 1), (Make $T::Jpeg 80 1 0 11), 1),
+    @('JXL q90 vs q85', (Codec Jxl 90 1), (Make $T::Jpeg 85 1 0 11), 0),
+    @('JXL q90 vs lossless', (Codec Jxl 90 1), (Make $T::Lossless 0 0 0), 1),
+    # A JPEG inside a JPEG XL file is that JPEG: rebuilt, to the point;
+    # read by its first steps, as another format (4:2:0 costs 6).
+    @('q85 in JXL vs q85', (Make $T::Jpeg 85 1 0 22 -1 Jxl 3), (Make $T::Jpeg 85 1 0 22), 0),
+    @('q85 in JXL vs q90', (Make $T::Jpeg 85 1 0 22 -1 Jxl 3), (Make $T::Jpeg 90 1 0 22), 1),
+    @('~q75 in JXL 4:2:0 vs q90', (Make $T::Lossy 75 0 -1 22 -1 Jxl 3), (Make $T::Jpeg 90 1 0 11), 1),
+    @('~q75 in JXL 4:2:0 vs q80', (Make $T::Lossy 75 0 -1 22 -1 Jxl 3), (Make $T::Jpeg 80 1 0 11), 0),
+    @('~q75 in JXL vs JXL q75', (Codec Jxl 75 3), (Codec Jxl 75 1), 0)
 )
 foreach ($p in $pairs) {
     $got = [AntiDupl.NET.Core.CoreImageInfo]::WorseQuality($p[1], $p[2])
+    $ok = $got -eq $p[3]
+    '{0,-28} red {1,-10} {2}' -f $p[0], $got, ($(if ($ok) { 'ok' } else { "WRONG, expected $($p[3])" }))
+    if (-not $ok) { $bad++ }
+}
+# The Restore column: a JPEG's worth restored as the record holds it; no
+# figure for another file, without an estimate, or for a JPEG re-saved from
+# a stronger one. The mark: under a lossless file always; otherwise against
+# the other's restored worth, or the JPEG quality it equals, from 15 apart.
+function Restored($image, $worth) { $image.restoredQuality = $worth; $image }
+$restore = @(
+    @('q70 worth q83', (Restored (Make $T::Jpeg 70 1 0 22) 83), 'q83'),
+    @('q70 4:2:0 worth q64', (Restored (Make $T::Jpeg 70 1 0 22) 64), 'q64'),
+    @('q70, not estimated', (Restored (Make $T::Jpeg 70 1 0 22) -1), ''),
+    @('q70, not read by the estimate', (Restored (Make $T::Jpeg 70 1 0 22) 0), ''),
+    @('q50 in q90', (Restored (Make $T::Jpeg 90 1 50 22) 95), ''),
+    @('q90, trace within margin', (Restored (Make $T::Jpeg 90 1 88 22) 95), 'q95'),
+    @('lossless', (Restored (Make $T::Lossless 0 0 0) 90), ''),
+    @('WebP q75', (Restored (Codec Webp 75) 90), '')
+)
+foreach ($c in $restore) {
+    $got = $c[1].GetRestoreString()
+    $ok = $got -ceq $c[2]
+    '{0,-28} {1,-14} {2}' -f $c[0], $got, ($(if ($ok) { 'ok' } else { "WRONG, expected $($c[2])" }))
+    if (-not $ok) { $bad++ }
+}
+$restorePairs = @(
+    @('restored q26 vs q37', (Restored (Make $T::Jpeg 30 1 0 22) 26), (Restored (Make $T::Jpeg 30 1 0 11) 37), 0),
+    @('restored q26 vs q41', (Restored (Make $T::Jpeg 30 1 0 22) 26), (Restored (Make $T::Jpeg 30 1 0 11) 41), 1),
+    @('restored q85 vs lossless', (Restored (Make $T::Jpeg 70 1 0 11) 85), (Make $T::Lossless 0 0 0), 1),
+    @('lossless vs restored q85', (Make $T::Lossless 0 0 0), (Restored (Make $T::Jpeg 70 1 0 11) 85), 2),
+    # WebP q75 is about q63, WebP q95 about q88.
+    @('restored q85 vs WebP q75', (Restored (Make $T::Jpeg 70 1 0 11) 85), (Codec Webp 75), 2),
+    @('restored q85 vs WebP q95', (Restored (Make $T::Jpeg 70 1 0 11) 85), (Codec Webp 95), 0),
+    @('q70 not estimated vs WebP q75', (Restored (Make $T::Jpeg 70 1 0 11) -1), (Codec Webp 75), 0),
+    @('two files without a figure', (Codec Webp 95), (Codec Webp 50), 0)
+)
+# Beside a file with a figure, one without shows the JPEG quality it
+# equals as it is.
+$restoreBeside = @(
+    @('WebP q75 beside restored q85', (Codec Webp 75), (Restored (Make $T::Jpeg 70 1 0 11) 85), '~q63'),
+    @('restored q85 beside WebP q75', (Restored (Make $T::Jpeg 70 1 0 11) 85), (Codec Webp 75), 'q85'),
+    @('q50 in q90 beside restored q85', (Restored (Make $T::Jpeg 90 1 50 11) 95), (Restored (Make $T::Jpeg 70 1 0 11) 85), '~q50'),
+    @('WebP q75 beside WebP q95', (Codec Webp 75), (Codec Webp 95), ''),
+    @('lossless beside restored q85', (Make $T::Lossless 0 0 0), (Restored (Make $T::Jpeg 70 1 0 11) 85), ''),
+    @('lossy? beside restored q85', (Codec Webp 0), (Restored (Make $T::Jpeg 70 1 0 11) 85), '')
+)
+foreach ($c in $restoreBeside) {
+    $got = $c[1].GetRestoreString($c[2])
+    $ok = $got -ceq $c[3]
+    '{0,-28} {1,-14} {2}' -f $c[0], $got, ($(if ($ok) { 'ok' } else { "WRONG, expected $($c[3])" }))
+    if (-not $ok) { $bad++ }
+}
+foreach ($p in $restorePairs) {
+    $got = [AntiDupl.NET.Core.CoreImageInfo]::WorseRestored($p[1], $p[2])
     $ok = $got -eq $p[3]
     '{0,-28} red {1,-10} {2}' -f $p[0], $got, ($(if ($ok) { 'ok' } else { "WRONG, expected $($p[3])" }))
     if (-not $ok) { $bad++ }

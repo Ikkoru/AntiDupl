@@ -621,6 +621,10 @@ namespace AntiDupl.NET.WinForms
             columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.Quality].visible = true;
             columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.Quality].width = 55;
             columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.Quality].order = 14;
+
+            columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.Restore].visible = true;
+            columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.Restore].width = 55;
+            columnOptionsVertical[(int)ResultsListView.ColumnsTypeVertical.Restore].order = 15;
         }
 
         private void SetDefaultHorizontalColumns()
@@ -712,6 +716,14 @@ namespace AntiDupl.NET.WinForms
             columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].visible = true;
             columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].width = 55;
             columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].order = 22;
+
+            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.FirstRestore].visible = true;
+            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.FirstRestore].width = 55;
+            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.FirstRestore].order = 23;
+
+            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondRestore].visible = true;
+            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondRestore].width = 55;
+            columnOptionsHorizontal[(int)ResultsListView.ColumnsTypeHorizontal.SecondRestore].order = 24;
         }
 
     }

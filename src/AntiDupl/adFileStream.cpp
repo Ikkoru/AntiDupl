@@ -147,6 +147,11 @@ namespace ad
 			Load(imageInfo.jpegChroma);
 		if(m_version > 13)
 			Load(imageInfo.lossyTrace);
+		if(m_version > 16)
+		{
+			Load(imageInfo.codecKind);
+			Load(imageInfo.restoredQuality);
+		}
 	}
 
 	void TInputFileStream::Load(TPixelData & pixelData) const
@@ -369,6 +374,8 @@ namespace ad
 		Save(imageInfo.jpegTrace);
 		Save(imageInfo.jpegChroma);
 		Save(imageInfo.lossyTrace);
+		Save(imageInfo.codecKind);
+		Save(imageInfo.restoredQuality);
 	}
 
 	// Сохраняем пиксели изображения

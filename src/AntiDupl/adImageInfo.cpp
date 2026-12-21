@@ -45,6 +45,8 @@ namespace ad
 		jpegTrace = -1;
 		jpegChroma = -1;
 		lossyTrace = -1;
+		codecKind = -1;
+		restoredQuality = -1;
 		imageExif;
 
         index = AD_UNDEFINED;
@@ -116,6 +118,8 @@ namespace ad
 		jpegTrace = imageInfo.jpegTrace;
 		jpegChroma = imageInfo.jpegChroma;
 		lossyTrace = imageInfo.lossyTrace;
+		codecKind = imageInfo.codecKind;
+		restoredQuality = imageInfo.restoredQuality;
 		imageExif = imageInfo.imageExif;
 
         index = imageInfo.index;
@@ -171,6 +175,8 @@ namespace ad
 		pImageInfo->jpegTrace = jpegTrace;
 		pImageInfo->jpegChroma = jpegChroma;
 		pImageInfo->lossyTrace = lossyTrace;
+		pImageInfo->codecKind = codecKind;
+		pImageInfo->restoredQuality = restoredQuality;
 		imageExif.Export(&pImageInfo->exifInfo);
 
         return true;
@@ -197,6 +203,8 @@ namespace ad
 		pImageInfo->jpegTrace = jpegTrace;
 		pImageInfo->jpegChroma = jpegChroma;
 		pImageInfo->lossyTrace = lossyTrace;
+		pImageInfo->codecKind = codecKind;
+		pImageInfo->restoredQuality = restoredQuality;
 		imageExif.Export(&pImageInfo->exifInfo);
 
         return true;

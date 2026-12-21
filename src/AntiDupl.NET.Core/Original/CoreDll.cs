@@ -132,6 +132,9 @@ namespace AntiDupl.NET.Core.Original
             BySortedQuality = 43,
             ByFirstQuality = 44,
             BySecondQuality = 45,
+            BySortedRestore = 46,
+            ByFirstRestore = 47,
+            BySecondRestore = 48,
         }
 
         public enum GlobalActionType : int
@@ -465,6 +468,8 @@ namespace AntiDupl.NET.Core.Original
             public int jpegTrace;
             public int jpegChroma;
             public int lossyTrace;
+            public int codecKind;
+            public int restoredQuality;
             public adImageExifW exifInfo;
             // Field for field as AntiDupl.h's adImageInfoW, nothing more: the
             // results come as an array read with this struct's size, so a

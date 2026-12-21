@@ -215,6 +215,9 @@ extern "C"
         AD_SORT_BY_SORTED_QUALITY = 43,
         AD_SORT_BY_FIRST_QUALITY = 44,
         AD_SORT_BY_SECOND_QUALITY = 45,
+        AD_SORT_BY_SORTED_RESTORE = 46,
+        AD_SORT_BY_FIRST_RESTORE = 47,
+        AD_SORT_BY_SECOND_RESTORE = 48,
         AD_SORT_SIZE
     };
 
@@ -323,6 +326,28 @@ extern "C"
         AD_COMPRESSION_JPEG = 2,
         AD_COMPRESSION_PALETTE = 3,    // lossless, with a palette
         AD_COMPRESSION_LOSSLESS = 4,
+    };
+
+    // What a lossy file's headers show of its coding beside the quality
+    // number, where that sets what the number is worth (adImageInfo's
+    // codecKind): two files' numbers compare only when their kinds are the
+    // same. -1 in a record whose file was not asked.
+    enum adCodecKind : adInt32
+    {
+        AD_CODEC_KIND_NONE = 0,
+        // AVIF, added up: the steps follow a quantiser matrix, coarser for
+        // the high frequencies than the number says; blocks may be coded at
+        // another quantiser than the one the number is read from. Encoders
+        // differ in these, and so does what one number is worth.
+        AD_AVIF_MATRIX = 1,
+        AD_AVIF_BLOCKS = 2,
+        // JPEG XL: the quality is cjxl's for the distance the quantiser
+        // gives, exactly, or about (an encoder or a setting whose quantiser
+        // follows another curve); or the file holds a JPEG's own
+        // coefficients, and the quality is that JPEG's, about.
+        AD_JXL_DISTANCE = 1,
+        AD_JXL_DISTANCE_ABOUT = 2,
+        AD_JXL_JPEG = 3,
     };
 
     enum adDefectType : adInt32
@@ -609,6 +634,8 @@ extern "C"
 		adInt32 jpegTrace;
 		adInt32 jpegChroma;
 		adInt32 lossyTrace;
+		adInt32 codecKind;
+		adInt32 restoredQuality;
 		adExifInfoA exifInfo;
     };
     typedef adImageInfoA* adImageInfoPtrA;
@@ -632,6 +659,8 @@ extern "C"
 		adInt32 jpegTrace;
 		adInt32 jpegChroma;
 		adInt32 lossyTrace;
+		adInt32 codecKind;
+		adInt32 restoredQuality;
 		adExifInfoW exifInfo;
    };
     typedef adImageInfoW* adImageInfoPtrW;

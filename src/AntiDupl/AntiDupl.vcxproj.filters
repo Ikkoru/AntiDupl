@@ -25,6 +25,8 @@
     <ClCompile Include="adLossyTrace.cpp" />
     <ClCompile Include="adTiles.cpp" />
     <ClCompile Include="adJpegRestore.cpp" />
+    <ClCompile Include="adJxlQuality.cpp" />
+    <ClCompile Include="adRestorable.cpp" />
     <ClCompile Include="adLineDetail.cpp" />
     <ClCompile Include="adInit.cpp" />
     <ClCompile Include="adLogger.cpp" />
@@ -116,6 +118,8 @@
     <ClInclude Include="adLossyTrace.h" />
     <ClInclude Include="adTiles.h" />
     <ClInclude Include="adJpegRestore.h" />
+    <ClInclude Include="adJxlQuality.h" />
+    <ClInclude Include="adRestorable.h" />
     <ClInclude Include="adLineDetail.h" />
     <ClInclude Include="adInit.h" />
     <ClInclude Include="adLogger.h" />

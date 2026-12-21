@@ -333,6 +333,9 @@ namespace AntiDupl.NET.WinForms
 
             cells[(int)ResultsListView.ColumnsTypeVertical.Quality].Value = result.first.GetQualityString();
             cells[(int)ResultsListView.ColumnsTypeVertical.Quality].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
+
+            cells[(int)ResultsListView.ColumnsTypeVertical.Restore].Value = result.first.GetRestoreString();
+            cells[(int)ResultsListView.ColumnsTypeVertical.Restore].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
         }
 
         /// <summary>
@@ -356,6 +359,8 @@ namespace AntiDupl.NET.WinForms
             cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstFileTime].Value = result.first.GetFileTimeString();
             cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].Value = result.first.GetQualityString();
             cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstRestore].Value = result.first.GetRestoreString();
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstRestore].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
             
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileName].Value = "";
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondFileDirectory].Value = "";
@@ -573,6 +578,15 @@ namespace AntiDupl.NET.WinForms
             }
             cells[(int)ResultsListView.ColumnsTypeVertical.Quality] = doubleCell;
             cells[(int)ResultsListView.ColumnsTypeVertical.Quality].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
+
+            doubleCell = new DataGridViewDoubleTextBoxCell(result.first.GetRestoreString(result.second), result.second.GetRestoreString(result.first));
+            switch (CoreImageInfo.WorseRestored(result.first, result.second))
+            {
+                case 1: doubleCell.markType = DataGridViewDoubleTextBoxCell.MarkType.First; break;
+                case 2: doubleCell.markType = DataGridViewDoubleTextBoxCell.MarkType.Second; break;
+            }
+            cells[(int)ResultsListView.ColumnsTypeVertical.Restore] = doubleCell;
+            cells[(int)ResultsListView.ColumnsTypeVertical.Restore].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
         }
 
         private void SetDuplPairToRowHorizontal(DataGridViewCellCollection cells, CoreResult result)
@@ -635,6 +649,13 @@ namespace AntiDupl.NET.WinForms
             int lowerQuality = CoreImageInfo.WorseQuality(result.first, result.second);
             cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstQuality].Style.ForeColor = lowerQuality == 1 ? ThemeColors.Worse : m_dataGridView.DefaultCellStyle.ForeColor;
             cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondQuality].Style.ForeColor = lowerQuality == 2 ? ThemeColors.Worse : m_dataGridView.DefaultCellStyle.ForeColor;
+            int lowerRestored = CoreImageInfo.WorseRestored(result.first, result.second);
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstRestore].Value = result.first.GetRestoreString(result.second);
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstRestore].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.FirstRestore].Style.ForeColor = lowerRestored == 1 ? ThemeColors.Worse : m_dataGridView.DefaultCellStyle.ForeColor;
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondRestore].Value = result.second.GetRestoreString(result.first);
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondRestore].Style.Alignment = DataGridViewContentAlignment.MiddleRight;
+            cells[(int)ResultsListView.ColumnsTypeHorizontal.SecondRestore].Style.ForeColor = lowerRestored == 2 ? ThemeColors.Worse : m_dataGridView.DefaultCellStyle.ForeColor;
 
 
             if (result.first.size > result.second.size)

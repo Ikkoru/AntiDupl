@@ -12,7 +12,7 @@ it already has.
     py -3 qs_gain.py --summary <out.tsv> [--level 3]
     py -3 qs_gain.py --axes <work folder> [--level 3] [--jpeg2png <jpeg2png.exe>]
     py -3 qs_gain.py <set> <work folder> --make [--cases <tsv>] [--min-side 128]
-    py -3 qs_gain.py --methods <work folder> <out.tsv> --method NAME=FOLDER [--method ...]
+    py -3 qs_gain.py --methods <work folder> <out.tsv> --method NAME=FOLDER [--method ...] [--partial]
         --libjxl <folder> [--workers 8] [--qualities 30,50,70] [--subs 420]
     py -3 qs_gain.py --summary-methods <out.tsv> [--only <regex>] [--subs 444]
 
@@ -45,7 +45,9 @@ file and method, against the crop before JPEG: SSIMULACRA2, Butteraugli's
 legible); the plain decoding is the method "jpeg". One row per file and
 method, appended; rows already there are skipped. --qualities and --subs
 (420, 444) ask the named methods for those files only (the plain decoding
-is measured at every quality, for the curves).
+is measured at every quality, for the curves). --partial measures the
+pictures a method's folder holds and says how many it lacks, for a
+restorer still running.
 
 --summary-methods places each restored file on its own crop's plain-JPEG
 curves (over quality, same size and subsampling) and prints, per method
@@ -151,7 +153,10 @@ def measure_methods(a):
             if m.groups() + (name,) not in done:
                 jobs.append((m.groups(), name, os.path.join(folder, f[:-4] + ".png")))
     missing = [j[2] for j in jobs if not os.path.exists(j[2])]
-    if missing:
+    if missing and a.partial:
+        print(f"{len(missing)} restored pictures are missing and left out, the first: {missing[0]}")
+        jobs = [j for j in jobs if os.path.exists(j[2])]
+    elif missing:
         raise SystemExit(f"{len(missing)} restored pictures are missing, the first: {missing[0]}")
 
     def one(job):
@@ -386,6 +391,7 @@ def main():
     ap.add_argument("--make", action="store_true")
     ap.add_argument("--methods")
     ap.add_argument("--method", action="append", default=[])
+    ap.add_argument("--partial", action="store_true")
     ap.add_argument("--summary-methods")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--cases")

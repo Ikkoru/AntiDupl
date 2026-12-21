@@ -56,8 +56,11 @@ namespace ad
 		// frame header was not found, and for a lossy WebP, AVIF or HEIC
 		// file, whose quality was looked for. -1 for any other file.
 		int chroma;
+		// For a lossy AVIF or JPEG XL file, what its headers show beside
+		// the number (adCodecKind in AntiDupl.h); 0 otherwise.
+		int kind;
 
-		TCompression() : type(AD_COMPRESSION_NONE), quality(0), standard(false), table(), chroma(-1) {}
+		TCompression() : type(AD_COMPRESSION_NONE), quality(0), standard(false), table(), chroma(-1), kind(0) {}
 	};
 
 	TCompression GetCompression(adImageType type, const unsigned char * data, size_t size);

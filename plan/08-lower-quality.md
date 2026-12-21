@@ -153,9 +153,10 @@ Palette images (GIF, PNG8) have a constraint of their own: each pixel's colour b
 The Quality column names each format's own number, `WebP q75`, `AVIF q60`, `HEIC q70`, read from the file's headers in microseconds (`adCodecQuality.cpp`; `plan/tools/codec_header.py` is the same reader in Python). Nothing is decoded and no other database field is needed: a lossy record keeps the number in `jpegQuality` and 10 in `jpegChroma`, and one without it is read again from the file's header.
 
 * **WebP**: the VP8 frame's quantiser index, of the coarsest of its segments, through cwebp's own curve back to its `-q`. The encoder gives the segments of one frame different quantisers around the one it was set to, and the coarsest one is the nearest to it: over 1,684 made files the number is exact on 1,597, within 1 on 1,638, and at worst 13 off (small flat pictures). An animation is read by its first frame.
-* **AVIF**: the AV1 frame's `base_q_idx`, through libavif's table of quality 0 to 100. Files of other encoders get the libavif quality of the same quantiser.
+* **AVIF**: the AV1 frame's `base_q_idx`, through libavif's table of quality 0 to 100. Files of other encoders get the libavif quality of the same quantiser. The record also keeps the file's kind (`codecKind`: whether the frame names a quantiser matrix, and whether blocks may take a quantiser of their own), which decides what the number is compared with ([below](#on-files-other-programs-wrote)).
+* **JPEG XL**: the distance its encoder was given, as cjxl's quality for it, or the JPEG inside it ([The quality of JPEG XL files](#the-quality-of-jpeg-xl-files-t106)).
 * **HEIC**: the HEVC slice's quantiser (QP), as 100 − 2·QP: no encoder's scale is common enough to name, so this one is only a ruler of the program's own. A picture stored as a grid of tiles gets their mean.
-* **Not read, `lossy?`**: JPEG XL (what its headers give, and what the core would need to read it: [The quality of JPEG XL files](#the-quality-of-jpeg-xl-files-t106)), irreversible JPEG 2000, block-compressed DDS.
+* **Not read, `lossy?`**: JPEG XL in its modular mode, irreversible JPEG 2000, block-compressed DDS.
 * Checked on 457 real files, where the program's reader and the Python one agree on every one, and on made files at known qualities (`compression_test\`). On other encoders' files: *On files other programs wrote*, below.
 
 **Across formats** the numbers do not compare: a WebP q75 looks like a JPEG q63, an AVIF q60 like a q75. `codec_quality.py` saved 123 originals (drawings, photographs, old and small pictures) at 12 to 13 quantisers in each format and found, for each file, the 4:4:4 JPEG quality whose SSIMULACRA2 against the original is the same. The medians, with the 10th to 90th percentile of the pictures:
@@ -172,7 +173,7 @@ The Quality column names each format's own number, `WebP q75`, `AVIF q60`, `HEIC
 
 A 4:4:4 AVIF reads 2 to 5 points higher. The estimate is SSIMULACRA2's alone: Butteraugli rates the AVIF and HEVC files near JPEG q80 even where the codec loses nothing, because those encoders' conversion to YCbCr shifts the whole picture by up to a level.
 
-**The red mark** compares two files of one format by their own numbers, from 3 apart, and two formats by these medians, from 15 apart (`CoreImageInfo.WorseQuality`). The margin is set by how often the estimate ranks two files of one picture the wrong way round, counted on pairs where SSIMULACRA2 and Butteraugli's 3-norm agree which file is the closer one:
+**The red mark** compares two files of one format by their own numbers, from 3 apart, and two formats by these medians, from 15 apart (`CoreImageInfo.WorseQuality`). "One format" means one scale (`OwnScale`): two WebPs, two HEICs, two AVIFs of one kind, two JPEG XL files whose distance was read exactly. Every other pair of lossy files goes by the JPEG quality each equals. The margin is set by how often the estimate ranks two files of one picture the wrong way round, counted on pairs where SSIMULACRA2 and Butteraugli's 3-norm agree which file is the closer one:
 
 | Least distance | 0 | 4 | 8 | 10 | 12 | 15 | 20 |
 |---|---|---|---|---|---|---|---|
@@ -219,15 +220,36 @@ What each number is worth, measured: every lossy file of a source that all tools
 * WebP and HEIC are worth what the program takes them for, within 8, and the same in every version of the encoder. Two exceptions are not about the quantiser: libheif up to 1.12 converts the colours a little differently (3 to 7 lower at the same QP), and 1.3.2's files decode about 4 levels too bright in today's libheif, which SSIMULACRA2 rates like a JPEG q25. No header number shows either.
 * An AVIF number from about 80 up is worth what the program takes it for, within 5, whoever wrote the file.
 * Lower, one number covers very different files. At 57 or 58: 37 from SVT-AV1, 44 from older libaom in 4:2:0, 60 from ffmpeg's libaom in 4:4:4, where the program takes 72. Its table was set on shaped files of mostly drawn pictures, and for those it holds (60 to 62 measured on the illustrations at 48 to 50, against 60 to 64); flat files and photographs lie 15 to 40 under it.
-* So the mark for the worse of two AVIFs, from 3 apart, can point the wrong way below about 70 when two encoders wrote them: libheif's `-q 50` reads 57 from versions to 1.19 and 50 from 1.23, and the file that reads 50 is the closer one, by 4. Between an AVIF below about 70 and another format, the 15 points' margin does not cover a flat file either.
+* So two AVIFs' numbers, from 3 apart, would point the wrong way below about 70 when two encoders wrote them: libheif's `-q 50` reads 57 from versions to 1.19 and 50 from 1.23, and the file that reads 50 is the closer one, by 4. And between an AVIF below about 70 and another format, one table for every AVIF would not cover a flat file within the 15 points' margin.
 * Typing the same quality gives another quantiser from 1.23 on: libheif's `-q 80` is `base_q_idx` 52 before and 60 after, its `-q 50` 128 and 148. The number read is libavif 1.4's quality for the quantiser, whatever the writer called it.
 * 324 of the 891 site AVIFs read under 70, so the weak range is common in real files.
 
-Not covered: files of Apple's devices and programs, HEIC from any encoder but x265 with a known setting, AVIF and WebP as phones write them. The mark's handling of AVIFs is an open task (T105).
+**What the program does with an AVIF's kind** (T105). The header shows which of three ways the steps were set, and the number is read against the files of that way only (`codec_other_encoders.py report --scores`, *AVIF by kind*: every tool together, the 37 common sources, the 10th percentile, median and 90th):
+
+| Kind | Reads | Files | Worth as JPEG |
+|---|---|---|---|
+| flat: no matrix, one quantiser | 48 | 222 | 31 (27–46) |
+| | 57–58 | 518 | 52 (37–72) |
+| | 67 | 222 | 71 (64–84) |
+| | 83–84 | 481 | 85 (81–90) |
+| a quantiser per block, no matrix | 56 | 74 | 31 (27–41) |
+| | 60–61 | 176 | 40 (34–54) |
+| | 66 | 9 | 57 (48–68) |
+| | 71–74 | 65 | 74 (72–80) |
+| | 75–77 | 120 | 73 (69–79) |
+| shaped: a matrix, with or without a quantiser per block | 48–50 | 185 | 48 (40–66) |
+| | 67 | 74 | 79 (77–87) |
+| | 80–83 | 185 | 88 (86–90) |
+
+* Two AVIFs are compared by their numbers, from 3 apart, only when both are of one kind. Otherwise each number goes through its kind's table (`AVIF_FLAT_AS_JPEG`, `AVIF_BLOCKS_AS_JPEG`, and `AVIF_AS_JPEG` for a shaped file or one whose kind was not read) and the two are compared like two formats, from 15 apart. Against a JPEG, a WebP or an HEIC the same tables apply.
+* The two new tables follow the medians above and join the shaped table from 90 up, where the kinds agree. They rest on fewer pictures than the first table (37 sources against 123), mostly photographs and test pictures, and the per-block kind has two encoders only (rav1e and SVT-AV1 through ffmpeg).
+* Checked: `quality_labels.ps1` holds the pairs (two flat files by number, flat against shaped by table, a file whose kind is not read); the core reads the kind of all 14,896 files as the Python reader does, and that check fails with the per-block bit dropped from the core.
+
+Not covered: files of Apple's devices and programs, HEIC from any encoder but x265 with a known setting, AVIF and WebP as phones write them.
 
 ## The quality of JPEG XL files (T106)
 
-A JPEG XL file stores no quality number, but its headers hold enough to work one out. `plan/tools/jxl_header.py` reads, without decoding a pixel, whether a file is lossless, lossy or a recompressed JPEG, and for a lossy one the distance its encoder was given (cjxl's `-d`; 1.0 is its default and its `-q 90`). The program itself still shows `lossy?` for every JPEG XL file: its core has no such reader (T106).
+A JPEG XL file stores no quality number, but its headers hold enough to work one out. `plan/tools/jxl_header.py` reads, without decoding a pixel, whether a file is lossless, lossy or a recompressed JPEG, and for a lossy one the distance its encoder was given (cjxl's `-d`; 1.0 is its default and its `-q 90`). The core's `adJxlQuality.cpp` is the same reader in C++, and the Quality column shows what it reads ([In the program](#in-the-program), below).
 
 **What is read**: the container's boxes (a `jbrd` box holds a JPEG's reconstruction data), the image header (XYB colour, or the original's), each frame's header (VarDCT or modular, its flags, upsampling) and table of contents, and at the start of the shown VarDCT frame the quantiser's two integers, `global_scale` and `quant_dc`.
 
@@ -259,7 +281,31 @@ Every file reads within 25 % of what was asked. With cjxl 0.12.0 at other effort
 
 So, unlike an AVIF's quantiser, one distance is worth the same in every cjxl version tried; and cjxl's own quality number is a JPEG's only near 90 (its 73 is a JPEG's 67, its 46 a JPEG's 35).
 
-**For the program** (T106). libjxl's public decoder API, as its 0.11 headers and `decode.cc` read (not run), gives XYB or not (`JxlBasicInfo.uses_original_profile`) and the `jbrd` box, both from the file's first bytes; it gives nothing of the frame header or the quantiser. That is enough for `lossy`, `lossless` and `JPEG` without a number, and wrong on two rare kinds (a JPEG recompressed without its reconstruction data and a lossy file without XYB both look lossless). The distance, and those two kinds, take the core's own parser with its entropy decoder.
+### In the program
+
+The core reads a JPEG XL file with its own copy of the reader (`adJxlQuality.cpp`, entropy decoder included; `adCompression.cpp` turns the reading into the record) and the Quality column shows:
+
+| Label | The file | Record |
+|---|---|---|
+| `lossless` | a modular frame without XYB | lossless |
+| `JXL q90` | lossy, the distance read exactly, as cjxl's `--quality` for it | lossy, the number, kind *distance* |
+| `JXL ~q88` | lossy, the distance inferred (an older encoder), or a picture stored at half its size | lossy, the number, kind *distance, about* |
+| `q85 in JXL`, `~q85 in JXL`, `q50 in q90 in JXL` | a recompressed JPEG with its reconstruction data: libjxl rebuilds the JPEG's bytes (`TJxl::RebuildJpeg`) and they are read as any JPEG is, tables, chroma layout, an earlier save's trace and the worth restored | JPEG, kind *JPEG* |
+| `~q75 in JXL` | a recompressed JPEG without that data: the middle of the qualities its tables' first steps fit, or the one nearest the luminance step | lossy, the number, kind *JPEG* |
+| `JPEG in JXL` | the same, when not even the steps are read | lossy, kind *JPEG* |
+| `lossy?` | lossy modular, or a picture stored at a quarter of its size or less | lossy |
+
+* **A half-size picture** (upsampling 2, cjxl from distance 10 on) is coded at a quarter of the distance asked and a quarter more, so the number is cjxl's quality for 4 × the distance read − 1, marked `~`.
+* **libjxl's public API alone would not do**: it gives XYB or not and the `jbrd` box, nothing of the frame header or the quantiser, so a JPEG recompressed without its reconstruction data and a lossy file without XYB would both read as lossless, and no file would get a number.
+* **The mark** (`OwnScale`): two files whose distance was read exactly go by their numbers, from 3 apart. A number marked `~`, a JPEG read by its first steps, and any JPEG XL file against another format go by the JPEG quality each equals, from 15 apart: for a distance, `JXL_AS_JPEG`, the medians of `jxl_check.py curve` (cjxl 0.12 on the 45 plain sources, each distance placed on the source's own 4:4:4 JPEG curve); for a JPEG inside, its own quality less the chroma layout's cost. A JPEG rebuilt from its file is a JPEG among JPEGs.
+
+| cjxl's quality (distance) | 98 (0.3) | 96 (0.5) | 93 (0.75) | 90 (1) | 84 (1.5) | 79 (2) | 73 (2.5) | 68 (3) | 57 (4) | 46 (5) | 30 (6.4) | 23 (8) | 18 (10) | 15 (12) | 10 (15) | 5 (20) | 1 (25) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Worth as JPEG | 99 | 96 | 94 | 90 | 83 | 76 | 68 | 60 | 45 | 36 | 30 | 24 | 18 | 16 | 14 | 12 | 10 |
+
+From distance 10 on the files are cjxl's half-size ones. Per source and distance: the workspace's `Research\results\jxl-quality\curve.tsv`.
+
+* **Checks**: `jxl_check.py core-cases` writes what the core should read of every file (class, number, kind), worked out from the Python reader, and `compression_test\run.cmd` runs the core's reader on them: all 1,566 files of the collection agree, as do nine files made with the installed cjxl (four distances, a half-size picture, lossless, lossy modular, a JPEG with and without its reconstruction data); with the reader's patches flag broken the check fails. Through the built program's core (`core_search.py --images`) the JPEG rebuilt from a `.jxl` gets the quality, chroma layout and worth restored of the JPEG it was made from. `quality_labels.ps1` holds the labels and the marks.
 
 Not covered, for want of files: a JPEG XL file from any site, phone or encoder other than cjxl; libjxl 0.9; cjxl before 0.12 at an effort other than its default. The user's archive holds no JPEG XL file (Everything's index).
 

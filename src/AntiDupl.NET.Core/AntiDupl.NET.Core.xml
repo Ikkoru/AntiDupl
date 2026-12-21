@@ -130,15 +130,33 @@
             detector's score where it is over the detector's limit; 0 when it is not, -1 when not looked for.
             </summary>
         </member>
+        <member name="F:AntiDupl.NET.Core.CoreImageInfo.codecKind">
+            <summary>
+            What a lossy AVIF's or JPEG XL's headers show beside the quality number (AntiDupl.h, adCodecKind):
+            an AVIF's AVIF_MATRIX and AVIF_BLOCKS added up, a JPEG XL's JXL_DISTANCE, JXL_DISTANCE_ABOUT or
+            JXL_JPEG; 0 for another file, -1 when not read.
+            </summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreImageInfo.restoredQuality">
+            <summary>
+            What a JPEG is worth once a restorer has undone what it can of the compression's damage: the
+            quality of a plain 4:4:4 JPEG as close to the original, as the core estimates it from the file;
+            0 for a JPEG it does not read, -1 when not estimated.
+            </summary>
+        </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.GetQualityString(AntiDupl.NET.Core.CoreImageInfo)">
             <summary>
             "lossless", "palette", a JPEG's "q85" ("~q85" when its table is not
-            the IJG one), "WebP q80", "AVIF q60" or "HEIC q70" on that format's own
-            scale, or "lossy?" for another lossy file, whose quality is not read;
-            with an earlier JPEG save its pixels show, "q50 in q90" or "q60 in LL"
-            (a lossless file); "WebP in LL" for a lossless file whose pixels show
-            a lossy WebP or AVIF save, "WebP? in LL" where the detector is less
-            sure. Beside another JPEG with another chroma layout, the
+            the IJG one), "WebP q80", "AVIF q60", "HEIC q70" or "JXL q90" on that
+            format's own scale ("JXL ~q90" where the encoder's curve is not the
+            one read by), or "lossy?" for another lossy file, whose quality is
+            not read; with an earlier JPEG save its pixels show, "q50 in q90" or
+            "q60 in LL" (a lossless file); "WebP in LL" for a lossless file whose
+            pixels show a lossy WebP or AVIF save, "WebP? in LL" where the
+            detector is less sure. A JPEG XL file that holds a JPEG's own
+            coefficients is that JPEG: "q85 in JXL", or "~q85 in JXL" where only
+            the first steps of its tables could be read ("JPEG in JXL" where they
+            fit no quality). Beside another JPEG with another chroma layout, the
             layout follows ("q90 4:2:0"): it is then part of which file is worse.
             </summary>
         </member>
@@ -168,11 +186,11 @@
             when that says nothing. Only a lossy file against a lossless one, or
             two lossy files of different quality: a palette file may be the picture
             as it was made (pixel art) or a copy with its colours reduced, and a
-            lossy file of unknown quality ranks against no other. Two files of one
-            format other than JPEG are ranked by their own numbers, beyond the
-            error these are read with (OWN_QUALITY_MARGIN); two of different formats
-            by the JPEG quality each equals, beyond the error of that estimate
-            (JPEG_EQUIVALENT_MARGIN). Between two
+            lossy file of unknown quality ranks against no other. Two files other
+            than JPEGs whose numbers are on one scale (OwnScale) are ranked by
+            them, beyond the error these are read with (OWN_QUALITY_MARGIN); any
+            other two by the JPEG quality each equals, beyond the error of that
+            estimate (JPEG_EQUIVALENT_MARGIN). Between two
             JPEGs whose chroma layouts both say what the picture went through,
             each quality is lowered by what the layout costs (ChromaPenalty);
             not against a lossless file with a JPEG trace, whose trace says
@@ -184,15 +202,60 @@
             often to take a mark away, and the label's question mark is all it says.
             </summary>
         </member>
+        <member name="M:AntiDupl.NET.Core.CoreImageInfo.RestoredWorth">
+            <summary>
+            What a JPEG is worth once a restorer has undone what it can of its
+            compression's damage, as the quality of a plain 4:4:4 JPEG as close
+            to the original: the core's estimate from the file (restoredQuality).
+            It can lie under the file's own number: a 4:2:0 file whose colour
+            edges suffered is worth less than its number says, restored or not.
+            0 when there is none: not a JPEG, not estimated, or a JPEG re-saved
+            from a stronger one, whose earlier damage a restorer kept to the
+            file's own tables leaves.
+            </summary>
+        </member>
+        <member name="M:AntiDupl.NET.Core.CoreImageInfo.GetRestoreString">
+            <summary>The Restore column's text: "q83" for a JPEG worth that much restored, empty without an estimate.</summary>
+        </member>
+        <member name="M:AntiDupl.NET.Core.CoreImageInfo.GetRestoreString(AntiDupl.NET.Core.CoreImageInfo)">
+            <summary>
+            The Restore column's text beside the pair's other image: a file
+            without an estimate of its own shows, where the other has one, the
+            JPEG quality it equals as it is ("~q63": nothing restores it), the
+            figure the other's is compared with.
+            </summary>
+        </member>
+        <member name="M:AntiDupl.NET.Core.CoreImageInfo.WorseRestored(AntiDupl.NET.Core.CoreImageInfo,AntiDupl.NET.Core.CoreImageInfo)">
+            <summary>
+            Which image of a pair is the worse once the JPEGs among them are
+            restored: 1, 2, or 0 when neither has an estimate or the two are
+            too close to tell. A restored JPEG stays under a lossless file;
+            against any other file, its worth restored is compared with the
+            JPEG quality the other equals, beyond the error of both estimates
+            (JPEG_EQUIVALENT_MARGIN).
+            </summary>
+        </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.OwnQuality">
-            <summary>A WebP's, an AVIF's or an HEIC's quality on its own format's scale; 0 for another file.</summary>
+            <summary>A WebP's, an AVIF's, an HEIC's or a JPEG XL's quality on its own format's scale; 0 for another file.</summary>
+        </member>
+        <member name="M:AntiDupl.NET.Core.CoreImageInfo.OwnScale">
+            <summary>
+            The scale a lossy file's own number is on; 0 when the number is on
+            none that another file's could share. Encoders set an AV1 picture's
+            steps by more than the quantiser the number is read from, so an
+            AVIF's number means the same only among files of one kind
+            (codecKind). A JPEG XL's is cjxl's quality where the distance was
+            read exactly; one read about, or a JPEG's inside a JPEG XL file,
+            shares a scale with nothing.
+            </summary>
         </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.JpegEquivalent">
             <summary>
             The quality of the 4:4:4 JPEG about as far from its original as this
-            file: a JPEG's own, less what its chroma layout costs; for a WebP, an
-            AVIF or an HEIC the median over many pictures, which single pictures
-            miss by ten points and more either way. 0 when the file does not say.
+            file: a JPEG's own, less what its chroma layout costs (so too for a
+            JPEG inside a JPEG XL file); for a WebP, an AVIF, an HEIC or a lossy
+            JPEG XL the median over many pictures, which single pictures miss by
+            ten points and more either way. 0 when the file does not say.
             </summary>
         </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.Along(System.Int32[],System.Int32)">

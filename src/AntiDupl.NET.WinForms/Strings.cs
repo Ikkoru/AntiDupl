@@ -339,6 +339,10 @@ namespace AntiDupl.NET.WinForms
         public string ResultsListView_Quality_Column_Text;
         public string ResultsListView_FirstQuality_Column_Text;
         public string ResultsListView_SecondQuality_Column_Text;
+        public string ResultsListView_Restore_Column_Text;
+        public string ResultsListView_FirstRestore_Column_Text;
+        public string ResultsListView_SecondRestore_Column_Text;
+        public string ResultsListView_Restore_Column_ToolTip_Text;
         public string ImagePreviewPanel_Quality_ToolTip_Text;
         public string ImagePreviewPanel_Upscaled_ToolTip_Text;
         public string ImagePreviewPanel_Reduced_ToolTip_Text;

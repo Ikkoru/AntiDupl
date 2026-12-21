@@ -6,8 +6,11 @@ each (plan/08-lower-quality.md, *The quality of JPEG XL files*).
     py -3 jxl_check.py report <files.tsv> [--scores <scores.tsv>]
     py -3 jxl_check.py score <folder> <files.tsv> <scores.tsv>
         --work <scratch folder> --libjxl <dir> [--workers 6]
+    py -3 jxl_check.py curve <folder> <files.tsv> <scores.tsv> <curve.tsv>
+        --at 0.5,1.5,2 --work <scratch folder> --libjxl <dir> [--cjxl <exe>]
     py -3 jxl_check.py cases <new scratch folder> --cjxl <cjxl.exe>
         --picture <png> --jpeg <jpg>
+    py -3 jxl_check.py core-cases <folder> <new scratch folder> [--workers 8]
 
 scan reads every .jxl file under the folder (links are skipped) and
 writes one line a file: its path under the folder, what jxl_header.py
@@ -34,10 +37,23 @@ plain sources. With --scores the report adds, per version and distance,
 the JPEG quality as close to the source, on the sources every version
 has.
 
+curve fills in the distances between: it encodes each plain source the
+table names with cjxl at every distance of --at, into the work folder
+only, and prints what each distance is worth as a 4:4:4 JPEG along the
+source's own curve in the scores table, with the distance the reader
+reads back; one line a source and distance goes into <curve.tsv>, and
+what is there already is not made again.
+
 cases makes, with the cjxl given, one file per way of storing a picture
 (lossy at four distances, lossless, lossy modular, a JPEG recompressed
 with and without its reconstruction data) and checks the label of each;
 it exits 1 when one is wrong.
+
+core-cases writes, for every .jxl file under the folder, what the
+program's core should read of it (the class, the number and the kind of
+adCompression's Jxl, worked out here from jxl_header.py's reading) as the
+cases.tsv that compression_test\run.cmd checks the core against:
+run.cmd <checkout> <the scratch folder> <folder>.
 
 Nothing is written into the scanned folder.
 """
@@ -272,6 +288,69 @@ def measured(a, rows):
               f" ({equal[len(equal) // 10]:.0f} to {equal[-1 - len(equal) // 10]:.0f})")
 
 
+def curve_one(job):
+    """One source encoded at one distance: what the reader reads from the
+    file, and its SSIMULACRA2 against the source."""
+    key, ref, distance, work, tools, cjxl = job
+    out = os.path.join(work, f"c{os.getpid()}.jxl")
+    try:
+        made = subprocess.run([cjxl, ref, out, "-d", f"{distance:g}"], capture_output=True, text=True)
+        if made.returncode:
+            return key, distance, "", "", "", "cjxl failed"
+        r = jxl_header.read(out, entropy=True)
+        _, value, note = score_one((key, ref, out, work, tools))
+        return key, distance, plain(r.get("distance")), r.get("upsampling", ""), value, note
+    finally:
+        if os.path.exists(out):
+            os.remove(out)
+
+
+def curve(a):
+    root = os.path.abspath(a.folder)
+    os.makedirs(a.work, exist_ok=True)
+    cjxl = a.cjxl or os.path.join(a.libjxl, "cjxl.exe")
+    with open(a.table, encoding="utf-8") as f:
+        sources = sorted({(r["set"], r["source"]) for r in csv.DictReader(f, delimiter="\t") if r["source"]})
+    curves, done = {}, set()
+    with open(a.scores, encoding="utf-8") as f:
+        for r in csv.DictReader(f, delimiter="\t"):
+            if r["path"].startswith("jpeg:") and r["ssimulacra2"]:
+                _, q, key = r["path"].split(":", 2)
+                curves.setdefault(key, []).append((int(q), float(r["ssimulacra2"])))
+    if os.path.exists(a.out):
+        with open(a.out, encoding="utf-8") as f:
+            done = {(r["source"], float(r["asked"])) for r in csv.DictReader(f, delimiter="\t")}
+    jobs = []
+    for group, source in sources:
+        key = group + "/" + source
+        im = coe.plain(os.path.join(root, "sources", group, source), a.max_pixels) if len(curves.get(key, ())) == len(
+            coe.JPEG_CURVE) else None
+        if im:
+            ref = os.path.join(a.work, key.replace("/", "_") + ".ref.png")
+            im.save(ref, compress_level=1)
+            jobs += [(key, ref, d, a.work, a.libjxl, cjxl) for d in a.at if (key, d) not in done]
+    new = not os.path.exists(a.out)
+    with open(a.out, "a", encoding="utf-8", newline="") as out, ProcessPoolExecutor(a.workers) as pool:
+        if new:
+            out.write("source\tasked\tread\tupsampling\tssimulacra2\tnote\n")
+        for row in pool.map(curve_one, jobs, chunksize=2):
+            out.write("\t".join(str(v) for v in row) + "\n")
+    print(len(jobs), "encoded and scored,", len(done), "were in the table")
+    with open(a.out, encoding="utf-8") as f:
+        rows = [r for r in csv.DictReader(f, delimiter="\t") if r["ssimulacra2"]]
+    distances = sorted({float(r["asked"]) for r in rows})
+    common = set.intersection(*({r["source"] for r in rows if float(r["asked"]) == d} for d in distances))
+    print(f"worth as a 4:4:4 JPEG, on the {len(common)} sources every distance has: asked, read (median),"
+          " stored at 1/n size, JPEG quality median (10th to 90th percentile)")
+    for d in distances:
+        mine = [r for r in rows if float(r["asked"]) == d and r["source"] in common]
+        equal = sorted(coe.jpeg_equal(curves[r["source"]], float(r["ssimulacra2"])) for r in mine)
+        read = [float(r["read"]) for r in mine if r["read"]]
+        print(f"  d{d:<5g} read d{statistics.median(read) if read else float('nan'):<6.3g}"
+              f" 1/{counts(r['upsampling'] for r in mine)}  {statistics.median(equal):5.1f}"
+              f" ({equal[len(equal) // 10]:.0f} to {equal[-1 - len(equal) // 10]:.0f})")
+
+
 # What cases makes from the picture (or, with jpeg, from the JPEG), and
 # the start its label must have.
 CASES = (
@@ -300,6 +379,49 @@ def cases(a):
     return 1 if wrong else 0
 
 
+# adCompression.h's classes, AntiDupl.h's image type and kinds.
+LOSSY, LOSSLESS, JXL = 1, 4, 17
+JXL_DISTANCE, JXL_DISTANCE_ABOUT, JXL_JPEG = 1, 2, 3
+
+
+def core_case(job):
+    """What adCompression's Jxl makes of a file: the class, the number,
+    the kind."""
+    root, rel = job
+    r = jxl_header.read(os.path.join(root, rel), entropy=True)
+    storage, quality, kind = r.get("storage"), 0, 0
+    if storage == "jpeg":
+        kind = JXL_JPEG
+        if r.get("jpeg_quality"):
+            quality = sum(r["jpeg_quality"]) // 2
+        elif r.get("jpeg_dc_steps"):
+            # No libjpeg quality has these first steps: the one whose
+            # luminance step is nearest, the middle one of several.
+            off = [abs(jxl_header.libjpeg_dc_step(jxl_header.JPEG_LUMA_DC, q) - r["jpeg_dc_steps"][0]) for q in range(1, 101)]
+            near = [q for q in range(1, 101) if off[q - 1] == min(off)]
+            quality = (near[0] + near[-1]) // 2
+    elif storage == "lossy" and r.get("distance", 0) > 0 and r.get("upsampling", 1) <= 2:
+        # A picture stored at half its size was coded at a quarter of the
+        # distance asked and a quarter more.
+        half = r.get("upsampling", 1) == 2
+        distance = 4 * r["distance"] - 1 if half else r["distance"]
+        quality = max(1, int(jxl_header.quality_of_distance(distance) + 0.5))
+        kind = JXL_DISTANCE if r["distance_basis"] == "global_scale" and not half else JXL_DISTANCE_ABOUT
+    return f"{rel.replace(os.sep, '/')}\t{JXL}\t{LOSSLESS if storage == 'lossless' else LOSSY}\t{quality}\t0\t{kind}"
+
+
+def core_cases(a):
+    root = os.path.abspath(a.folder)
+    files = [os.path.relpath(os.path.join(folder, name), root) for folder, _, names in os.walk(root) for name in names
+             if name.lower().endswith(".jxl") and not os.path.islink(os.path.join(folder, name))]
+    os.makedirs(a.out)
+    with open(os.path.join(a.out, "cases.tsv"), "w", encoding="utf-8", newline="\n") as out, \
+            ProcessPoolExecutor(a.workers) as pool:
+        for line in pool.map(core_case, [(root, rel) for rel in sorted(files)], chunksize=8):
+            out.write(line + "\n")
+    print(len(files), "cases in", a.out)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="command", required=True)
@@ -320,14 +442,30 @@ def main():
     m.add_argument("--libjxl", required=True, help="the folder of djxl.exe and ssimulacra2.exe")
     m.add_argument("--max-pixels", type=int, default=4500000)
     m.add_argument("--workers", type=int, default=6)
+    v = sub.add_parser("curve")
+    v.add_argument("folder")
+    v.add_argument("table")
+    v.add_argument("scores")
+    v.add_argument("out")
+    v.add_argument("--work", required=True)
+    v.add_argument("--libjxl", required=True, help="the folder of djxl.exe and ssimulacra2.exe")
+    v.add_argument("--cjxl", help="the encoder; cjxl.exe of --libjxl when not given")
+    v.add_argument("--at", type=lambda t: [float(d) for d in t.split(",")], required=True)
+    v.add_argument("--max-pixels", type=int, default=4500000)
+    v.add_argument("--workers", type=int, default=6)
     c = sub.add_parser("cases")
     c.add_argument("folder")
     c.add_argument("--cjxl", required=True)
     c.add_argument("--picture", required=True)
     c.add_argument("--jpeg", required=True)
+    k = sub.add_parser("core-cases")
+    k.add_argument("folder")
+    k.add_argument("out")
+    k.add_argument("--workers", type=int, default=8)
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    return {"scan": scan, "report": report, "score": score, "cases": cases}[a.command](a)
+    return {"scan": scan, "report": report, "score": score, "curve": curve, "cases": cases,
+            "core-cases": core_cases}[a.command](a)
 
 
 if __name__ == "__main__":

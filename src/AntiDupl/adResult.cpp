@@ -92,6 +92,17 @@ namespace ad
         return type * 1000 + quality;
     }
 
+    // What a JPEG is worth restored, as the Restore column shows it
+    // (CoreImageInfo.RestoredWorth on the C# side does the same): nothing
+    // for another file, or for a JPEG re-saved from a stronger one.
+    static int RestoreKey(TImageInfoPtr p)
+    {
+        const int JPEG_TRACE_MARGIN = 5;
+        if (p->compression != AD_COMPRESSION_JPEG || p->restoredQuality <= 0)
+            return 0;
+        return p->jpegTrace > 0 && p->jpegTrace <= p->jpegQuality - JPEG_TRACE_MARGIN ? 0 : p->restoredQuality;
+    }
+
     int TResult::ImageInfoCompare(TImageInfoPtr pFirst, TImageInfoPtr pSecond, TSortType sortType)
     {
         switch(sortType)
@@ -122,6 +133,8 @@ namespace ad
             return CompareValues(pFirst->blurring, pSecond->blurring);
         case AD_SORT_BY_SORTED_QUALITY:
             return CompareValues(QualityKey(pFirst), QualityKey(pSecond));
+        case AD_SORT_BY_SORTED_RESTORE:
+            return CompareValues(RestoreKey(pFirst), RestoreKey(pSecond));
         }
         return 0;
     }
@@ -140,11 +153,12 @@ namespace ad
 
     int TResult::SortedImage(TSortType sortType)
     {
-        // The quality types come after the others (the enum's values
-        // are kept in saved options), outside the ranges below.
-        if(sortType == AD_SORT_BY_SORTED_QUALITY || sortType == AD_SORT_BY_FIRST_QUALITY)
+        // The quality and restore types come after the others (the enum's
+        // values are kept in saved options), outside the ranges below.
+        if(sortType == AD_SORT_BY_SORTED_QUALITY || sortType == AD_SORT_BY_FIRST_QUALITY ||
+            sortType == AD_SORT_BY_SORTED_RESTORE || sortType == AD_SORT_BY_FIRST_RESTORE)
             return 1;
-        if(sortType == AD_SORT_BY_SECOND_QUALITY)
+        if(sortType == AD_SORT_BY_SECOND_QUALITY || sortType == AD_SORT_BY_SECOND_RESTORE)
             return 2;
         if(sortType >= AD_SORT_BY_SORTED_PATH && sortType < AD_SORT_BY_SECOND_PATH)
             return 1;
@@ -157,6 +171,8 @@ namespace ad
     {
         if(sortType >= AD_SORT_BY_SORTED_QUALITY && sortType <= AD_SORT_BY_SECOND_QUALITY)
             return AD_SORT_BY_SORTED_QUALITY;
+        if(sortType >= AD_SORT_BY_SORTED_RESTORE && sortType <= AD_SORT_BY_SECOND_RESTORE)
+            return AD_SORT_BY_SORTED_RESTORE;
         if(sortType >= AD_SORT_BY_SECOND_PATH)
             return adSortType(sortType + AD_SORT_BY_SORTED_PATH - AD_SORT_BY_SECOND_PATH);
         if(sortType >= AD_SORT_BY_FIRST_PATH)

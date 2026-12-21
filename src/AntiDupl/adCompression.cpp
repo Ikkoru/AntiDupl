@@ -21,12 +21,15 @@
 * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 * THE SOFTWARE.
 */
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 #include <cstring>
 
 #include "adCodecQuality.h"
 #include "adCompression.h"
+#include "adJxlQuality.h"
 
 namespace ad
 {
@@ -342,11 +345,70 @@ namespace ad
 		{
 			TCompression result;
 			bool lossless = false;
-			result.quality = GetCodecQuality(type, data, size, lossless);
+			result.quality = GetCodecQuality(type, data, size, lossless, result.kind);
 			result.type = lossless ? AD_COMPRESSION_LOSSLESS : AD_COMPRESSION_LOSSY;
 			if (lossless)
 				result.quality = 0;
 			result.chroma = NO_CHROMA;
+			return result;
+		}
+
+		// cjxl's --quality for a distance: libjxl's
+		// JxlEncoderDistanceFromQuality, backwards.
+		double JxlQuality(double distance)
+		{
+			if (distance <= 6.4)
+				return std::min(100 - (distance - 0.1) / 0.09, 100.0);
+			const double a = 53.0 / 3000, b = -23.0 / 20, c = 25 - distance;
+			return b * b < 4 * a * c ? 0 : std::max((-b - sqrt(b * b - 4 * a * c)) / (2 * a), 0.0);
+		}
+
+		// The libjpeg quality whose luminance table starts with a step
+		// nearest this one, the middle one where several do.
+		int JpegQualityOfDcStep(int step)
+		{
+			int best = 1 << 20, from = 0, to = 0;
+			for (int quality = 1; quality <= 100; ++quality)
+			{
+				const int error = std::abs(ScaledEntry(STD_LUMA[0], quality) - step);
+				if (error < best)
+					best = error, from = quality;
+				if (error == best)
+					to = quality;
+			}
+			return (from + to) / 2;
+		}
+
+		// A JPEG XL file, by what its headers show (adJxlQuality.h). One the
+		// reader can't follow stays lossy without a number, though it may
+		// lose nothing: lossless is said only of a file that shows it.
+		TCompression Jxl(const unsigned char * data, size_t size)
+		{
+			TCompression result;
+			result.type = AD_COMPRESSION_LOSSY;
+			result.chroma = NO_CHROMA;
+			const TJxlQuality jxl = GetJxlQuality(data, size);
+			if (jxl.storage == TJxlQuality::Lossless)
+				result.type = AD_COMPRESSION_LOSSLESS;
+			else if (jxl.storage == TJxlQuality::Jpeg)
+			{
+				// The first steps of the JPEG's tables are all the headers
+				// hold of them: a range of qualities where the tables are
+				// libjpeg's, a guess from the luminance step where not.
+				result.kind = AD_JXL_JPEG;
+				result.quality = jxl.jpegQualityLow > 0 ? (jxl.jpegQualityLow + jxl.jpegQualityHigh) / 2 :
+					jxl.jpegLumaStep > 0 ? JpegQualityOfDcStep(jxl.jpegLumaStep) : 0;
+				result.chroma = std::max(NO_CHROMA, jxl.chroma);
+			}
+			else if (jxl.storage == TJxlQuality::Lossy && jxl.distance > 0 && jxl.upsampling <= 2)
+			{
+				// A picture stored at half its size, as cjxl does from
+				// distance 10 on, was coded at a quarter of the distance
+				// asked and a quarter more.
+				const double distance = jxl.upsampling == 2 ? 4 * jxl.distance - 1 : jxl.distance;
+				result.quality = std::max(1, int(JxlQuality(distance) + 0.5));
+				result.kind = jxl.exact && jxl.upsampling == 1 ? AD_JXL_DISTANCE : AD_JXL_DISTANCE_ABOUT;
+			}
 			return result;
 		}
 	}
@@ -397,8 +459,8 @@ namespace ad
 		case AD_IMAGE_AVIF:
 			result = Codec(type, data, size);
 			break;
-		case AD_IMAGE_JXL:  // can be lossless; telling needs the decoder
-			result.type = AD_COMPRESSION_LOSSY;
+		case AD_IMAGE_JXL:
+			result = Jxl(data, size);
 			break;
 		case AD_IMAGE_NONE:
 		case AD_IMAGE_UNDEFINE:

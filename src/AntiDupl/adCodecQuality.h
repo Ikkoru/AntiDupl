@@ -34,8 +34,9 @@ namespace ad
     // the quantiser in the file's headers, without decoding: a picture made
     // of tiles gives their mean, an animation its first picture. 1-100; 0
     // where the headers can't be followed. lossless: an AVIF file that
-    // loses nothing.
-    int GetCodecQuality(adImageType type, const unsigned char * data, size_t size, bool & lossless);
+    // loses nothing. kind: for a lossy AVIF, AD_AVIF_MATRIX and
+    // AD_AVIF_BLOCKS as its key frame's header has them; 0 otherwise.
+    int GetCodecQuality(adImageType type, const unsigned char * data, size_t size, bool & lossless, int & kind);
 }
 
 #endif//__adCodecQuality_h__

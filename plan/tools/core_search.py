@@ -44,8 +44,9 @@ SEARCH_DIR  folders to search (subfolders included), with compare-inside-one-
 --transformed      also search rotated and mirrored copies ("Search rotated
             and mirror image dupls")
 --images FILE      also write every image that is in a result, with the
-            core's type, size, blockiness, blurring, quality label and
-            a JPEG's chroma layout, as UTF-8 TSV
+            core's type, size, blockiness, blurring, quality label, a
+            JPEG's chroma layout, and the record's lossy trace, quality
+            number, codec kind and worth restored, as UTF-8 TSV
 --butteraugli-size N  longest side of the images Butteraugli compares
             (builds with T12 only; the build's default otherwise)
 --frame N   Ignore frame width in % (AntiDupl's 0 to 12; default 0)
@@ -276,7 +277,8 @@ def image_info(extra):
                     ("blockiness", ctypes.c_double), ("blurring", ctypes.c_double)] + \
                    [("compression", ctypes.c_int32), ("jpegQuality", ctypes.c_int32),
                     ("jpegQualityStandard", ctypes.c_int32), ("jpegTrace", ctypes.c_int32),
-                    ("jpegChroma", ctypes.c_int32), ("lossyTrace", ctypes.c_int32)][:extra] + \
+                    ("jpegChroma", ctypes.c_int32), ("lossyTrace", ctypes.c_int32),
+                    ("codecKind", ctypes.c_int32), ("restoredQuality", ctypes.c_int32)][:extra] + \
                    [("exifInfo", ExifInfoW)]
     return ImageInfoW
 
@@ -308,7 +310,9 @@ def result_layout(extra, tail):
 # the layout with four is tried before the one with five. Builds that look
 # for a lossy WebP or AVIF save in a lossless file's pixels have a sixth,
 # which makes an image's record longer: read with another layout, a pair's
-# second path is not where it is looked for.
+# second path is not where it is looked for. So do the two after it, what
+# a lossy AVIF's or JPEG XL's headers show beside the number and what a
+# JPEG is worth restored.
 # Builds with the explained score (T73) end a result with the pair's plain
 # difference, those with the peak reading (T78) with that after it, and
 # those with the tiles' reading (T56) with two more fields, each of which
@@ -319,7 +323,8 @@ def result_layout(extra, tail):
 COMPRESSION = {1: "lossy?", 3: "palette", 4: "lossless"}
 # The formats whose own quality the core reads, as the GUI names them.
 CODEC = {14: "WebP", 15: "HEIC", 16: "AVIF"}
-RESULT_LAYOUTS = (result_layout(6, 5), result_layout(6, 2), result_layout(4, 2), result_layout(5, 2), result_layout(4, 1), result_layout(5, 1),
+JXL = 17
+RESULT_LAYOUTS = (result_layout(8, 5), result_layout(6, 5), result_layout(6, 2), result_layout(4, 2), result_layout(5, 2), result_layout(4, 1), result_layout(5, 1),
                   result_layout(4, 0), result_layout(5, 0), result_layout(0, 0))
 CHROMA = {11: "4:4:4", 21: "4:2:2", 12: "4:4:0", 22: "4:2:0", 41: "4:1:1", 42: "4:1:0"}
 
@@ -762,19 +767,24 @@ def main():
                     print(f"  {images[path]}")
             if a.images:
                 with open(a.images, "w", encoding="utf-8", newline="\n") as f:
-                    f.write("path\ttype\twidth\theight\tblockiness\tblurring\tquality\tchroma\tlossy_trace\n")
+                    f.write("path\ttype\twidth\theight\tblockiness\tblurring\tquality\tchroma\tlossy_trace\tnumber\tkind\trestored\n")
                     for path in sorted(values):
                         i = values[path]
                         kind = IMAGE_TYPES[i.type] if 0 <= i.type < len(IMAGE_TYPES) else str(i.type)
                         # As the GUI shows it; empty for a build without the fields.
                         c = getattr(i, "compression", 0)
+                        codec_kind = getattr(i, "codecKind", 0)
                         q = (("q" if i.jpegQualityStandard else "~q") + str(i.jpegQuality)) if c == 2 \
+                            else (f"~q{i.jpegQuality} in JXL" if i.jpegQuality > 0 else "JPEG in JXL") if c == 1 and i.type == JXL and codec_kind == 3 \
+                            else f"JXL {'' if codec_kind == 1 else '~'}q{i.jpegQuality}" if c == 1 and i.type == JXL and i.jpegQuality > 0 \
                             else f"{CODEC[i.type]} q{i.jpegQuality}" if c == 1 and i.type in CODEC and i.jpegQuality > 0 \
                             else COMPRESSION.get(c, "")
                         if getattr(i, "jpegTrace", 0) > 0 and (c == 4 or i.jpegTrace <= i.jpegQuality - 5):
                             q = f"q{i.jpegTrace} in " + ("LL" if c == 4 else q)
                         elif c == 4 and getattr(i, "lossyTrace", 0) > 0:
                             q = "WebP in LL" if i.lossyTrace >= 316 else "WebP? in LL"
+                        if c == 2 and i.type == JXL:
+                            q += " in JXL"
                         # A JPEG's chroma layout; empty for another file,
                         # a JPEG that states none, a build without the field.
                         chroma = getattr(i, "jpegChroma", -1)
@@ -782,7 +792,10 @@ def main():
                         # The lossy trace as the record holds it; empty for
                         # a build without the field.
                         lossy = getattr(i, "lossyTrace", "")
-                        f.write(f"{path}\t{kind}\t{i.width}\t{i.height}\t{i.blockiness}\t{i.blurring}\t{q}\t{chroma}\t{lossy}\n")
+                        number = getattr(i, "jpegQuality", "")
+                        restored = getattr(i, "restoredQuality", "")
+                        f.write(f"{path}\t{kind}\t{i.width}\t{i.height}\t{i.blockiness}\t{i.blurring}\t{q}\t{chroma}\t{lossy}"
+                                f"\t{number}\t{getattr(i, 'codecKind', '')}\t{restored}\n")
     finally:
         core.adRelease(h)
     return 0

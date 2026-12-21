@@ -245,6 +245,18 @@ def flavour(r):
     return layout + (" shaped" if r["matrix"] != "" and r["varies"] == "1" else " blocks differ" if r["varies"] == "1" else "")
 
 
+KINDS = {0: "flat", 1: "matrix", 2: "blocks differ", 3: "shaped"}
+
+
+def kind(r):
+    """A lossy AVIF's kind as the core's record holds it (AntiDupl.h,
+    adCodecKind): 1 for a quantiser matrix, plus 2 where blocks may take a
+    quantiser of their own; 0 for another file."""
+    if r["format"] != "avif" or r["read"] != "1" or r["lossless"] == "1":
+        return 0
+    return (1 if r["matrix"] != "" else 0) + (2 if r["varies"] == "1" else 0)
+
+
 def measured(a, rows):
     with open(a.scores, encoding="utf-8") as f:
         scores = [r for r in csv.DictReader(f, delimiter="\t") if r["ssimulacra2"]]
@@ -289,6 +301,25 @@ def measured(a, rows):
         taken = f"{along(program[key[0]], own):.0f}" if key[0] in program else ""
         print(f"  {key[0]:5} {key[1]:9} {key[2]:9} {key[3]:8} {key[4]:20} {own:3g}  {span:18} {len(found):4}  "
               f"{tenth[0]:3.0f} / {statistics.median(equal):3.0f} / {tenth[8]:3.0f}   {per_set:34} {taken}")
+    # What the program compares AVIFs of different kinds by: per kind, the
+    # tools pooled, numbers within 3 of each other taken together.
+    pooled = {}
+    for r in rows:
+        if r["format"] == "avif" and r["path"] in by_path and r["own"] != "" and r["set"] + "/" + r["source"] in common["avif"]:
+            pooled.setdefault(kind(r), []).append((int(r["own"]), jpeg_equal(curves[r["set"] + "/" + r["source"]],
+                                                                              by_path[r["path"]])))
+    print("\nAVIF by kind, every tool together: the number read (lowest to highest), the files, the 4:4:4 JPEG "
+          "quality as close to the source (10th percentile / median / 90th)")
+    for k, found in sorted(pooled.items()):
+        found.sort()
+        start = 0
+        for i in range(1, len(found) + 1):
+            if i == len(found) or found[i][0] > found[start][0] + 3:
+                equal = sorted(e for _, e in found[start:i])
+                tenth = statistics.quantiles(equal, n=10) if len(equal) > 1 else [equal[0]] * 9
+                print(f"  {KINDS[k]:14} {found[start][0]:3} to {found[i - 1][0]:3}  {len(equal):4}  "
+                      f"{tenth[0]:3.0f} / {statistics.median(equal):3.0f} / {tenth[8]:3.0f}")
+                start = i
 
 
 def along(points, x):
@@ -375,7 +406,7 @@ def cases(a):
     """The table as compression_test's cases: what the core must say of
     each file if it reads as this reader does (the core's image type by
     the ending; lossy with the number, lossy without one where nothing
-    was read, or lossless)."""
+    was read, or lossless; and a lossy AVIF's kind)."""
     kinds = {".webp": 14, ".heic": 15, ".heif": 15, ".avif": 16}
     os.makedirs(a.folder, exist_ok=True)
     with open(a.table, encoding="utf-8") as f, open(os.path.join(a.folder, "cases.tsv"), "w", encoding="utf-8",
@@ -384,7 +415,8 @@ def cases(a):
         for r in csv.DictReader(f, delimiter="\t"):
             lossless = r["read"] == "1" and r["lossless"] == "1"
             quality = int(r["own"]) if r["read"] == "1" and not lossless and r["own"] != "" else 0
-            out.write(f"{r['path']}\t{kinds[os.path.splitext(r['path'])[1].lower()]}\t{4 if lossless else 1}\t{quality}\t0\n")
+            out.write(f"{r['path']}\t{kinds[os.path.splitext(r['path'])[1].lower()]}\t{4 if lossless else 1}\t{quality}\t0"
+                      f"\t{kind(r)}\n")
             count += 1
     print(count, "cases in", a.folder)
 

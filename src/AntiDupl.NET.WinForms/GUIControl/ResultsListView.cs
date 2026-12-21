@@ -58,6 +58,7 @@ namespace AntiDupl.NET.WinForms
             FileSize,
             FileTime,
             Quality,
+            Restore,
             Size
         }
 
@@ -88,6 +89,8 @@ namespace AntiDupl.NET.WinForms
             SecondFileTime,
             FirstQuality,
             SecondQuality,
+            FirstRestore,
+            SecondRestore,
             Size
         }
 
@@ -237,6 +240,8 @@ namespace AntiDupl.NET.WinForms
                 Columns[(int)ColumnsTypeVertical.FileSize].Name = s.ResultsListView_FileSize_Column_Text;
                 Columns[(int)ColumnsTypeVertical.FileTime].Name = s.ResultsListView_FileTime_Column_Text;
                 Columns[(int)ColumnsTypeVertical.Quality].Name = s.ResultsListView_Quality_Column_Text;
+                Columns[(int)ColumnsTypeVertical.Restore].Name = s.ResultsListView_Restore_Column_Text;
+                Columns[(int)ColumnsTypeVertical.Restore].ToolTipText = s.ResultsListView_Restore_Column_ToolTip_Text;
             }
             if (m_options.resultsOptions.viewMode == ResultsOptions.ViewMode.HorizontalPairTable)
             {
@@ -258,6 +263,10 @@ namespace AntiDupl.NET.WinForms
                 Columns[(int)ColumnsTypeHorizontal.SecondFileTime].Name = s.ResultsListView_SecondFileTime_Column_Text;
                 Columns[(int)ColumnsTypeHorizontal.FirstQuality].Name = s.ResultsListView_FirstQuality_Column_Text;
                 Columns[(int)ColumnsTypeHorizontal.SecondQuality].Name = s.ResultsListView_SecondQuality_Column_Text;
+                Columns[(int)ColumnsTypeHorizontal.FirstRestore].Name = s.ResultsListView_FirstRestore_Column_Text;
+                Columns[(int)ColumnsTypeHorizontal.FirstRestore].ToolTipText = s.ResultsListView_Restore_Column_ToolTip_Text;
+                Columns[(int)ColumnsTypeHorizontal.SecondRestore].Name = s.ResultsListView_SecondRestore_Column_Text;
+                Columns[(int)ColumnsTypeHorizontal.SecondRestore].ToolTipText = s.ResultsListView_Restore_Column_ToolTip_Text;
             }
 
             m_mainSplitContainer.UpdateResults();
@@ -721,6 +730,9 @@ namespace AntiDupl.NET.WinForms
                     case ColumnsTypeVertical.Quality:
                         sortType = CoreDll.SortType.BySortedQuality;
                         break;
+                    case ColumnsTypeVertical.Restore:
+                        sortType = CoreDll.SortType.BySortedRestore;
+                        break;
                     case ColumnsTypeVertical.FileSize:
                         sortType = CoreDll.SortType.BySortedSize;
                         break;
@@ -805,16 +817,21 @@ namespace AntiDupl.NET.WinForms
                     case ColumnsTypeHorizontal.SecondQuality:
                         sortType = CoreDll.SortType.BySecondQuality;
                         break;
+                    case ColumnsTypeHorizontal.FirstRestore:
+                        sortType = CoreDll.SortType.ByFirstRestore;
+                        break;
+                    case ColumnsTypeHorizontal.SecondRestore:
+                        sortType = CoreDll.SortType.BySecondRestore;
+                        break;
                     case ColumnsTypeHorizontal.SecondFileTime:
                         sortType = CoreDll.SortType.BySecondTime;
                         break;
                 }
             }
 
-            // A Quality column's first click puts the best first, as one looks
-            // for the copy to keep; every other column starts ascending.
-            bool descendingFirst = sortType == CoreDll.SortType.BySortedQuality ||
-                sortType == CoreDll.SortType.ByFirstQuality || sortType == CoreDll.SortType.BySecondQuality;
+            // A Quality or Restore column's first click puts the best first, as
+            // one looks for the copy to keep; every other column starts ascending.
+            bool descendingFirst = sortType >= CoreDll.SortType.BySortedQuality && sortType <= CoreDll.SortType.BySecondRestore;
             ListSortDirection direction = ListSortDirection.Ascending;
             switch (dataGridViewColumn.HeaderCell.SortGlyphDirection)
             {
