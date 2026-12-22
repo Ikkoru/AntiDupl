@@ -162,7 +162,7 @@ The measured crops above saved again with what the first set lacked (`plan/tools
 
 **A subsampled file's own worth**, the second model of the estimate, fitted on files of every layout and encoder (pictures left out; `Research\results\lower-quality\own-worth-layouts-encoders.txt` in the workspace): within 0.9 for half the 4:2:2 and 4:4:0 files and 5.3 or more off for one in ten, where the fixed 3 points are 2.3 and 9.2 (the bare number 2.8 and 12.1); 4:1:1 3.0 against 6.0 with the fixed 6 points; 4:2:0 files of mozjpeg, jpegli and ffmpeg 3.0 to 3.9 against 4.3 to 6.1. So the core gives it for every layout with a half or a quarter of the colour samples. A fit with the first batch measured (SwinIR's lead filled in where it was not run) gives 0.8 and 0.9 for 4:2:2 and 4:4:0, and 1.3 for the 4:2:0 libjpeg-turbo files (1.2 before).
 
-**The worth restored on these files.** The tables the program carries, tested on the first batch's files they never saw: real programs' tables 1.2 median, libjpeg-turbo's other layouts 3.2, ffmpeg 5.2, mozjpeg 8.0, jpegli 10.8, guetzli 13.8. Fitted with them: 1.1, 3.3, 4.3, 5.0, 6.3 and 10.6, and 2.9 for the first set's libjpeg-turbo files (2.8 before). The tables are to be refitted once the second batch is measured.
+**The worth restored on these files.** The tables the program carries, tested on the first batch's files they never saw: real programs' tables 1.2 median, libjpeg-turbo's other layouts 3.2, ffmpeg 5.2, mozjpeg 8.0, jpegli 10.8, guetzli 13.8. Fitted with them: 1.1, 3.3, 4.3, 5.0, 6.3 and 10.6, and 2.9 for the first set's libjpeg-turbo files (2.8 before). The tables are yet to be refitted with both batches.
 
 **Tried and left out:**
 
