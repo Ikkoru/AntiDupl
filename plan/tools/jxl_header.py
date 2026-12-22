@@ -22,16 +22,26 @@ decoder in this file (libjxl's `dec_ans.cc`, `dec_huffman.cc`,
 `dec_context_map.cc`), only to find where they end, and lists what it
 decoded in `entropy_decoded`.
 
+With the entropy decoder it also reads, of the frame it describes when
+that is modular, the tree at the start of each section's stream and the
+transforms (libjxl's `dec_ma.cc`, `encoding.h`, `transform.h`): a tree
+that divides values, or a palette of differences, is how a modular frame
+loses data, and nothing before them in the file shows it.
+
 From what was read, `storage` says lossless, lossy or a recompressed
-JPEG; for a lossy VarDCT frame `distance` is the distance the encoder was
-asked for, worked back from the quantiser, and for a recompressed JPEG
-`jpeg_quality` is the range of libjpeg qualities its DC steps fit.
+JPEG; for a lossy frame `distance` is the distance the encoder was asked
+for, worked back from a VarDCT frame's quantiser or from the numbers a
+modular frame's trees multiply by, and for a recompressed JPEG
+`jpeg_quality` is the range of libjpeg qualities its DC steps fit. The
+distance is libjxl's scale for XYB pictures: a frame without XYB, or one
+no libjxl would have written, gets none, and `no_distance` says which.
 
 As a program: `jxl_header.py [--headers-only] FILE...` prints one
 tab-separated line per file, with the entropy decoder on unless
 `--headers-only` is given.
 """
 
+import math
 import struct
 import sys
 
@@ -95,17 +105,19 @@ def unpack_signed(u):
 
 
 class BitReader:
-    """Reads bit fields, least significant bit first, from a bytes object."""
+    """Reads bit fields, least significant bit first, from a bytes object,
+    from byte `byte_pos` up to byte `byte_end`, or to the last."""
 
-    def __init__(self, data, byte_pos=0):
+    def __init__(self, data, byte_pos=0, byte_end=None):
         self.data = data
         self.pos = byte_pos * 8
+        self.end = (len(data) if byte_end is None else byte_end) * 8
 
     def bits(self, count):
         if count == 0:
             return 0
         end = self.pos + count
-        if end > len(self.data) * 8:
+        if end > self.end:
             raise Stop("data ends inside a header")
         first = self.pos >> 3
         chunk = self.data[first:(end + 7) >> 3]
@@ -122,7 +134,7 @@ class BitReader:
 
     def skip(self, count):
         self.pos += count
-        if self.pos > len(self.data) * 8:
+        if self.pos > self.end:
             raise Stop("data ends inside a header")
 
     def bool(self):
@@ -168,7 +180,7 @@ class BitReader:
         """Skip the fields a later format version appended to a bundle."""
         present = self.u64()
         total = sum(self.u64() for _ in range(bin(present).count("1")))
-        if self.pos + total > len(self.data) * 8:
+        if self.pos + total > self.end:
             raise Stop("data ends inside a header")
         self.pos += total
 
@@ -586,7 +598,9 @@ class EntropyStream:
     hybrid integers, and optionally LZ77 copies of earlier values.
     """
 
-    def __init__(self, br, num_contexts):
+    def __init__(self, br, num_contexts, start=True):
+        """`start` False reads the distributions only: the stream's values
+        come after other data, and are not read here."""
         self.br = br
         self.lz77 = br.bool()
         if self.lz77:
@@ -614,7 +628,8 @@ class EntropyStream:
             self.tables = [AliasTable(read_ans_histogram(br),
                                       log_alphabet_size)
                            for _ in range(clusters)]
-            self.state = br.bits(32)
+            if start:
+                self.state = br.bits(32)
         self.history = []
         self.to_copy = 0
         self.copy_pos = 0
@@ -1128,11 +1143,161 @@ def count_sections(frame):
     return 2 + lf_groups + groups * passes
 
 
+# The contexts of a modular tree's entropy-coded stream (libjxl's
+# MATreeContext). libjxl bounds a tree by the samples it codes; the reader
+# allows a frame's trees together TREE_NODES_FREE nodes a section and one
+# per sample, at most TREE_MAX_NODES, which no tree libjxl accepts exceeds.
+(TREE_SPLIT_VALUE, TREE_PROPERTY, TREE_PREDICTOR, TREE_OFFSET,
+ TREE_MULTIPLIER_LOG, TREE_MULTIPLIER_BITS, TREE_CONTEXTS) = range(7)
+TREE_MAX_NODES = 1 << 22
+TREE_NODES_FREE = 1024
+# The properties a tree splits on to treat channels differently: the
+# channel's index and the stream's.
+TREE_CHANNEL_PROPERTIES = frozenset((0, 1))
+
+MODULAR_TRANSFORMS = ("rct", "palette", "squeeze")
+TRANSFORM_BEGIN = (bits_offset(3), bits_offset(6, 8), bits_offset(10, 72),
+                   bits_offset(13, 1096))
+
+
+def read_modular_tree(br, found, distributions=True):
+    """Decode a modular tree; return the largest number a leaf multiplies
+    its values by. With `distributions` its leaves' distributions are
+    passed over too, to where the data after them starts.
+    `found["nodes_left"]` is how many nodes the frame's trees may still
+    have: without it a damaged tree could be read without end."""
+    stream = EntropyStream(br, TREE_CONTEXTS)
+    multiplier = 1
+    waiting = 1
+    leaves = 0
+    while waiting:
+        waiting -= 1
+        found["nodes_left"] -= 1
+        if found["nodes_left"] < 0:
+            raise Stop("modular tree too large")
+        split = stream.read(TREE_PROPERTY)
+        if split > 256:
+            raise Stop("invalid modular tree")
+        if split:
+            found["properties"].add(split - 1)
+            stream.read(TREE_SPLIT_VALUE)
+            waiting += 2
+            continue
+        found["predictors"].add(stream.read(TREE_PREDICTOR))
+        stream.read(TREE_OFFSET)
+        log = stream.read(TREE_MULTIPLIER_LOG)
+        if log >= 31:
+            raise Stop("invalid modular tree")
+        low_bits = stream.read(TREE_MULTIPLIER_BITS)
+        if low_bits >= (1 << (31 - log)) - 1:
+            raise Stop("invalid modular tree")
+        multiplier = max(multiplier, (low_bits + 1) << log)
+        leaves += 1
+    stream.finish()
+    if distributions:
+        # the values they code come after the stream's header
+        EntropyStream(br, leaves, start=False)
+    return multiplier
+
+
+def read_modular_stream(br, frame):
+    """Read the start of one modular stream: its header with the
+    transforms, and its own tree when it does not use the frame's.
+
+    Adds to `frame["modular"]`: `multiplier`, the largest number a leaf of
+    any tree read multiplies its values by; `transforms`, the names of
+    those met; `delta_palette`, whether a palette has entries that are
+    differences from a predicted colour, or names a predictor for such.
+    """
+    found = frame["modular"]
+    own_tree = not br.bool()
+    if not br.bool():                   # weighted predictor parameters
+        br.skip(7 * 5 + 4 * 4)
+    for _ in range(br.u32(val(0), val(1), bits_offset(4, 2),
+                          bits_offset(8, 18))):
+        kind = br.bits(2)
+        if kind >= len(MODULAR_TRANSFORMS):
+            raise Stop("invalid modular transform")
+        name = MODULAR_TRANSFORMS[kind]
+        if name not in found["transforms"]:
+            found["transforms"].append(name)
+        if name != "squeeze":
+            br.u32(*TRANSFORM_BEGIN)    # first channel
+        if name == "rct":
+            br.u32(val(6), bits_offset(2), bits_offset(4, 2),
+                   bits_offset(6, 10))
+        elif name == "palette":
+            br.u32(val(1), val(3), val(4), bits_offset(13, 1))  # channels
+            br.u32(bits_offset(8), bits_offset(10, 256),
+                   bits_offset(12, 1280), bits_offset(16, 5376))  # colours
+            deltas = br.u32(val(0), bits_offset(8, 1), bits_offset(10, 257),
+                            bits_offset(16, 1281))
+            # the predictor serves only entries that are differences,
+            # the built-in ones included, which no count shows
+            predictor = br.bits(4)
+            if deltas or predictor:
+                found["delta_palette"] = True
+        else:
+            for _ in range(br.u32(val(0), bits_offset(4, 1),
+                                  bits_offset(6, 9), bits_offset(8, 41))):
+                br.skip(2)              # horizontal, in place
+                br.u32(*TRANSFORM_BEGIN)
+                br.u32(val(1), val(2), val(3), bits_offset(4, 4))
+    # a stream without channels ends with its header, but for padding;
+    # nothing that is read follows a stream's own tree, so its leaves'
+    # distributions, most of the work, are left alone
+    if own_tree and br.end - br.pos >= 8:
+        found["multiplier"] = max(found["multiplier"],
+                                  read_modular_tree(br, found, False))
+        found["own_trees"] += 1
+
+
+def read_modular(sections, frame, info):
+    """Read what a modular frame's trees and transforms show of loss, into
+    `frame["modular"]` (read_modular_stream); `sections` are (reader,
+    size) of the frame's sections that hold modular streams: first
+    LfGlobal, its reader standing at GlobalModular.
+
+    A multiplier over 1 means values were divided before coding, which is
+    how libjxl's modular mode loses data on purpose; a palette of
+    differences is its lossy palette. Its lossless modes write neither.
+    At its fastest efforts libjxl divides the values and writes a tree
+    that is the same for every picture, without multipliers; `properties`
+    and `predictors`, what the trees split on and predict with, show such
+    a tree.
+
+    GlobalModular starts with the tree all groups share, when the frame
+    has one, then the stream of the channels no larger than a group.
+    Every other section of a modular frame is one stream, or empty.
+    """
+    samples = frame["width"] * frame["height"] * (
+        3 + len(info["extra_channels"]))
+    found = frame["modular"] = {
+        "tree": False, "multiplier": 1, "transforms": [],
+        "delta_palette": False, "own_trees": 0, "checked": False,
+        "predictors": set(), "properties": set(),
+        "nodes_left": min(TREE_MAX_NODES,
+                          TREE_NODES_FREE * len(sections) + samples)}
+    for index, (br, size) in enumerate(sections):
+        if index == 0:
+            found["tree"] = br.bool()
+            if found["tree"]:
+                found["multiplier"] = read_modular_tree(br, found)
+        elif size == 0:
+            continue
+        read_modular_stream(br, frame)
+    note_decoded(info, "modular_trees")
+    found["checked"] = True
+
+
 def read_lf_global(data, start, size, frame, info, entropy):
-    """Read the quantiser from the start of a VarDCT frame's LfGlobal.
+    """Read the start of a frame's LfGlobal, up to a VarDCT frame's
+    quantiser; return the reader, which for a modular frame then stands at
+    GlobalModular.
 
     LfGlobal holds, in this order: patches, splines, noise parameters, the
-    LF channel dequantisation weights, then the quantiser.
+    LF channel dequantisation weights, then a VarDCT frame's quantiser
+    (and more of it), then GlobalModular.
     """
     flags = frame["flags"]
     br = BitReader(data[:start + size], start)
@@ -1150,20 +1315,25 @@ def read_lf_global(data, start, size, frame, info, entropy):
         frame["noise"] = [br.bits(10) / 1024 for _ in range(8)]
     if not br.bool():
         frame["lf_dequant"] = [br.f16() / 128 for _ in range(3)]
+    if frame["encoding"] != "vardct":
+        return br
     frame["global_scale"] = br.u32(bits_offset(11, 1), bits_offset(11, 2049),
                                    bits_offset(12, 4097),
                                    bits_offset(16, 8193))
     frame["quant_dc"] = br.u32(val(16), bits_offset(5, 1), bits_offset(8, 1),
                                bits_offset(16, 1))
     frame["quantiser_end"] = br.byte_pos() + 1
+    return br
 
 
-def read_frame(data, pos, info, width, height, entropy):
+def read_frame(data, pos, info, width, height, entropy, trees=False):
     """Read one frame's header and TOC; return (frame, end of the frame).
 
-    For a VarDCT frame the quantiser is read too. A reason the quantiser
-    or the frame's end cannot be had is left in `frame["stopped"]`; the end
-    is then None when the TOC could not be read.
+    For a VarDCT frame the quantiser is read too; for a modular frame that
+    is shown, with `trees`, its trees and transforms, which takes the
+    entropy decoder. A reason one of these or the frame's end cannot be
+    had is left in `frame["stopped"]`; the end is then None when the TOC
+    could not be read.
     """
     br = BitReader(data, pos)
     frame = read_frame_header(br, info, width, height)
@@ -1172,12 +1342,12 @@ def read_frame(data, pos, info, width, height, entropy):
     if entries > 65536:
         raise Stop("too many TOC entries")
     frame["toc_permuted"] = br.bool()
-    first = 0                   # place of LfGlobal among the stored sections
+    places = list(range(entries))   # of each section among those stored
     if frame["toc_permuted"]:
         if not entropy:
             frame["stopped"] = "permuted TOC"
             return frame, None
-        first = read_toc_permutation(br, entries)[0]
+        places = read_toc_permutation(br, entries)
         note_decoded(info, "toc_permutation")
     br.to_byte_boundary()
     sizes = [br.u32(*TOC_SIZE) for _ in range(entries)]
@@ -1186,10 +1356,22 @@ def read_frame(data, pos, info, width, height, entropy):
     end = start + sum(sizes)
     frame["sections_start"] = start
     frame["sections_size"] = sum(sizes)
-    if frame["encoding"] == "vardct" and end <= len(data):
+    trees = trees and frame["type"] in (REGULAR, SKIP_PROGRESSIVE)
+    if (frame["encoding"] == "vardct" or trees) and end <= len(data):
+        offsets = [start]
+        for size in sizes:
+            offsets.append(offsets[-1] + size)
         try:
-            read_lf_global(data, start + sum(sizes[:first]), sizes[first],
-                           frame, info, entropy)
+            lf_global = read_lf_global(data, offsets[places[0]],
+                                       sizes[places[0]], frame, info, entropy)
+            if frame["encoding"] != "vardct":
+                # HfGlobal, after the LF groups, holds no modular stream
+                sections = [(lf_global, sizes[places[0]])] + [
+                    (BitReader(data, offsets[place],
+                               offsets[place] + sizes[place]), sizes[place])
+                    for index, place in enumerate(places)
+                    if index and index != 1 + frame["lf_groups"]]
+                read_modular(sections, frame, info)
         except Stop as stop:
             frame["stopped"] = str(stop)
     return frame, end
@@ -1228,8 +1410,11 @@ def read_codestream(data, info, entropy):
     count = 0
     shown = None
     while True:
+        # only the frame that is described needs its trees read, and a
+        # modular frame's trees are entropy-coded from their first bit
         frame, end = read_frame(data, pos, info, info["width"],
-                                info["height"], entropy)
+                                info["height"], entropy,
+                                entropy and shown is None)
         count += 1
         if shown is None:
             if frame["type"] in (REGULAR, SKIP_PROGRESSIVE):
@@ -1267,6 +1452,7 @@ def publish_frame(frame, info, skipped):
     info["do_ycbcr"] = frame["do_ycbcr"]
     info["subsampling"] = frame["subsampling"]
     info["upsampling"] = frame["upsampling"]
+    info["extra_channel_upsampling"] = frame["extra_channel_upsampling"]
     info["passes"] = frame["passes"]["num_passes"]
     info["frame_size"] = (frame["width"], frame["height"])
     info["groups"] = frame["groups"]
@@ -1280,7 +1466,7 @@ def publish_frame(frame, info, skipped):
     else:
         info["group_size_shift"] = frame["group_size_shift"]
     for key in ("patches", "splines", "noise", "lf_dequant", "global_scale",
-                "quant_dc", "quantiser_end"):
+                "quant_dc", "quantiser_end", "modular"):
         if key in frame:
             info[key] = frame[key]
 
@@ -1293,7 +1479,8 @@ def publish_frame(frame, info, skipped):
 # enc_adaptive_quantization.cc): numerator / effective distance, where the
 # effective distance is knee * (distance / knee) ** power, kept between
 # half the distance and the distance. Three sets of (numerator, knee,
-# power) are known, named after the first libjxl version seen using each.
+# power) are known, named after the libjxl version whose files first
+# showed each ("0.10" is in the sources from 0.9 on).
 LF_CURVES = {
     "0.7": (1.12, 2.9, 0.57),
     "0.8": (1.1, 1.5, 0.66),
@@ -1301,19 +1488,64 @@ LF_CURVES = {
 }
 LF_QUANT_MAX = 50.0
 
-# With the "0.10" curve the encoder also sets global_scale from the distance
-# alone, int(numerator / distance), unless it searches for the best
-# quantisation (effort 8 and up). The numerator is 65536 * 0.39 / 5 at
-# efforts 5 to 7 and 65536 * 0.79 / 5 below, and global_scale is capped at
-# 6553.6 * the LF quantiser.
+# Which curve an encoder used is not stored. What else libjxl writes for a
+# distance narrows it down; by generation, from the sources of 0.6.1,
+# 0.7.0, 0.8.2, 0.9.2, 0.10.2, 0.11.2, 0.12.0 and 0.13.0 (quantizer.cc,
+# enc_frame.cc) and checked on files of each:
+#
+#   cap        global_scale is at most cap * the LF quantiser, so quant_dc
+#              is 65536 / cap or more, and exactly that where the cap holds
+#              (always below effort 5, often above);
+#   first, steps, more
+#              x_qm_scale is `first` plus one for each step the distance is
+#              past; with `more` the picture's content can raise it;
+#   low_x_qm   x_qm_scale 3 below distance 0.299 whatever the steps say;
+#   lf_frame   from LF_FRAME_DISTANCE on, a full-size picture's LF is coded
+#              in a frame of its own unasked: True at every effort, "slow"
+#              from effort 4 up.
+GENERATIONS = (
+    {"name": "0.6", "curve": "0.7", "cap": 4096.0, "first": 1,
+     "steps": (0.65, 1.25, 9.0), "more": False, "low_x_qm": False,
+     "lf_frame": True},
+    {"name": "0.7", "curve": "0.7", "cap": 4096.0 * 1.6, "first": 2,
+     "steps": (1.25, 9.0), "more": False, "low_x_qm": True,
+     "lf_frame": "slow"},
+    {"name": "0.8", "curve": "0.8", "cap": 4096.0 * 1.6, "first": 2,
+     "steps": (1.25, 9.0), "more": False, "low_x_qm": True,
+     "lf_frame": False},
+    {"name": "0.9", "curve": "0.10", "cap": 4096.0 * 1.6, "first": 2,
+     "steps": (1.25, 7.0, 15.0, 24.0), "more": True, "low_x_qm": False,
+     "lf_frame": False},
+    {"name": "0.11", "curve": "0.10", "cap": 4096.0 * 1.6, "first": 3,
+     "steps": (2.5, 5.5, 9.5), "more": True, "low_x_qm": False,
+     "lf_frame": False},
+)
+LOW_X_QM_DISTANCE = 0.299
+LF_FRAME_DISTANCE = 4.5
+
+# Every libjxl since 0.6 picks the number of edge-preserving filter passes
+# from the distance: one more at each of these, unless the caller sets the
+# passes or asks for faster decoding. For a picture stored at half size it
+# is the distance of the half-size picture, as the quantiser's is.
+EPF_STEPS = (0.7, 1.5, 4.0)
+
+# Where libjxl does not search for the best quantisation, global_scale is
+# int(numerator / distance), unless the cap holds: 65536 * 0.39 / 5 at
+# efforts 5 to 7 from libjxl 0.10 on, 65536 * 0.79 / 5 below effort 5 from
+# 0.7 on.
 GLOBAL_SCALE_NUMERATOR = 65536 * 0.39 / 5
 GLOBAL_SCALE_NUMERATOR_FAST = 65536 * 0.79 / 5
-GLOBAL_SCALE_CAP = 4096 * 1.6
 GLOBAL_SCALE_MAX = 32768
 
-# quant_dc is a rounded integer of at least 10, which leaves the LF
-# quantiser known to 5 % and, through the "0.10" curve, the distance to 6 %.
-LF_DISTANCE_SLACK = 1.06
+# The settings people ask for are round: a distance that is a multiple of
+# ROUND_STEPS' step for its size, or the distance of a whole quality. The
+# roundest are a multiple of ROUNDEST_STEP, a quality that is a multiple
+# of ROUNDEST_QUALITY, and any quality from ROUNDEST_FROM_QUALITY up.
+ROUND_STEPS = ((1.0, 0.05), (5.0, 0.1), (10.0, 0.5), (1e9, 1.0))
+ROUNDEST_STEP = 0.5
+ROUNDEST_QUALITY = 5
+ROUNDEST_FROM_QUALITY = 90
+ROUND_SLACK = 1e-5
 
 
 def lf_quant(distance, curve):
@@ -1338,77 +1570,321 @@ def stored_quant_dc(quant, global_scale):
     return min(int(quant * 65536 / global_scale + 0.5), 65536)
 
 
-def global_scale_distance(global_scale, quant_dc, numerator):
-    """The distance, if global_scale is int(numerator / distance) and
-    quant_dc is what the "0.10" curve stores for that distance; else None."""
+def distance_of_quality(quality):
+    """cjxl's distance for a --quality (JxlEncoderDistanceFromQuality)."""
+    if quality >= 100:
+        return 0.0
+    if quality >= 30:
+        return 0.1 + (100 - quality) * 0.09
+    return 53 / 3000 * quality * quality - 23 / 20 * quality + 25
+
+
+def distance_of_low_quality_before_0_9(quality):
+    """cjxl's distance for a --quality below 30 before libjxl 0.9."""
+    return 6.4 + 2.5 ** ((30 - quality) / 5) / 6.25
+
+
+def round_settings(low, high):
+    """The round settings between two distances, as {distance: rank}, rank
+    0 for the roundest. Empty when there is none, or when the distances
+    are far enough apart to hold two multiples of their step."""
+    found = {}
+
+    def add(distance, roundest):
+        key = round(distance, 6)
+        found[key] = min(found.get(key, 1), 0 if roundest else 1)
+
+    step = next(step for limit, step in ROUND_STEPS if low < limit)
+    multiple = math.ceil(low / step - 1e-9) * step
+    if multiple <= high:
+        if multiple + step <= high:
+            return {}
+        halves = multiple / ROUNDEST_STEP
+        add(multiple, abs(halves - round(halves)) < 1e-6)
+    for formula, first, last in (
+            (distance_of_quality, 1, 99),
+            (distance_of_low_quality_before_0_9, 1, 29)):
+        for quality in range(first, last + 1):
+            distance = formula(quality)
+            if low <= distance <= high:
+                add(distance, quality % ROUNDEST_QUALITY == 0
+                    or quality >= ROUNDEST_FROM_QUALITY)
+    return found
+
+
+def round_setting(low, high):
+    """The roundest setting between two distances; None when there is none
+    or two are as round."""
+    found = round_settings(low, high)
+    if not found:
+        return None
+    best = min(found.values())
+    roundest = [distance for distance, rank in found.items() if rank == best]
+    return roundest[0] if len(roundest) == 1 else None
+
+
+def round_rank(distance):
+    """0 for the roundest settings, 1 for the others."""
+    return min(round_settings(distance * (1 - ROUND_SLACK),
+                              distance * (1 + ROUND_SLACK)).values(),
+               default=1)
+
+
+def x_qm_ranges(generation, x_qm_scale):
+    """The distances (low, high) for which a generation stores this
+    x_qm_scale, as a list of ranges; empty when it never does."""
+    steps = (0.0,) + generation["steps"] + (float("inf"),)
+    index = x_qm_scale - generation["first"]
+    if generation["more"]:
+        return [(0.0, steps[min(index, len(steps) - 2) + 1])] \
+            if index >= 0 else []
+    ranges = []
+    if 0 <= index < len(steps) - 1:
+        low, high = steps[index], steps[index + 1]
+        if generation["low_x_qm"]:
+            low = max(low, LOW_X_QM_DISTANCE)
+        if low < high:
+            ranges.append((low, high))
+    if generation["low_x_qm"] and x_qm_scale == 3:
+        ranges.append((0.0, LOW_X_QM_DISTANCE))
+    return ranges
+
+
+def epf_range(epf_iters):
+    """The distances for which libjxl picks this many filter passes."""
+    steps = (0.0,) + EPF_STEPS + (float("inf"),)
+    return steps[epf_iters], steps[epf_iters + 1]
+
+
+def generation_fit(generation, global_scale, quant_dc, x_qm_scale,
+                   epf_iters, lf_frame):
+    """How a generation could have written these values: None, or
+    (low, distance, high, setting, share), the distances its curve gives
+    for the LF quantisers that round to quant_dc, cut down to those the
+    generation writes this x_qm_scale and these filter passes for; `share`
+    is how much of them is left after the cut, 1 for all.
+
+    `setting` is None unless quant_dc is the generation's smallest, as it
+    is where the cap holds: then global_scale = int(cap * LF quantiser)
+    gives the distance closely, and `setting` is the round setting it
+    fits, or 0 when it fits none.
+
+    `epf_iters` None leaves the filter passes out; `lf_frame` None says
+    the frame cannot show whether the generation would have made one.
+    """
+    cap = generation["cap"]
+    curve = generation["curve"]
+    least = int(65536 / cap + 0.5)
+    if quant_dc < least:
+        return None
+    # quant_dc = int(quant * 65536 / global_scale + 0.5), and the cap
+    # keeps quant * cap >= global_scale
+    quant_low = max(global_scale * (quant_dc - 0.5) / 65536,
+                    global_scale / cap)
+    quant_high = global_scale * (quant_dc + 0.5) / 65536
+    if quant_low >= quant_high:
+        return None
+    low = distance_of_lf_quant(quant_high, curve)
+    high = distance_of_lf_quant(quant_low, curve)
+    centre = distance_of_lf_quant(global_scale * quant_dc / 65536, curve)
+    capped = None
+    if quant_dc == least:
+        capped = (distance_of_lf_quant((global_scale + 1) / cap, curve),
+                  distance_of_lf_quant(global_scale / cap, curve))
+    best = None
+    for range_low, range_high in x_qm_ranges(generation, x_qm_scale):
+        if epf_iters is not None:
+            epf_low, epf_high = epf_range(epf_iters)
+            range_low, range_high = (max(range_low, epf_low),
+                                     min(range_high, epf_high))
+        fit_low, fit_high = max(low, range_low), min(high, range_high)
+        if fit_low > fit_high:
+            continue
+        # without the frame the file is this generation's only below
+        # effort 4, where the cap holds or global_scale tells the distance
+        if generation["lf_frame"] and lf_frame is False \
+                and fit_low >= LF_FRAME_DISTANCE \
+                and not (capped and generation["lf_frame"] == "slow"):
+            continue
+        setting = None
+        if capped:
+            setting = round_setting(
+                max(capped[0] * (1 - ROUND_SLACK), fit_low),
+                min(capped[1] * (1 + ROUND_SLACK), fit_high)) or 0
+        share = math.log(fit_high / fit_low) / math.log(high / low)
+        fit = (fit_low, min(max(centre, fit_low), fit_high), fit_high,
+               setting, share)
+        if best is None or (setting and not best[3]) \
+                or (bool(setting) == bool(best[3]) and share > best[4]):
+            best = fit
+    return best
+
+
+def global_scale_distance(global_scale, quant_dc, numerator, generation,
+                          x_qm_scale, epf_iters):
+    """The distance, if global_scale is int(numerator / distance), below
+    the generation's cap, and quant_dc, x_qm_scale and the filter passes
+    are what the generation stores for that distance; else None."""
     if global_scale >= GLOBAL_SCALE_MAX:
         return None
+    curve = generation["curve"]
     low = numerator / (global_scale + 1)
     high = numerator / global_scale
-    if global_scale > GLOBAL_SCALE_CAP * lf_quant(low, "0.10"):
+    if global_scale > generation["cap"] * lf_quant(low, curve):
         return None
-    if (stored_quant_dc(lf_quant(high, "0.10"), global_scale) <= quant_dc
-            <= stored_quant_dc(lf_quant(low, "0.10"), global_scale)):
-        return numerator / (global_scale + 0.5)
-    return None
+    if not (stored_quant_dc(lf_quant(high, curve), global_scale) <= quant_dc
+            <= stored_quant_dc(lf_quant(low, curve), global_scale)):
+        return None
+    if not any(a <= high and low <= b
+               for a, b in x_qm_ranges(generation, x_qm_scale)):
+        return None
+    if epf_iters is not None:
+        epf_low, epf_high = epf_range(epf_iters)
+        if high < epf_low or low >= epf_high:
+            return None
+    return numerator / (global_scale + 0.5)
 
 
-def distance_candidates(global_scale, quant_dc, x_qm_scale, lf_frame=False):
+def distance_candidates(global_scale, quant_dc, x_qm_scale, lf_frame=False,
+                        epf_iters=None):
     """The distance the encoder was asked for, under each reading the
-    stored values fit: {"global_scale": distance} when global_scale tells
-    it, else {curve: distance} for one or more of LF_CURVES.
+    stored values fit, as {reading: (low, distance, high, weight)}; empty
+    when none fits, which no libjxl file is known to do.
 
-    The LF quantiser a file stores is global_scale * quant_dc / 65536; a
-    curve read backwards turns it into a distance. Which curve the encoder
-    used is not stored. What tells them apart, as seen in files of cjxl
-    0.7.0, 0.8.2, 0.10.2 to 0.10.4, 0.11.2 and 0.12.0:
+    * {"global_scale": ...} when global_scale tells it: it is
+      int(numerator / distance) for the numerator of efforts 5 to 7, or
+      for that of the efforts below where that gives a round setting and
+      no capped reading gives another;
+    * "global_scale" and curves of the generations before 0.9, when the
+      first form holds for a distance that is not a round setting and
+      those generations fit too: their search for the best quantisation
+      leaves such a global_scale by chance, and the two cannot be told
+      apart;
+    * {"cap <curve>": ...} when the cap holds and, of the readings that
+      pin the distance down, one alone gives a round setting, or one
+      rounder than the others': that one;
+    * else one entry per LF curve that a generation of GENERATIONS could
+      have used: the LF quantiser a file stores is global_scale *
+      quant_dc / 65536, and a curve read backwards turns it into a
+      distance. `weight` adds up the generations' shares: one that fits
+      only at the edge of what quant_dc's rounding allows counts little.
 
-    * "0.7" always stores quant_dc 16, and codes the LF in a frame of its
-      own (`lf_frame`) at distance 5;
-    * "0.7" and "0.8" store x_qm_scale 2 at distance 1 and 3 at distance
-      2.5 and 5;
-    * "0.10" from libjxl 0.11 on stores x_qm_scale 3 or more, and 4 or
-      more past distance 2.5.
+    `epf_iters` is the frame's number of filter passes; where no reading
+    fits them (the caller of the encoder set them) they are left out.
+    `lf_frame` says whether the LF is coded in a frame of its own, None
+    for a picture stored smaller, which never has one.
     """
-    distance = global_scale_distance(global_scale, quant_dc,
-                                     GLOBAL_SCALE_NUMERATOR)
-    if distance is None and x_qm_scale >= 4:
-        distance = global_scale_distance(global_scale, quant_dc,
-                                         GLOBAL_SCALE_NUMERATOR_FAST)
-    if distance is not None:
-        return {"global_scale": distance}
-    stored = global_scale * quant_dc / 65536
-    by_curve = {curve: distance_of_lf_quant(stored, curve)
-                for curve in LF_CURVES}
-
-    def old_fits(d):
-        return (x_qm_scale == 2 and d < 2.5) or (x_qm_scale == 3 and d > 1)
-
-    fits = {}
-    if quant_dc == 16 and old_fits(by_curve["0.7"]):
-        fits["0.7"] = by_curve["0.7"]
-        if lf_frame:
+    by_name = {g["name"]: g for g in GENERATIONS}
+    with_and_without = (epf_iters, None) if epf_iters is not None else (None,)
+    for passes in with_and_without:
+        for name in ("0.9", "0.11"):
+            distance = global_scale_distance(
+                global_scale, quant_dc, GLOBAL_SCALE_NUMERATOR,
+                by_name[name], x_qm_scale, passes)
+            if distance is None:
+                continue
+            fits = {"global_scale": (distance, distance, distance, 1)}
+            if round_setting(GLOBAL_SCALE_NUMERATOR / (global_scale + 1),
+                             GLOBAL_SCALE_NUMERATOR / global_scale):
+                return fits
+            for generation in GENERATIONS:
+                if generation["curve"] == by_name[name]["curve"]:
+                    continue
+                fit = generation_fit(generation, global_scale, quant_dc,
+                                     x_qm_scale, passes, lf_frame)
+                if fit is not None:
+                    fits.setdefault(generation["curve"], fit[:3] + fit[4:])
             return fits
-    if old_fits(by_curve["0.8"]):
-        fits["0.8"] = by_curve["0.8"]
-    if x_qm_scale >= 4 or (x_qm_scale == 3 and by_curve["0.10"]
-                           <= 2.5 * LF_DISTANCE_SLACK):
-        fits["0.10"] = by_curve["0.10"]
-    return fits or {"0.10": by_curve["0.10"]}
+    for passes in with_and_without:
+        fast = fast_name = None
+        for name in ("0.7", "0.8", "0.9", "0.11"):
+            fast = global_scale_distance(
+                global_scale, quant_dc, GLOBAL_SCALE_NUMERATOR_FAST,
+                by_name[name], x_qm_scale, passes)
+            if fast is not None:
+                fast_name = name
+                break
+        fits = {}
+        for generation in GENERATIONS:
+            fit = generation_fit(generation, global_scale, quant_dc,
+                                 x_qm_scale, passes, lf_frame)
+            if fit is None:
+                continue
+            curve = generation["curve"]
+            if curve in fits:
+                old = fits[curve]
+                weight = old[4] + fit[4]
+                fit = (min(old[0], fit[0]),
+                       math.exp((old[4] * math.log(old[1])
+                                 + fit[4] * math.log(fit[1])) / weight),
+                       max(old[2], fit[2]), old[3] or fit[3], weight)
+            fits[curve] = fit
+        if fits or fast is not None:
+            break
+    if not fits and fast is None:
+        return {}
+    # libjxl 0.6 and 0.7 code the LF in a frame of its own from
+    # LF_FRAME_DISTANCE on; later ones only when asked to
+    if lf_frame and "0.7" in fits and fits["0.7"][2] >= LF_FRAME_DISTANCE:
+        fits = {"0.7": fits["0.7"]}
+        if fast_name != "0.7":
+            fast = None
+    exact = (fast, fast, fast, 1)
+    settings = {curve: fit[3] for curve, fit in fits.items() if fit[3]}
+    fast_setting = None
+    if fast is not None:
+        fast_setting = round_setting(
+            GLOBAL_SCALE_NUMERATOR_FAST / (global_scale + 1),
+            GLOBAL_SCALE_NUMERATOR_FAST / global_scale)
+    if fast_setting and not settings:
+        return {"global_scale": exact}
+    if not fast_setting and settings:
+        best = min(round_rank(setting) for setting in settings.values())
+        roundest = sorted((curve, setting)
+                          for curve, setting in settings.items()
+                          if round_rank(setting) == best)
+        if len({setting for _, setting in roundest}) == 1:
+            curve, setting = roundest[0]
+            return {"cap " + curve: (setting, setting, setting, 1)}
+    # a search for the best quantisation can leave any global_scale, that
+    # of the fast efforts for another distance included: without a round
+    # setting it tells nothing unless no curve fits
+    if not fits:
+        return {"global_scale": exact}
+    return {curve: fit[:3] + fit[4:] for curve, fit in fits.items()}
 
 
-def estimate_distance(global_scale, quant_dc, x_qm_scale, lf_frame=False):
-    """One figure from distance_candidates: (distance, basis, low, high).
+def estimate_distance(global_scale, quant_dc, x_qm_scale, lf_frame=False,
+                      epf_iters=None):
+    """One figure from distance_candidates: (distance, basis, low, high),
+    or None when no reading fits.
 
-    Where several curves fit, the distance is the geometric mean of the
-    smallest and the largest candidate, which are `low` and `high`; `basis`
-    is "global_scale" or "lf" and the curves that fit.
+    Where several curves fit, the distance is the geometric mean of
+    their candidates, each counted by its weight; `low` and `high` are
+    the ends of what the candidates allow; `basis` is "global_scale",
+    "cap" and the curve, or "lf" and the curves that fit. Where
+    global_scale's form holds beside curves, the distance is the form's
+    and `basis` is "global_scale or lf" and those curves.
     """
-    fits = distance_candidates(global_scale, quant_dc, x_qm_scale, lf_frame)
-    low, high = min(fits.values()), max(fits.values())
+    fits = distance_candidates(global_scale, quant_dc, x_qm_scale, lf_frame,
+                               epf_iters)
+    if not fits:
+        return None
+    low = min(fit[0] for fit in fits.values())
+    high = max(fit[2] for fit in fits.values())
+    if len(fits) == 1:
+        name, fit = next(iter(fits.items()))
+        basis = name if name == "global_scale" or name.startswith("cap ") \
+            else "lf " + name
+        return fit[1], basis, low, high
     if "global_scale" in fits:
-        return low, "global_scale", low, high
-    return (low * high) ** 0.5, "lf " + "|".join(fits), low, high
+        curves = [name for name in fits if name != "global_scale"]
+        return fits["global_scale"][1], \
+            "global_scale or lf " + "|".join(curves), low, high
+    weight = sum(fit[3] for fit in fits.values())
+    distance = math.exp(sum(fit[3] * math.log(fit[1])
+                            for fit in fits.values()) / weight)
+    return distance, "lf " + "|".join(fits), low, high
 
 
 def quality_of_distance(distance):
@@ -1422,6 +1898,109 @@ def quality_of_distance(distance):
     if b * b < 4 * a * c:
         return 0.0
     return max((-b - (b * b - 4 * a * c) ** 0.5) / (2 * a), 0.0)
+
+
+# libjxl's lossy modular mode stores XYB as integers, X in units of
+# 1 / scale, Y and B in units of 16 / scale; the units are written as the
+# frame's LF weights. With its default squeeze it then divides every
+# squeezed channel by a number that grows with the distance, the largest
+# int(numerator * distance ** power); the trees carry these numbers from
+# the effort on that learns a tree. By generation, from enc_modular.cc of
+# 0.7.0, 0.11.2 and 0.12.0 and checked on files of 0.7 to 0.13.
+#
+# Such a frame does not look like a VarDCT frame of the same distance.
+# `knee` and `slope` give the VarDCT distance that measures the same
+# (jxl_check.py score, against JPEGs of the same pictures): the distance
+# itself up to the knee, and `slope` times what is past it.
+MODULAR_GENERATIONS = (
+    {"name": "0.7", "scale": 32768.0, "numerator": 614.4, "power": 1.0,
+     "knee": 1.5, "slope": 0.62},
+    {"name": "0.11", "scale": 65536.0, "numerator": 1228.8, "power": 1.0,
+     "knee": 1.5, "slope": 0.62},
+    {"name": "0.12", "scale": 65536.0, "numerator": 2048.0, "power": 1.2,
+     "knee": 0.0, "slope": 1.07},
+)
+MODULAR_UNITS = (1.0, 16.0, 16.0)
+# Without squeeze it quantises by the units instead: each is
+# 1 + slope * distance times as large.
+MODULAR_UNIT_SLOPES = (23.0, 14.0, 14.0)
+# An LF weight is stored as a half-precision float, of 11 significant
+# bits, and libjxl does not round to the nearest.
+HALF_FLOAT_SLACK = 2.0 ** -10
+# libjxl takes no larger distance; a reading past it is not libjxl's.
+DISTANCE_MAX = 25.0
+
+
+def modular_distance_candidates(multiplier, squeeze, weights):
+    """The distances libjxl's lossy modular mode may have been given, as
+    {reading: (low, high, generation)}: "squeeze" and the generation,
+    from the largest number its trees multiply by, or "units" and the
+    scale, from the LF weights of a frame without squeeze, which has no
+    generation. Empty when the weights are not libjxl's, or the trees
+    carry no such number."""
+    found = {}
+    if not weights:
+        return found
+    for generation in MODULAR_GENERATIONS:
+        units = [weight * generation["scale"] / unit
+                 for weight, unit in zip(weights, MODULAR_UNITS)]
+        if all(abs(unit - 1) <= HALF_FLOAT_SLACK for unit in units):
+            if squeeze and multiplier > 1:
+                power = 1 / generation["power"]
+                numerator = generation["numerator"]
+                low = (multiplier / numerator) ** power
+                if low <= DISTANCE_MAX:
+                    found["squeeze " + generation["name"]] = (
+                        low, ((multiplier + 1) / numerator) ** power,
+                        generation)
+        elif not squeeze and multiplier == 1:
+            low = max((unit * (1 - HALF_FLOAT_SLACK) - 1) / slope
+                      for unit, slope in zip(units, MODULAR_UNIT_SLOPES))
+            high = min((unit * (1 + HALF_FLOAT_SLACK) - 1) / slope
+                       for unit, slope in zip(units, MODULAR_UNIT_SLOPES))
+            if 0 < low <= high and low <= DISTANCE_MAX:
+                found["units %d" % generation["scale"]] = (low, high, None)
+    return found
+
+
+def modular_as_vardct(distance, generation):
+    """The VarDCT distance that measures the same as a squeezed modular
+    frame of this distance; None for a frame without squeeze, which was
+    not measured at enough distances."""
+    if generation is None:
+        return None
+    knee = generation["knee"]
+    return min(distance, knee) + generation["slope"] * max(distance - knee, 0)
+
+
+def estimate_modular_distance(multiplier, squeeze, weights):
+    """One figure from modular_distance_candidates: (distance, basis, low,
+    high, exact, the same as a VarDCT distance or None), or None when
+    there is no reading.
+
+    A reading is exact when a round setting lies in its range. Of two
+    readings the one with a round setting is taken; where that does not
+    decide, the distances are the middle of both and `basis` names both.
+    """
+    fits = modular_distance_candidates(multiplier, squeeze, weights)
+    if not fits:
+        return None
+    rounds = {name: round_setting(low, high)
+              for name, (low, high, _) in fits.items()}
+    chosen = [name for name in fits if rounds[name] is not None]
+    if len(fits) > 1 and len(chosen) != 1:
+        low = min(fit[0] for fit in fits.values())
+        high = max(fit[1] for fit in fits.values())
+        worth = [modular_as_vardct((fit[0] * fit[1]) ** 0.5, fit[2])
+                 for fit in fits.values()]
+        return ((low * high) ** 0.5, " or ".join(fits), low, high, False,
+                None if None in worth else (min(worth) * max(worth)) ** 0.5)
+    name = chosen[0] if chosen else next(iter(fits))
+    low, high, generation = fits[name]
+    exact = rounds[name] is not None
+    distance = rounds[name] if exact else (low * high) ** 0.5
+    return (distance, name, low, high, exact,
+            modular_as_vardct(distance, generation))
 
 
 # A recompressed JPEG keeps its coefficients as the JPEG quantised them:
@@ -1449,14 +2028,24 @@ def jpeg_qualities(luma_step, chroma_step):
 
 
 def add_verdict(info):
-    """Add what the headers mean: `storage`, and for a lossy VarDCT frame
-    the distance, for a recompressed JPEG its DC steps and quality.
+    """Add what the headers mean: `storage`, for a lossy frame the
+    distance where one can be read, for a recompressed JPEG its DC steps
+    and quality.
 
     `storage` is "jpeg" (a JPEG's own coefficients, recompressed without
-    further loss), "lossy", "lossless" (modular and not XYB: nothing in
-    the headers says lossy, which a lossy palette or values quantised
-    before coding would not show) or "unknown" (not XYB, and the frame
-    header was not reached).
+    further loss), "lossy" (XYB, VarDCT, a frame or one of its extra
+    channels stored smaller than the picture, or a modular frame whose
+    trees divide values or whose palette holds differences: read_modular),
+    "lossless" (modular, not XYB, and no tree or palette of the frame
+    says otherwise; values changed before coding would not show, nor
+    does libjxl's lossy mode without squeeze at its fastest efforts) or
+    "unknown" (not XYB, and the frame header was not reached, its trees
+    could not all be read, or it is squeezed under a tree that shows
+    neither: add_verdict's fast_squeeze). Without the entropy decoder a
+    modular frame's trees are not read, and it counts as lossless unread.
+
+    A squeezed lossy modular frame also gets `vardct_distance`, the
+    VarDCT distance that measures the same (modular_as_vardct).
     """
     encoding = info.get("encoding")
     scale, quant_dc = info.get("global_scale"), info.get("quant_dc")
@@ -1473,21 +2062,64 @@ def add_verdict(info):
                 None if info.get("color_space") == "gray" else steps[0])
     elif info.get("xyb") or encoding == "vardct":
         info["storage"] = "lossy"
+        modular = info.get("modular")
+        if encoding == "modular" and modular and modular["checked"]:
+            estimate = estimate_modular_distance(
+                modular["multiplier"], "squeeze" in modular["transforms"],
+                info.get("lf_dequant"))
+            if estimate:
+                distance, basis, low, high, exact, as_vardct = estimate
+                info["distance"] = distance
+                info["distance_basis"] = basis
+                info["distance_exact"] = exact
+                info["distance_range"] = (low, high)
+                info["quality"] = quality_of_distance(distance)
+                if as_vardct is not None:
+                    info["vardct_distance"] = as_vardct
         if encoding == "vardct" and scale is not None:
-            if info["xyb"]:
-                distance, basis, low, high = estimate_distance(
-                    scale, quant_dc, info["x_qm_scale"],
-                    FLAG_USE_LF_FRAME & info["flags"] != 0)
+            estimate = None
+            if not info["xyb"]:
+                # the same quantiser leaves far more error without XYB, so
+                # its distance says nothing of the quality
+                info["no_distance"] = "not XYB"
+            elif FLAG_SKIP_ADAPTIVE_LF_SMOOTHING & info["flags"]:
+                # libjxl sets this flag only on a recompressed JPEG
+                info["no_distance"] = "not libjxl"
             else:
-                distance = low = high = distance_of_lf_quant(
-                    scale * quant_dc / 65536, "0.10")
-                basis = "lf 0.10"
-            info["distance"] = distance
-            info["distance_basis"] = basis
-            info["distance_range"] = (low, high)
-            info["quality"] = quality_of_distance(distance)
+                estimate = estimate_distance(
+                    scale, quant_dc, info["x_qm_scale"],
+                    None if info["upsampling"] > 1
+                    else FLAG_USE_LF_FRAME & info["flags"] != 0,
+                    info["epf_iters"])
+                if estimate is None:
+                    info["no_distance"] = "not libjxl"
+            if estimate:
+                distance, basis, low, high = estimate
+                info["distance"] = distance
+                info["distance_basis"] = basis
+                info["distance_exact"] = basis == "global_scale" \
+                    or basis.startswith("cap ")
+                info["distance_range"] = (low, high)
+                info["quality"] = quality_of_distance(distance)
     elif encoding == "modular":
-        info["storage"] = "lossless"
+        modular = info.get("modular")
+        reduced = max([info.get("upsampling", 1)]
+                      + info.get("extra_channel_upsampling", [])) > 1
+        if reduced or (modular and (modular["multiplier"] > 1
+                                    or modular["delta_palette"])):
+            # stored smaller than the picture, or with values divided
+            info["storage"] = "lossy"
+        elif modular and modular["checked"]:
+            # squeezed channels under a tree that tells no channels
+            # apart: libjxl's lossy mode at its fastest efforts, or its
+            # lossless progressive mode at the same efforts
+            fast_squeeze = "squeeze" in modular["transforms"] and not (
+                modular["properties"] & TREE_CHANNEL_PROPERTIES)
+            info["storage"] = "unknown" if fast_squeeze else "lossless"
+        elif not info["entropy"]:
+            info["storage"] = "lossless"
+        else:
+            info["storage"] = "unknown"
     else:
         info["storage"] = "unknown"
 
@@ -1503,15 +2135,19 @@ def label(info):
         return "JPEG"
     if storage == "lossy":
         if "distance" not in info:
-            return "lossy (modular)" if info.get("encoding") == "modular" \
-                else "lossy"
+            if info.get("encoding") == "modular":
+                return "lossy (modular)"
+            return "lossy (%s)" % info["no_distance"] \
+                if "no_distance" in info else "lossy"
         distance = info["distance"]
         text = "lossy %sd%s (%s)" % (
-            "" if info["distance_basis"] == "global_scale" else "~",
+            "" if info["distance_exact"] else "~",
             "%.2f" % distance if distance < 1 else "%.1f" % distance,
             "q%.0f" % info["quality"] if info["quality"] < 99.5 else "q>99")
         if info.get("upsampling", 1) > 1:
             text += " 1/%d size" % info["upsampling"]
+        if info.get("encoding") == "modular":
+            text += " modular"
         return text
     return {"lossless": "lossless", "unknown": "?"}[storage]
 
@@ -1525,11 +2161,12 @@ def read(source, entropy=False):
     codestream; it is None when that could not be checked.
 
     With `entropy`, an ICC profile stream, a TOC permutation, patches and
-    splines are decoded instead of stopping the reader; `entropy_decoded`
+    splines are decoded instead of stopping the reader, and the trees of
+    the described frame are read when it is modular; `entropy_decoded`
     lists those met.
     """
     info = {"container": False, "jbrd": False, "toc_ok": None,
-            "stopped": None, "entropy_decoded": []}
+            "stopped": None, "entropy": entropy, "entropy_decoded": []}
     try:
         if isinstance(source, (bytes, bytearray, memoryview)):
             data = bytes(source)
@@ -1563,7 +2200,8 @@ COLUMNS = (
     "form", "storage", "jbrd", "encoding", "xyb", "width", "height",
     "bits_per_sample", "alpha", "animation", "want_icc", "frames_before",
     "flag_names", "upsampling", "global_scale", "quant_dc", "x_qm_scale",
-    "distance", "distance_range", "distance_basis", "quality",
+    "distance", "distance_range", "distance_basis", "distance_exact",
+    "vardct_distance", "quality",
     "jpeg_dc_steps", "jpeg_quality", "toc_ok", "entropy_decoded", "stopped",
     "label",
 )

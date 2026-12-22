@@ -72,7 +72,8 @@ import jxl_header  # noqa: E402
 
 COLS = ["path", "bytes", "form", "storage", "jbrd", "encoding", "xyb", "width", "height", "bits", "alpha",
         "animation", "frames_before", "flags", "upsampling", "global_scale", "quant_dc", "x_qm_scale",
-        "distance", "low", "high", "basis", "quality", "jpeg_quality", "toc_ok", "stopped", "headers_only",
+        "distance", "low", "high", "basis", "distance_exact", "vardct_distance", "quality", "jpeg_quality",
+        "toc_ok", "stopped", "headers_only",
         "label", "jxlinfo", "tool", "version", "setting", "source", "set"]
 FIRST = re.compile(r"JPEG XL (image|animation), (\d+)x(\d+), (lossy|\(possibly\) lossless), (\d+)-bit (.*)")
 
@@ -359,7 +360,8 @@ CASES = (
     ("d2", ["-d", "2"], False, "lossy d2.0 "),
     ("d4", ["-d", "4"], False, "lossy d4.0 "),
     ("lossless", ["-d", "0"], False, "lossless"),
-    ("modular", ["-m", "1", "-d", "1"], False, "lossy (modular)"),
+    ("modular", ["-m", "1", "-d", "1"], False, "lossy d1.0 (q90) modular"),
+    ("modular-fast", ["-m", "1", "-d", "1", "-e", "1"], False, "lossy (modular)"),
     ("jpeg", [], True, "JPEG q"),
     ("jpeg-bare", ["--allow_jpeg_reconstruction=0"], True, "JPEG q"),
 )
@@ -402,11 +404,20 @@ def core_case(job):
             quality = (near[0] + near[-1]) // 2
     elif storage == "lossy" and r.get("distance", 0) > 0 and r.get("upsampling", 1) <= 2:
         # A picture stored at half its size was coded at a quarter of the
-        # distance asked and a quarter more.
+        # distance asked and a quarter more, where cjxl halved it unasked.
+        # Halved by request at a small distance, it is still no better
+        # than its size allows: what it measures as follows 6 + 2 * its
+        # distance.
+        # A modular frame's distance counts as the VarDCT distance that
+        # measures the same, where the reader knows one, and is never
+        # exact: that distance is a fit.
         half = r.get("upsampling", 1) == 2
-        distance = 4 * r["distance"] - 1 if half else r["distance"]
-        quality = max(1, int(jxl_header.quality_of_distance(distance) + 0.5))
-        kind = JXL_DISTANCE if r["distance_basis"] == "global_scale" and not half else JXL_DISTANCE_ABOUT
+        modular = r.get("encoding") == "modular"
+        distance = r.get("vardct_distance") if modular else r["distance"]
+        if distance:
+            distance = max(4 * distance - 1, 6 + 2 * distance) if half else distance
+            quality = max(1, int(jxl_header.quality_of_distance(distance) + 0.5))
+            kind = JXL_DISTANCE if r["distance_exact"] and not half and not modular else JXL_DISTANCE_ABOUT
     return f"{rel.replace(os.sep, '/')}\t{JXL}\t{LOSSLESS if storage == 'lossless' else LOSSY}\t{quality}\t0\t{kind}"
 
 

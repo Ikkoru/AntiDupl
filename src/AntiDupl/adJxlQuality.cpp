@@ -31,13 +31,19 @@
 // The field layouts follow libjxl's fields.cc, headers.cc, image_metadata.cc,
 // color_encoding_internal.cc, frame_header.cc, loop_filter.cc, toc.cc,
 // quant_weights.cc and quantizer.cc; the entropy decoder its dec_ans.cc,
-// dec_huffman.cc and dec_context_map.cc.
+// dec_huffman.cc and dec_context_map.cc; a modular frame's trees and
+// transforms its dec_ma.cc, encoding.h and transform.h.
 //
 // Three things lie between the headers and the quantiser as entropy-coded
 // data with no length in bytes: an ICC profile stream after the image
 // header, the permutation of a permuted table of contents, and patches and
-// splines at the start of a VarDCT frame's first section. They are decoded
-// only to find where they end.
+// splines at the start of a frame's first section. They are decoded only to
+// find where they end.
+//
+// Of the frame that is described, when it is modular, the tree at the start
+// of each section's stream and the transforms are read too: a tree that
+// divides values, or a palette of differences, is how a modular frame loses
+// data, and nothing before them in the file shows it.
 
 namespace ad
 {
@@ -244,6 +250,11 @@ namespace ad
             uint64_t BytePos() const
             {
                 return m_pos >> 3;
+            }
+
+            uint64_t BitsLeft() const
+            {
+                return m_pos < m_bits ? m_bits - m_pos : 0;
             }
 
         private:
@@ -731,7 +742,9 @@ namespace ad
             // lz77Allowed: libjxl refuses LZ77 in the stream that codes a
             // context map of two entries, where it would ask for a context
             // map of its own without end.
-            TEntropyStream(TBitReader & br, size_t contexts, TWork & work, bool lz77Allowed = true)
+            // start false reads the distributions only: the stream's values
+            // come after other data, and Read must not be called.
+            TEntropyStream(TBitReader & br, size_t contexts, TWork & work, bool lz77Allowed = true, bool start = true)
                 : m_br(br), m_work(work), m_minSymbol(0), m_minLength(0), m_state(0), m_count(0), m_toCopy(0), m_copyPos(0)
             {
                 m_lengthConfig = TUintConfig{ 0, 0, 0 };
@@ -777,7 +790,8 @@ namespace ad
                         ReadAnsHistogram(br, counts);
                         m_tables[i].Init(counts, logAlphabetSize);
                     }
-                    m_state = br.Bits(32);
+                    if (start)
+                        m_state = br.Bits(32);
                 }
             }
 
@@ -813,9 +827,12 @@ namespace ad
             }
 
         private:
-            // Which distribution each context uses.
+            // Which distribution each context uses. A tree's leaves are
+            // contexts, as many as a damaged file names: the allowance
+            // bounds the map, whose entries can cost no bits.
             void ReadContextMap(size_t size)
             {
+                m_work.Spend(size);
                 std::vector<uint64_t> map(size);
                 if (m_br.Bool())
                 {
@@ -949,25 +966,57 @@ namespace ad
             return size;
         }
 
-        // Past a table of contents' permutation; returns the place of the
-        // first section among those stored.
-        uint64_t ReadTocPermutation(TBitReader & br, uint64_t size, TWork & work)
+        // Past a table of contents' permutation: section i is stored at
+        // place places[i]. The stream gives, for each of its first
+        // sections, which of the places not yet taken is its own, counted
+        // from the lowest; the others follow in order. size is at most
+        // 65536.
+        void ReadTocPermutation(TBitReader & br, uint64_t size, TWork & work, std::vector<uint32_t> & places)
         {
             TEntropyStream stream(br, 8, work);
             const uint64_t end = stream.Read(size_t(std::min(BitLength(size), 7)));
             if (end > size)
                 Stop("invalid TOC permutation");
-            uint64_t last = 0, first = 0;
+            std::vector<uint32_t> codes;
+            uint64_t last = 0;
             for (uint64_t i = 0; i < end; ++i)
             {
                 last = stream.Read(size_t(std::min(BitLength(last), 7)));
                 if (last >= size - i)
                     Stop("invalid TOC permutation");
-                if (i == 0)
-                    first = last;
+                codes.push_back(uint32_t(last));
             }
             stream.Finish();
-            return first;
+
+            // free[i] counts the free places among the lowbit(i) up to
+            // place i - 1 (a Fenwick tree), so that each code is found in
+            // a few steps however many places there are.
+            const uint32_t count = uint32_t(size);
+            std::vector<uint32_t> free(size_t(count) + 1);
+            for (uint32_t i = 1; i <= count; ++i)
+                free[i] = i & (~i + 1);
+            uint32_t top = 1;
+            while (top * 2 <= count)
+                top *= 2;
+            std::vector<unsigned char> taken(count, 0);
+            places.reserve(count);
+            for (size_t i = 0; i < codes.size(); ++i)
+            {
+                uint32_t place = 0, rest = codes[i];
+                for (uint32_t step = top; step; step >>= 1)
+                    if (place + step <= count && free[place + step] <= rest)
+                    {
+                        place += step;
+                        rest -= free[place];
+                    }
+                places.push_back(place);
+                taken[place] = 1;
+                for (uint32_t j = place + 1; j <= count; j += j & (~j + 1))
+                    --free[j];
+            }
+            for (uint32_t place = 0; place < count; ++place)
+                if (!taken[place])
+                    places.push_back(place);
         }
 
         // Past a patch dictionary; returns the number of patches.
@@ -1033,10 +1082,12 @@ namespace ad
         //---------------------------------------------------------------------
         // Headers.
 
-        const uint64_t FLAG_NOISE = 1, FLAG_PATCHES = 2, FLAG_SPLINES = 16, FLAG_USE_LF_FRAME = 32;
+        const uint64_t FLAG_NOISE = 1, FLAG_PATCHES = 2, FLAG_SPLINES = 16, FLAG_USE_LF_FRAME = 32,
+            FLAG_SKIP_ADAPTIVE_LF_SMOOTHING = 128;
         enum { REGULAR, LF_FRAME, REFERENCE_ONLY, SKIP_PROGRESSIVE };
         enum { SPACE_RGB, SPACE_GRAY, SPACE_XYB };
-        enum { DECODED_ICC = 1, DECODED_TOC = 2, DECODED_PATCHES = 4, DECODED_SPLINES = 8 };
+        enum { DECODED_ICC = 1, DECODED_TOC = 2, DECODED_PATCHES = 4, DECODED_SPLINES = 8, DECODED_TREES = 16 };
+        enum { TRANSFORM_RCT, TRANSFORM_PALETTE, TRANSFORM_SQUEEZE, TRANSFORM_COUNT };
 
         // A channel's chroma subsampling mode: how far its sampling factor
         // is shifted across and down.
@@ -1047,6 +1098,37 @@ namespace ad
         // name.
         const uint64_t ASPECT_RATIOS[7][2] = { { 1, 1 }, { 12, 10 }, { 4, 3 }, { 3, 2 }, { 16, 9 }, { 5, 4 }, { 2, 1 } };
 
+        // What a modular frame's trees and transforms show of loss. A
+        // stop on the way leaves what was found before it.
+        struct TTrees
+        {
+            // The reading was begun; it got through every stream.
+            bool begun, checked;
+            // The frame has a tree that all its groups share.
+            bool shared;
+            // The largest number a leaf of any tree read multiplies its
+            // values by: over 1, the values were divided before coding,
+            // which is how libjxl's modular mode loses data on purpose.
+            uint64_t multiplier;
+            // The transforms met, a bit each: 1 << TRANSFORM_RCT and so on.
+            int transforms;
+            // A palette has entries that are differences from a predicted
+            // colour, or names a predictor for such: libjxl's lossy
+            // palette.
+            bool deltaPalette;
+            // The streams that have a tree of their own.
+            uint64_t ownTrees;
+            // The properties below TREE_CHANNEL_PROPERTIES that a tree
+            // splits on, a bit each.
+            int channelProperties;
+
+            TTrees()
+                : begun(false), checked(false), shared(false), multiplier(1), transforms(0), deltaPalette(false),
+                ownTrees(0), channelProperties(0)
+            {
+            }
+        };
+
         struct TFrame
         {
             int type;
@@ -1055,28 +1137,38 @@ namespace ad
             bool doYcbcr;
             int subsampling[3];
             int upsampling, groupSizeShift, xQmScale, passes, lfLevel;
+            // The largest of the extra channels' own upsampling factors,
+            // each times what its channel is always stored smaller by.
+            int extraUpsampling;
+            // The number of edge-preserving filter passes.
+            int epfIters;
             uint64_t width, height;
             int64_t x0, y0;
             uint64_t duration, saveAsReference;
             bool isLast;
-            uint64_t tocEntries;
+            uint64_t tocEntries, lfGroups;
             bool tocPermuted;
             bool hasPatches, hasSplines, hasLfDequant, hasGlobalScale, hasQuantDc;
             uint64_t patches, splines;
             double lfDequant[3];
             uint32_t globalScale, quantDc;
-            // Why the quantiser was not reached.
+            TTrees trees;
+            // Why the quantiser was not reached, or not all the trees.
             const char * stopped;
 
             TFrame(uint64_t width_, uint64_t height_)
                 : type(REGULAR), modular(false), flags(0), doYcbcr(false), subsampling(), upsampling(1),
-                groupSizeShift(1), xQmScale(3), passes(1), lfLevel(0), width(width_), height(height_), x0(0), y0(0),
-                duration(0), saveAsReference(0), isLast(true), tocEntries(0), tocPermuted(false),
+                groupSizeShift(1), xQmScale(3), passes(1), lfLevel(0), extraUpsampling(1), epfIters(2),
+                width(width_), height(height_), x0(0), y0(0),
+                duration(0), saveAsReference(0), isLast(true), tocEntries(0), lfGroups(0), tocPermuted(false),
                 hasPatches(false), hasSplines(false), hasLfDequant(false), hasGlobalScale(false), hasQuantDc(false),
                 patches(0), splines(0), lfDequant(), globalScale(0), quantDc(0), stopped(NULL)
             {
             }
         };
+
+        // Room for the longest name of a reading of the distance.
+        const size_t BASIS_SIZE = 40;
 
         // What the reader found, as far as it got.
         struct TInfo
@@ -1093,18 +1185,25 @@ namespace ad
             bool xyb, wantIcc, hasPreview, animation, timecodes;
             int colorSpace;
             uint64_t previewWidth, previewHeight, extraChannels, iccSize;
+            // By how many halvings each extra channel is always stored
+            // smaller than the picture (its dim_shift).
+            std::vector<unsigned char> dimShifts;
             // The first frame that is shown.
             bool hasFrame;
             TFrame frame;
             uint64_t framesRead;
             int tocOk; // -1: the last frame's end was not reached
             int decoded;
+            // Which reading the distance comes from, under the name the
+            // Python reader gives it: what the two are checked against
+            // each other by. Verdict sets it.
+            char basis[BASIS_SIZE];
 
             TInfo()
                 : container(false), jbrd(false), boxStopped(NULL), stopped(NULL), hasImageHeader(false), width(0), height(0),
                 xyb(false), wantIcc(false), hasPreview(false), animation(false), timecodes(false), colorSpace(SPACE_RGB),
                 previewWidth(0), previewHeight(0), extraChannels(0), iccSize(0), hasFrame(false), frame(0, 0),
-                framesRead(0), tocOk(-1), decoded(0)
+                framesRead(0), tocOk(-1), decoded(0), basis()
             {
             }
         };
@@ -1152,13 +1251,14 @@ namespace ad
             }
         }
 
-        void ReadExtraChannel(TBitReader & br)
+        // Returns the channel's dim_shift.
+        unsigned char ReadExtraChannel(TBitReader & br)
         {
             if (br.Bool()) // an 8-bit alpha channel
-                return;
+                return 0;
             const uint64_t kind = br.Enum();
             ReadBitDepth(br);
-            br.U32(Val(0), Val(3), Val(4), BitsOffset(3, 1)); // dim_shift
+            const uint64_t dimShift = br.U32(Val(0), Val(3), Val(4), BitsOffset(3, 1));
             br.Name();
             if (kind == 0) // alpha
                 br.Bool();
@@ -1167,6 +1267,7 @@ namespace ad
                     br.F16();
             else if (kind == 5) // colour filter array
                 br.U32(Val(1), BitsOffset(2), BitsOffset(4, 3), BitsOffset(8, 19));
+            return (unsigned char)dimShift;
         }
 
         void ReadCustomXy(TBitReader & br)
@@ -1236,7 +1337,7 @@ namespace ad
                 br.Bool(); // modular_16_bit_buffer_sufficient
                 const uint64_t channels = br.U32(Val(0), Val(1), BitsOffset(4, 2), BitsOffset(12, 1));
                 for (uint64_t i = 0; i < channels; ++i)
-                    ReadExtraChannel(br);
+                    info.dimShifts.push_back(ReadExtraChannel(br));
                 info.extraChannels = channels;
                 info.xyb = br.Bool();
                 ReadColorEncoding(br, info);
@@ -1294,14 +1395,16 @@ namespace ad
             return mode;
         }
 
-        void ReadLoopFilter(TBitReader & br, bool modular)
+        void ReadLoopFilter(TBitReader & br, TFrame & frame)
         {
+            const bool modular = frame.modular;
             if (br.Bool())
                 return;
             if (br.Bool() && br.Bool()) // gaborish, with weights of its own
                 for (int i = 0; i < 6; ++i)
                     br.F16();
-            if (br.Bits(2)) // epf_iters
+            frame.epfIters = int(br.Bits(2));
+            if (frame.epfIters)
             {
                 if (!modular && br.Bool())
                     for (int i = 0; i < 8; ++i)
@@ -1342,7 +1445,8 @@ namespace ad
             {
                 frame.upsampling = int(br.U32(Val(1), Val(2), Val(4), Val(8)));
                 for (uint64_t i = 0; i < info.extraChannels; ++i)
-                    br.U32(Val(1), Val(2), Val(4), Val(8));
+                    frame.extraUpsampling = std::max(frame.extraUpsampling,
+                        int(br.U32(Val(1), Val(2), Val(4), Val(8))) << info.dimShifts[size_t(i)]);
             }
             if (frame.modular)
                 frame.groupSizeShift = int(br.Bits(2));
@@ -1406,12 +1510,13 @@ namespace ad
                     br.Bool(); // save_before_color_transform
             }
             br.Name();
-            ReadLoopFilter(br, frame.modular);
+            ReadLoopFilter(br, frame);
             br.Extensions();
         }
 
-        // The number of entries in the frame's table of contents.
-        uint64_t CountSections(const TFrame & frame)
+        // The number of entries in the frame's table of contents; sets
+        // lfGroups.
+        uint64_t CountSections(TFrame & frame)
         {
             uint64_t width = frame.width, height = frame.height;
             if (frame.lfLevel)
@@ -1431,18 +1536,167 @@ namespace ad
             const uint64_t blocksY = CeilDiv(height, uint64_t(8) << maxVShift) << maxVShift;
             const uint64_t groupDim = uint64_t(128) << frame.groupSizeShift;
             const uint64_t groups = CeilDiv(width, groupDim) * CeilDiv(height, groupDim);
-            const uint64_t lfGroups = CeilDiv(blocksX, groupDim) * CeilDiv(blocksY, groupDim);
+            frame.lfGroups = CeilDiv(blocksX, groupDim) * CeilDiv(blocksY, groupDim);
             if (groups == 1 && frame.passes == 1)
                 return 1;
-            return 2 + lfGroups + groups * uint64_t(frame.passes);
+            return 2 + frame.lfGroups + groups * uint64_t(frame.passes);
         }
 
-        // The quantiser from the start of a VarDCT frame's first section,
-        // which holds, in this order: patches, splines, noise parameters,
-        // the LF channels' dequantisation weights, then the quantiser.
-        void ReadLfGlobal(const unsigned char * data, uint64_t start, uint64_t size, TFrame & frame, TInfo & info, TWork & work)
+        //---------------------------------------------------------------------
+        // A modular frame's trees and transforms.
+
+        // The contexts of a tree's entropy-coded stream (libjxl's
+        // MATreeContext).
+        enum { TREE_SPLIT_VALUE, TREE_PROPERTY, TREE_PREDICTOR, TREE_OFFSET, TREE_MULTIPLIER_LOG, TREE_MULTIPLIER_BITS, TREE_CONTEXTS };
+        // libjxl bounds a tree by the samples it codes; the reader allows a
+        // frame's trees together TREE_NODES_FREE nodes a stream and one per
+        // sample, at most TREE_MAX_NODES, which no tree libjxl accepts
+        // exceeds.
+        const uint64_t TREE_MAX_NODES = uint64_t(1) << 22;
+        const uint64_t TREE_NODES_FREE = 1024;
+        // The properties a tree splits on to treat channels differently
+        // are the first ones: the channel's index and the stream's.
+        const uint64_t TREE_CHANNEL_PROPERTIES = 2;
+
+        // Past a tree and, with distributions, its leaves' distributions,
+        // to where the data after them starts; returns the largest number
+        // a leaf multiplies its values by. nodesLeft is how many nodes the
+        // frame's trees may still have.
+        uint64_t ReadTree(TBitReader & br, TTrees & found, uint64_t & nodesLeft, TWork & work, bool distributions)
         {
-            TBitReader br(data, start + size, start);
+            uint64_t multiplier = 1, leaves = 0;
+            {
+                TEntropyStream stream(br, TREE_CONTEXTS, work);
+                for (uint64_t waiting = 1; waiting; --waiting)
+                {
+                    if (nodesLeft == 0)
+                        Stop("modular tree too large");
+                    --nodesLeft;
+                    const uint64_t split = stream.Read(TREE_PROPERTY);
+                    if (split > 256)
+                        Stop("invalid modular tree");
+                    if (split)
+                    {
+                        if (split - 1 < TREE_CHANNEL_PROPERTIES)
+                            found.channelProperties |= 1 << (split - 1);
+                        stream.Read(TREE_SPLIT_VALUE);
+                        waiting += 2; // its two branches, less the node itself
+                        continue;
+                    }
+                    stream.Read(TREE_PREDICTOR);
+                    stream.Read(TREE_OFFSET);
+                    const uint64_t log = stream.Read(TREE_MULTIPLIER_LOG);
+                    if (log >= 31)
+                        Stop("invalid modular tree");
+                    const uint64_t lowBits = stream.Read(TREE_MULTIPLIER_BITS);
+                    if (lowBits >= (uint64_t(1) << (31 - log)) - 1)
+                        Stop("invalid modular tree");
+                    multiplier = std::max(multiplier, (lowBits + 1) << log);
+                    ++leaves;
+                }
+                stream.Finish();
+            }
+            // The values they code come after the stream's header.
+            if (distributions)
+            {
+                TEntropyStream past(br, size_t(leaves), work, true, false);
+            }
+            return multiplier;
+        }
+
+        // The start of one modular stream: its header with the transforms,
+        // and its own tree when it does not use the frame's.
+        void ReadModularStream(TBitReader & br, TTrees & found, uint64_t & nodesLeft, TWork & work)
+        {
+            const TDist begin[4] = { BitsOffset(3), BitsOffset(6, 8), BitsOffset(10, 72), BitsOffset(13, 1096) };
+            const bool ownTree = !br.Bool();
+            if (!br.Bool()) // the weighted predictor's parameters
+                br.Skip(7 * 5 + 4 * 4);
+            // Every transform takes bits, so the data bounds both loops.
+            for (uint64_t transforms = br.U32(Val(0), Val(1), BitsOffset(4, 2), BitsOffset(8, 18)); transforms; --transforms)
+            {
+                const uint32_t kind = br.Bits(2);
+                if (kind >= TRANSFORM_COUNT)
+                    Stop("invalid modular transform");
+                found.transforms |= 1 << kind;
+                if (kind != TRANSFORM_SQUEEZE)
+                    br.U32(begin[0], begin[1], begin[2], begin[3]); // the first channel
+                if (kind == TRANSFORM_RCT)
+                    br.U32(Val(6), BitsOffset(2), BitsOffset(4, 2), BitsOffset(6, 10));
+                else if (kind == TRANSFORM_PALETTE)
+                {
+                    br.U32(Val(1), Val(3), Val(4), BitsOffset(13, 1)); // channels
+                    br.U32(BitsOffset(8), BitsOffset(10, 256), BitsOffset(12, 1280), BitsOffset(16, 5376)); // colours
+                    const uint64_t deltas = br.U32(Val(0), BitsOffset(8, 1), BitsOffset(10, 257), BitsOffset(16, 1281));
+                    // The predictor serves only entries that are
+                    // differences, the built-in ones included, which no
+                    // count shows.
+                    const uint32_t predictor = br.Bits(4);
+                    if (deltas || predictor)
+                        found.deltaPalette = true;
+                }
+                else
+                    for (uint64_t steps = br.U32(Val(0), BitsOffset(4, 1), BitsOffset(6, 9), BitsOffset(8, 41)); steps; --steps)
+                    {
+                        br.Skip(2); // horizontal, in place
+                        br.U32(begin[0], begin[1], begin[2], begin[3]);
+                        br.U32(Val(1), Val(2), Val(3), BitsOffset(4, 4));
+                    }
+            }
+            // A stream without channels ends with its header, but for
+            // padding. Nothing that is read follows a stream's own tree,
+            // so its leaves' distributions, most of the work, are left
+            // alone.
+            if (ownTree && br.BitsLeft() >= 8)
+            {
+                found.multiplier = std::max(found.multiplier, ReadTree(br, found, nodesLeft, work, false));
+                ++found.ownTrees;
+            }
+        }
+
+        // What a modular frame's trees and transforms show of loss, into
+        // frame.trees. lfGlobal stands at GlobalModular, which starts with
+        // the tree all groups share, when the frame has one, then the
+        // stream of the channels no larger than a group. Every other
+        // section of a modular frame is one stream, or empty, but HfGlobal,
+        // after the LF groups, which holds none. Stored section i runs from
+        // start + offsets[i] to start + offsets[i + 1]; places is empty
+        // where the sections are stored in their order.
+        void ReadTrees(const unsigned char * data, uint64_t start, const std::vector<uint64_t> & offsets,
+            const std::vector<uint32_t> & places, TBitReader & lfGlobal, TFrame & frame, TInfo & info, TWork & work)
+        {
+            TTrees & found = frame.trees;
+            found.begun = true;
+            const uint64_t streams = frame.tocEntries > 1 ? frame.tocEntries - 1 : 1;
+            uint64_t samples = frame.width * frame.height;
+            samples = samples > TREE_MAX_NODES ? TREE_MAX_NODES : samples * (3 + info.extraChannels);
+            uint64_t nodesLeft = std::min(TREE_MAX_NODES, TREE_NODES_FREE * streams + samples);
+
+            found.shared = lfGlobal.Bool();
+            if (found.shared)
+                found.multiplier = ReadTree(lfGlobal, found, nodesLeft, work, true);
+            ReadModularStream(lfGlobal, found, nodesLeft, work);
+            for (uint64_t index = 1; index < frame.tocEntries; ++index)
+            {
+                if (index == 1 + frame.lfGroups)
+                    continue;
+                const size_t place = places.empty() ? size_t(index) : places[size_t(index)];
+                if (offsets[place + 1] == offsets[place])
+                    continue;
+                TBitReader br(data, start + offsets[place + 1], start + offsets[place]);
+                ReadModularStream(br, found, nodesLeft, work);
+            }
+            info.decoded |= DECODED_TREES;
+            found.checked = true;
+        }
+
+        // The start of a frame's first section, which holds, in this order:
+        // patches, splines, noise parameters, the LF channels'
+        // dequantisation weights, then a VarDCT frame's quantiser (and more
+        // of it), then GlobalModular. br is left after the quantiser, or
+        // for a modular frame at GlobalModular.
+        void ReadLfGlobal(TBitReader & br, TFrame & frame, TInfo & info, TWork & work)
+        {
             if (frame.flags & FLAG_PATCHES)
             {
                 frame.patches = SkipPatches(br, info.extraChannels, work);
@@ -1466,16 +1720,19 @@ namespace ad
                 std::copy(weights, weights + 3, frame.lfDequant);
                 frame.hasLfDequant = true;
             }
-            frame.globalScale = uint32_t(br.U32(BitsOffset(11, 1), BitsOffset(11, 2049), BitsOffset(12, 4097), BitsOffset(16, 8193)));
+            if (frame.modular)
+                return;
+            frame.globalScale =uint32_t(br.U32(BitsOffset(11, 1), BitsOffset(11, 2049), BitsOffset(12, 4097), BitsOffset(16, 8193)));
             frame.hasGlobalScale = true;
             frame.quantDc = uint32_t(br.U32(Val(16), BitsOffset(5, 1), BitsOffset(8, 1), BitsOffset(16, 1)));
             frame.hasQuantDc = true;
         }
 
-        // One frame's header and table of contents, and a VarDCT frame's
-        // quantiser; returns where the frame's sections end, which can lie
-        // past the data.
-        uint64_t ReadFrame(const unsigned char * data, uint64_t size, uint64_t pos, TInfo & info, TFrame & frame, TWork & work)
+        // One frame's header and table of contents, a VarDCT frame's
+        // quantiser and, with trees, the trees and transforms of a modular
+        // frame that is shown; returns where the frame's sections end,
+        // which can lie past the data.
+        uint64_t ReadFrame(const unsigned char * data, uint64_t size, uint64_t pos, TInfo & info, TFrame & frame, bool trees, TWork & work)
         {
             TBitReader br(data, size, pos);
             ReadFrameHeader(br, info, frame);
@@ -1483,30 +1740,45 @@ namespace ad
             if (frame.tocEntries > 65536)
                 Stop("too many TOC entries");
             frame.tocPermuted = br.Bool();
-            uint64_t first = 0; // the place of the first section among those stored
+            // The place of each section among those stored; empty where
+            // they are stored in their order.
+            std::vector<uint32_t> places;
             if (frame.tocPermuted)
             {
-                first = ReadTocPermutation(br, frame.tocEntries, work);
+                ReadTocPermutation(br, frame.tocEntries, work, places);
                 info.decoded |= DECODED_TOC;
             }
+            const uint64_t first = places.empty() ? 0 : places[0];
+            trees = trees && frame.modular && (frame.type == REGULAR || frame.type == SKIP_PROGRESSIVE);
             br.ToByteBoundary();
+            // Where each stored section starts and the last one ends,
+            // counted from the first one's start: kept only for the trees.
+            // It grows as the sizes are read, so the data bounds it.
+            std::vector<uint64_t> offsets;
             uint64_t total = 0, before = 0, firstSize = 0;
             for (uint64_t i = 0; i < frame.tocEntries; ++i)
             {
                 const uint64_t section = br.U32(BitsOffset(10), BitsOffset(14, 1024), BitsOffset(22, 17408), BitsOffset(30, 4211712));
+                if (trees)
+                    offsets.push_back(total);
                 if (i < first)
                     before += section;
                 else if (i == first)
                     firstSize = section;
                 total += section;
             }
+            if (trees)
+                offsets.push_back(total);
             br.ToByteBoundary();
             const uint64_t start = br.BytePos(), end = start + total;
-            if (!frame.modular && end <= size)
+            if ((!frame.modular || trees) && end <= size)
             {
                 try
                 {
-                    ReadLfGlobal(data, start + before, firstSize, frame, info, work);
+                    TBitReader lfGlobal(data, start + before + firstSize, start + before);
+                    ReadLfGlobal(lfGlobal, frame, info, work);
+                    if (frame.modular)
+                        ReadTrees(data, start, offsets, places, lfGlobal, frame, info, work);
                 }
                 catch (const TStop & stop)
                 {
@@ -1533,14 +1805,15 @@ namespace ad
             if (info.hasPreview)
             {
                 TFrame preview(info.previewWidth, info.previewHeight);
-                pos = ReadFrame(data, size, pos, info, preview, work);
+                pos = ReadFrame(data, size, pos, info, preview, false, work);
             }
 
             uint64_t count = 0;
             while (true)
             {
+                // Only the frame that is described needs its trees read.
                 TFrame frame(info.width, info.height);
-                const uint64_t end = ReadFrame(data, size, pos, info, frame, work);
+                const uint64_t end = ReadFrame(data, size, pos, info, frame, !info.hasFrame, work);
                 ++count;
                 if (!info.hasFrame && (frame.type == REGULAR || frame.type == SKIP_PROGRESSIVE))
                 {
@@ -1685,31 +1958,97 @@ namespace ad
         // in enc_adaptive_quantization.cc): numerator / effective distance,
         // where the effective distance is knee * (distance / knee) ^ power,
         // kept between half the distance and the distance. Three sets of
-        // numerator, knee and power are known, each named after the first
-        // libjxl version seen using it.
+        // numerator, knee and power are known, each named after the libjxl
+        // version whose files first showed it (the last is in the sources
+        // from 0.9 on).
         struct TLfCurve
         {
+            const char * name;
             double numerator, knee, power;
         };
-        const TLfCurve LF_CURVE_07 = { 1.12, 2.9, 0.57 };
-        const TLfCurve LF_CURVE_08 = { 1.1, 1.5, 0.66 };
-        const TLfCurve LF_CURVE_010 = { 1.095924047623553, 0.3, 0.83 };
+        const TLfCurve LF_CURVE_07 = { "0.7", 1.12, 2.9, 0.57 };
+        const TLfCurve LF_CURVE_08 = { "0.8", 1.1, 1.5, 0.66 };
+        const TLfCurve LF_CURVE_010 = { "0.10", 1.095924047623553, 0.3, 0.83 };
         const double LF_QUANT_MAX = 50.0;
+        const double NO_END = std::numeric_limits<double>::infinity();
 
-        // With the 0.10 curve the encoder also sets the global scale from
-        // the distance alone, int(numerator / distance), unless it searches
-        // for the best quantisation (effort 8 and up). The numerator is the
-        // first of these at efforts 5 to 7 and the second below, and the
-        // global scale is capped at GLOBAL_SCALE_CAP times the LF quantiser.
+        // Which curve an encoder used is not stored. What else libjxl
+        // writes for a distance narrows it down; by generation, from the
+        // sources of 0.6.1, 0.7.0, 0.8.2, 0.9.2, 0.10.2, 0.11.2, 0.12.0 and
+        // 0.13.0 (quantizer.cc, enc_frame.cc) and checked on files of each:
+        //
+        //   cap      the global scale is at most cap * the LF quantiser, so
+        //            quant_dc is 65536 / cap or more, and exactly that
+        //            where the cap holds (always below effort 5, often
+        //            above);
+        //   first, steps, more
+        //            x_qm_scale is first plus one for each step the
+        //            distance is past; with more the picture's content can
+        //            raise it;
+        //   lowXQm   x_qm_scale 3 below LOW_X_QM_DISTANCE whatever the
+        //            steps say;
+        //   lfFrame  from LF_FRAME_DISTANCE on, a full-size picture's LF is
+        //            coded in a frame of its own unasked: at every effort,
+        //            or (slow) from effort 4 up.
+        enum { LF_FRAME_NEVER, LF_FRAME_SLOW, LF_FRAME_ALWAYS };
+        struct TGeneration
+        {
+            const TLfCurve * curve;
+            double cap;
+            int first, stepCount;
+            double steps[4];
+            bool more, lowXQm;
+            int lfFrame;
+        };
+        // In the order of GENERATIONS, each named after its first version.
+        enum { GENERATION_06, GENERATION_07, GENERATION_08, GENERATION_09, GENERATION_011, GENERATION_COUNT };
+        const TGeneration GENERATIONS[GENERATION_COUNT] = {
+            { &LF_CURVE_07, 4096.0, 1, 3, { 0.65, 1.25, 9.0 }, false, false, LF_FRAME_ALWAYS },
+            { &LF_CURVE_07, 4096.0 * 1.6, 2, 2, { 1.25, 9.0 }, false, true, LF_FRAME_SLOW },
+            { &LF_CURVE_08, 4096.0 * 1.6, 2, 2, { 1.25, 9.0 }, false, true, LF_FRAME_NEVER },
+            { &LF_CURVE_010, 4096.0 * 1.6, 2, 4, { 1.25, 7.0, 15.0, 24.0 }, true, false, LF_FRAME_NEVER },
+            { &LF_CURVE_010, 4096.0 * 1.6, 3, 3, { 2.5, 5.5, 9.5 }, true, false, LF_FRAME_NEVER } };
+        const double LOW_X_QM_DISTANCE = 0.299;
+        const double LF_FRAME_DISTANCE = 4.5;
+
+        // Every libjxl since 0.6 picks the number of edge-preserving filter
+        // passes from the distance: one more at each of these, unless the
+        // caller sets the passes or asks for faster decoding. For a picture
+        // stored at half size it is the distance of the half-size picture,
+        // as the quantiser's is.
+        const double EPF_STEPS[5] = { 0.0, 0.7, 1.5, 4.0, NO_END };
+
+        // Where libjxl does not search for the best quantisation, the
+        // global scale is int(numerator / distance), unless the cap holds:
+        // the first numerator at efforts 5 to 7 from libjxl 0.10 on, the
+        // second below effort 5 from 0.7 on.
         const double GLOBAL_SCALE_NUMERATOR = 65536 * 0.39 / 5;
         const double GLOBAL_SCALE_NUMERATOR_FAST = 65536 * 0.79 / 5;
-        const double GLOBAL_SCALE_CAP = 4096 * 1.6;
         const uint32_t GLOBAL_SCALE_MAX = 32768;
 
-        // quant_dc is a rounded integer of at least 10, which leaves the LF
-        // quantiser, and through the 0.10 curve the distance, known only to
-        // within this factor.
-        const double LF_DISTANCE_SLACK = 1.06;
+        // The settings people ask for are round: a distance that is a
+        // multiple of ROUND_STEPS' step for its size, or the distance of a
+        // whole quality. The roundest are a multiple of ROUNDEST_STEP, a
+        // quality that is a multiple of ROUNDEST_QUALITY, and any quality
+        // from ROUNDEST_FROM_QUALITY up.
+        struct TRoundStep
+        {
+            double limit, step;
+        };
+        const TRoundStep ROUND_STEPS[4] = { { 1.0, 0.05 }, { 5.0, 0.1 }, { 10.0, 0.5 }, { 1e9, 1.0 } };
+        const double ROUNDEST_STEP = 0.5;
+        const int ROUNDEST_QUALITY = 5, ROUNDEST_FROM_QUALITY = 90;
+        const double ROUND_SLACK = 1e-5;
+        const int QUALITIES = 99, LOW_QUALITIES = 29;
+
+        // A quotient that stops the reading where the divisor is 0, as a
+        // division does in the Python reader.
+        double Ratio(double a, double b)
+        {
+            if (b == 0)
+                Stop("error");
+            return a / b;
+        }
 
         // The encoder's LF quantiser for a distance.
         double LfQuant(double distance, const TLfCurve & curve)
@@ -1733,69 +2072,706 @@ namespace ad
             return std::min(int64_t(quant * 65536 / globalScale + 0.5), int64_t(65536));
         }
 
-        // The distance, if the global scale is int(numerator / distance)
-        // and quant_dc is what the 0.10 curve stores for that distance;
+        // cjxl's distance for a --quality of 1 to 99 (libjxl's
+        // JxlEncoderDistanceFromQuality), and for one below 30 before
+        // libjxl 0.9.
+        double DistanceOfQuality(int quality)
+        {
+            if (quality >= 30)
+                return 0.1 + (100 - quality) * 0.09;
+            return 53.0 / 3000 * quality * quality - 23.0 / 20 * quality + 25;
+        }
+
+        double DistanceOfLowQualityBefore09(int quality)
+        {
+            return 6.4 + std::pow(2.5, (30 - quality) / 5.0) / 6.25;
+        }
+
+        // The distances of the whole qualities, worked out once.
+        struct TQualityDistances
+        {
+            double current[QUALITIES], before09[LOW_QUALITIES];
+
+            TQualityDistances()
+            {
+                for (int quality = 1; quality <= QUALITIES; ++quality)
+                    current[quality - 1] = DistanceOfQuality(quality);
+                for (int quality = 1; quality <= LOW_QUALITIES; ++quality)
+                    before09[quality - 1] = DistanceOfLowQualityBefore09(quality);
+            }
+        };
+
+        const TQualityDistances & QualityDistances()
+        {
+            static const TQualityDistances distances;
+            return distances;
+        }
+
+        // Round settings, each a distance to six decimals with its rank: 0
+        // for the roundest, 1 for the others.
+        struct TSettings
+        {
+            struct TSetting
+            {
+                double distance;
+                int rank;
+            };
+            TSetting items[1 + QUALITIES + LOW_QUALITIES];
+            int count;
+
+            void Add(double distance, bool roundest)
+            {
+                const double key = std::nearbyint(distance * 1e6) / 1e6;
+                const int rank = roundest ? 0 : 1;
+                for (int i = 0; i < count; ++i)
+                    if (items[i].distance == key)
+                    {
+                        items[i].rank = std::min(items[i].rank, rank);
+                        return;
+                    }
+                items[count].distance = key;
+                items[count++].rank = rank;
+            }
+        };
+
+        // The round settings between two distances. None where there is
+        // none, or where the distances are far enough apart to hold two
+        // multiples of their step.
+        void RoundSettings(double low, double high, TSettings & found)
+        {
+            found.count = 0;
+            double step = 0;
+            for (int i = 0; i < 4 && step == 0; ++i)
+                if (low < ROUND_STEPS[i].limit)
+                    step = ROUND_STEPS[i].step;
+            if (step == 0)
+                return;
+            const double multiple = std::ceil(low / step - 1e-9) * step;
+            if (multiple <= high)
+            {
+                if (multiple + step <= high)
+                    return;
+                const double halves = multiple / ROUNDEST_STEP;
+                found.Add(multiple, std::fabs(halves - std::floor(halves + 0.5)) < 1e-6);
+            }
+            const TQualityDistances & distances = QualityDistances();
+            for (int quality = 1; quality <= QUALITIES; ++quality)
+                if (low <= distances.current[quality - 1] && distances.current[quality - 1] <= high)
+                    found.Add(distances.current[quality - 1], quality % ROUNDEST_QUALITY == 0 || quality >= ROUNDEST_FROM_QUALITY);
+            for (int quality = 1; quality <= LOW_QUALITIES; ++quality)
+                if (low <= distances.before09[quality - 1] && distances.before09[quality - 1] <= high)
+                    found.Add(distances.before09[quality - 1], quality % ROUNDEST_QUALITY == 0);
+        }
+
+        // The roundest setting between two distances; 0, which is no
+        // setting's distance, when there is none or two are as round.
+        double RoundSetting(double low, double high)
+        {
+            TSettings found;
+            RoundSettings(low, high, found);
+            int best = 1, same = 0;
+            double setting = 0;
+            for (int i = 0; i < found.count; ++i)
+                best = std::min(best, found.items[i].rank);
+            for (int i = 0; i < found.count; ++i)
+                if (found.items[i].rank == best)
+                {
+                    setting = found.items[i].distance;
+                    ++same;
+                }
+            return same == 1 ? setting : 0;
+        }
+
+        // 0 for the roundest settings, 1 for the others.
+        int RoundRank(double distance)
+        {
+            TSettings found;
+            RoundSettings(distance * (1 - ROUND_SLACK), distance * (1 + ROUND_SLACK), found);
+            int rank = 1;
+            for (int i = 0; i < found.count; ++i)
+                rank = std::min(rank, found.items[i].rank);
+            return rank;
+        }
+
+        struct TRange
+        {
+            double low, high;
+        };
+
+        // The distances for which a generation stores this x_qm_scale, as
+        // up to two ranges; returns how many.
+        int XQmRanges(const TGeneration & generation, int xQmScale, TRange ranges[2])
+        {
+            // The steps, with 0 before them and no end after.
+            struct TSteps
+            {
+                static double At(const TGeneration & generation, int index)
+                {
+                    return index == 0 ? 0.0 : index <= generation.stepCount ? generation.steps[index - 1] : NO_END;
+                }
+            };
+            const int index = xQmScale - generation.first;
+            if (generation.more)
+            {
+                if (index < 0)
+                    return 0;
+                ranges[0].low = 0.0;
+                ranges[0].high = TSteps::At(generation, std::min(index, generation.stepCount) + 1);
+                return 1;
+            }
+            int count = 0;
+            if (index >= 0 && index <= generation.stepCount)
+            {
+                double low = TSteps::At(generation, index);
+                const double high = TSteps::At(generation, index + 1);
+                if (generation.lowXQm)
+                    low = std::max(low, LOW_X_QM_DISTANCE);
+                if (low < high)
+                {
+                    ranges[count].low = low;
+                    ranges[count++].high = high;
+                }
+            }
+            if (generation.lowXQm && xQmScale == 3)
+            {
+                ranges[count].low = 0.0;
+                ranges[count++].high = LOW_X_QM_DISTANCE;
+            }
+            return count;
+        }
+
+        // How a generation could have written a frame's values: the
+        // distances its curve gives for the LF quantisers that round to
+        // quant_dc, cut down to those the generation writes this
+        // x_qm_scale and these filter passes for. share is how much of
+        // them is left after the cut, 1 for all.
+        //
+        // setting is 0 unless quant_dc is the generation's smallest, as it
+        // is where the cap holds: the global scale, int(cap * LF
+        // quantiser), then gives the distance closely, and setting is the
+        // round setting it fits, if it fits one.
+        struct TFit
+        {
+            double low, distance, high, setting, share;
+        };
+
+        // False where the generation could not have written the values.
+        // epfIters -1 leaves the filter passes out; lfFrame -1 says the
+        // frame cannot show whether the generation would have made an LF
+        // frame, 0 that there is none, 1 that there is one.
+        bool GenerationFit(const TGeneration & generation, uint32_t globalScale, uint32_t quantDc, int xQmScale, int epfIters,
+            int lfFrame, TFit & best)
+        {
+            const double cap = generation.cap;
+            const TLfCurve & curve = *generation.curve;
+            const uint32_t least = uint32_t(65536 / cap + 0.5);
+            if (quantDc < least)
+                return false;
+            // quant_dc = int(quant * 65536 / global scale + 0.5), and the
+            // cap keeps quant * cap >= global scale.
+            const double quantLow = std::max(globalScale * (quantDc - 0.5) / 65536, globalScale / cap);
+            const double quantHigh = globalScale * (quantDc + 0.5) / 65536;
+            if (quantLow >= quantHigh)
+                return false;
+            const double low = DistanceOfLfQuant(quantHigh, curve), high = DistanceOfLfQuant(quantLow, curve);
+            const double centre = DistanceOfLfQuant(double(uint64_t(globalScale) * quantDc) / 65536, curve);
+            const bool capped = quantDc == least;
+            double cappedLow = 0, cappedHigh = 0;
+            if (capped)
+            {
+                cappedLow = DistanceOfLfQuant((globalScale + 1.0) / cap, curve);
+                cappedHigh = DistanceOfLfQuant(globalScale / cap, curve);
+            }
+            bool found = false;
+            TRange ranges[2];
+            const int count = XQmRanges(generation, xQmScale, ranges);
+            for (int i = 0; i < count; ++i)
+            {
+                double rangeLow = ranges[i].low, rangeHigh = ranges[i].high;
+                if (epfIters >= 0)
+                {
+                    rangeLow = std::max(rangeLow, EPF_STEPS[epfIters]);
+                    rangeHigh = std::min(rangeHigh, EPF_STEPS[epfIters + 1]);
+                }
+                const double fitLow = std::max(low, rangeLow), fitHigh = std::min(high, rangeHigh);
+                if (fitLow > fitHigh)
+                    continue;
+                // Without the frame the file is this generation's only
+                // below effort 4, where the cap holds or the global scale
+                // tells the distance.
+                if (generation.lfFrame != LF_FRAME_NEVER && lfFrame == 0 && fitLow >= LF_FRAME_DISTANCE &&
+                    !(capped && generation.lfFrame == LF_FRAME_SLOW))
+                    continue;
+                TFit fit;
+                fit.setting = capped ? RoundSetting(std::max(cappedLow * (1 - ROUND_SLACK), fitLow),
+                    std::min(cappedHigh * (1 + ROUND_SLACK), fitHigh)) : 0;
+                fit.share = Ratio(std::log(fitHigh / fitLow), std::log(high / low));
+                fit.low = fitLow;
+                fit.distance = std::min(std::max(centre, fitLow), fitHigh);
+                fit.high = fitHigh;
+                if (!found || (fit.setting != 0 && best.setting == 0) ||
+                    ((fit.setting != 0) == (best.setting != 0) && fit.share > best.share))
+                    best = fit;
+                found = true;
+            }
+            return found;
+        }
+
+        // The distance, if the global scale is int(numerator / distance),
+        // below the generation's cap, and quant_dc, x_qm_scale and the
+        // filter passes are what the generation stores for that distance;
         // else 0.
-        double GlobalScaleDistance(uint32_t globalScale, uint32_t quantDc, double numerator)
+        double GlobalScaleDistance(uint32_t globalScale, uint32_t quantDc, double numerator, const TGeneration & generation,
+            int xQmScale, int epfIters)
         {
             if (globalScale >= GLOBAL_SCALE_MAX)
                 return 0;
+            const TLfCurve & curve = *generation.curve;
             const double low = numerator / (globalScale + 1), high = numerator / globalScale;
-            if (globalScale > GLOBAL_SCALE_CAP * LfQuant(low, LF_CURVE_010))
+            if (globalScale > generation.cap * LfQuant(low, curve))
                 return 0;
-            if (StoredQuantDc(LfQuant(high, LF_CURVE_010), globalScale) <= int64_t(quantDc) &&
-                int64_t(quantDc) <= StoredQuantDc(LfQuant(low, LF_CURVE_010), globalScale))
-                return numerator / (globalScale + 0.5);
-            return 0;
+            if (!(StoredQuantDc(LfQuant(high, curve), globalScale) <= int64_t(quantDc) &&
+                int64_t(quantDc) <= StoredQuantDc(LfQuant(low, curve), globalScale)))
+                return 0;
+            TRange ranges[2];
+            const int count = XQmRanges(generation, xQmScale, ranges);
+            bool within = false;
+            for (int i = 0; i < count; ++i)
+                within = within || (ranges[i].low <= high && low <= ranges[i].high);
+            if (!within)
+                return 0;
+            if (epfIters >= 0 && (high < EPF_STEPS[epfIters] || low >= EPF_STEPS[epfIters + 1]))
+                return 0;
+            return numerator / (globalScale + 0.5);
         }
 
-        // The distance under each reading the stored values fit. The LF
-        // quantiser a file stores is globalScale * quantDc / 65536, and a
-        // curve read backwards turns it into a distance; which curve the
-        // encoder used is not stored. What tells them apart: the 0.7 curve
-        // always comes with quant_dc 16, and with the LF in a frame of its
-        // own (lfFrame) at high distances; the 0.7 and 0.8 curves come with
-        // x_qm_scale 2 at low distances and 3 above; the 0.10 curve with 3
-        // or more, and 4 or more at high distances.
-        void EstimateDistance(uint32_t globalScale, uint32_t quantDc, int xQmScale, bool lfFrame, TJxlQuality & result)
+        // One reading of a frame's stored values: the global scale tells
+        // the distance, the cap does under a curve, or a curve read
+        // backwards turns the LF quantiser into one. weight says how much
+        // of what quant_dc's rounding allows the reading covers.
+        enum { READING_GLOBAL_SCALE, READING_CAP, READING_LF };
+        struct TReading
         {
-            double distance = GlobalScaleDistance(globalScale, quantDc, GLOBAL_SCALE_NUMERATOR);
-            if (distance == 0 && xQmScale >= 4)
-                distance = GlobalScaleDistance(globalScale, quantDc, GLOBAL_SCALE_NUMERATOR_FAST);
-            if (distance != 0)
+            int kind;
+            const TLfCurve * curve;
+            double low, distance, high, weight;
+        };
+
+        // The readings in the order they are met: at most the global
+        // scale's and one for each curve.
+        struct TReadings
+        {
+            TReading items[4];
+            int count;
+
+            void Add(int kind, const TLfCurve * curve, double low, double distance, double high, double weight)
             {
-                result.distance = result.distanceLow = result.distanceHigh = distance;
-                result.exact = true;
+                const TReading reading = { kind, curve, low, distance, high, weight };
+                items[count++] = reading;
+            }
+
+            void Only(int kind, const TLfCurve * curve, double distance)
+            {
+                count = 0;
+                Add(kind, curve, distance, distance, distance, 1);
+            }
+        };
+
+        // The distance the encoder was asked for, under each reading the
+        // stored values fit; none when none fits, which no libjxl file is
+        // known to do:
+        //
+        // * the global scale's alone when it tells the distance: it is
+        //   int(numerator / distance) for the numerator of efforts 5 to 7,
+        //   or for that of the efforts below where that gives a round
+        //   setting and no capped reading gives another;
+        // * the global scale's and curves of the generations before 0.9,
+        //   when the first form holds for a distance that is not a round
+        //   setting and those generations fit too: their search for the
+        //   best quantisation leaves such a global scale by chance, and the
+        //   two cannot be told apart;
+        // * the cap's when the cap holds and, of the readings that pin the
+        //   distance down, one alone gives a round setting, or one rounder
+        //   than the others': that one;
+        // * else one for each LF curve that a generation could have used:
+        //   the LF quantiser a file stores is globalScale * quantDc /
+        //   65536, and a curve read backwards turns it into a distance. The
+        //   weight adds up the generations' shares: one that fits only at
+        //   the edge of what quant_dc's rounding allows counts little.
+        //
+        // Where no reading fits the filter passes (the caller of the
+        // encoder set them) they are left out. lfFrame says whether the LF
+        // is coded in a frame of its own, -1 for a picture stored smaller,
+        // which never has one.
+        void DistanceCandidates(uint32_t globalScale, uint32_t quantDc, int xQmScale, int lfFrame, int epfIters, TReadings & readings)
+        {
+            readings.count = 0;
+            const int withAndWithout[2] = { epfIters, -1 };
+            for (int attempt = 0; attempt < 2; ++attempt)
+                for (int name = GENERATION_09; name <= GENERATION_011; ++name)
+                {
+                    const double distance = GlobalScaleDistance(globalScale, quantDc, GLOBAL_SCALE_NUMERATOR, GENERATIONS[name],
+                        xQmScale, withAndWithout[attempt]);
+                    if (distance == 0)
+                        continue;
+                    readings.Only(READING_GLOBAL_SCALE, NULL, distance);
+                    if (RoundSetting(GLOBAL_SCALE_NUMERATOR / (globalScale + 1), GLOBAL_SCALE_NUMERATOR / globalScale) != 0)
+                        return;
+                    for (int i = 0; i < GENERATION_COUNT; ++i)
+                    {
+                        const TGeneration & generation = GENERATIONS[i];
+                        TFit fit;
+                        if (generation.curve == GENERATIONS[name].curve ||
+                            !GenerationFit(generation, globalScale, quantDc, xQmScale, withAndWithout[attempt], lfFrame, fit))
+                            continue;
+                        bool has = false;
+                        for (int j = 1; j < readings.count; ++j)
+                            has = has || readings.items[j].curve == generation.curve;
+                        if (!has)
+                            readings.Add(READING_LF, generation.curve, fit.low, fit.distance, fit.high, fit.share);
+                    }
+                    return;
+                }
+
+            struct TCurveFit
+            {
+                const TLfCurve * curve;
+                TFit fit;
+            };
+            TCurveFit fits[GENERATION_COUNT];
+            int count = 0, fastName = -1;
+            double fast = 0;
+            for (int attempt = 0; attempt < 2; ++attempt)
+            {
+                fast = 0;
+                fastName = -1;
+                for (int name = GENERATION_07; name <= GENERATION_011 && fast == 0; ++name)
+                {
+                    fast = GlobalScaleDistance(globalScale, quantDc, GLOBAL_SCALE_NUMERATOR_FAST, GENERATIONS[name], xQmScale,
+                        withAndWithout[attempt]);
+                    if (fast != 0)
+                        fastName = name;
+                }
+                count = 0;
+                for (int i = 0; i < GENERATION_COUNT; ++i)
+                {
+                    const TGeneration & generation = GENERATIONS[i];
+                    TFit fit;
+                    if (!GenerationFit(generation, globalScale, quantDc, xQmScale, withAndWithout[attempt], lfFrame, fit))
+                        continue;
+                    int at = 0;
+                    while (at < count && fits[at].curve != generation.curve)
+                        ++at;
+                    if (at < count)
+                    {
+                        // Two generations of one curve: their distances'
+                        // geometric mean, each counted by its share.
+                        const TFit old = fits[at].fit;
+                        const double weight = old.share + fit.share;
+                        fit.low = std::min(old.low, fit.low);
+                        fit.distance = std::exp(Ratio(old.share * std::log(old.distance) + fit.share * std::log(fit.distance), weight));
+                        fit.high = std::max(old.high, fit.high);
+                        fit.setting = old.setting != 0 ? old.setting : fit.setting;
+                        fit.share = weight;
+                    }
+                    else
+                        fits[count++].curve = generation.curve;
+                    fits[at].fit = fit;
+                }
+                if (count || fast != 0)
+                    break;
+            }
+            if (!count && fast == 0)
+                return;
+            // libjxl 0.6 and 0.7 code the LF in a frame of its own from
+            // LF_FRAME_DISTANCE on; later ones only when asked to.
+            if (lfFrame == 1)
+                for (int i = 0; i < count; ++i)
+                    if (fits[i].curve == &LF_CURVE_07 && fits[i].fit.high >= LF_FRAME_DISTANCE)
+                    {
+                        fits[0] = fits[i];
+                        count = 1;
+                        if (fastName != GENERATION_07)
+                            fast = 0;
+                    }
+            bool settings = false;
+            for (int i = 0; i < count; ++i)
+                settings = settings || fits[i].fit.setting != 0;
+            const double fastSetting = fast == 0 ? 0 :
+                RoundSetting(GLOBAL_SCALE_NUMERATOR_FAST / (globalScale + 1), GLOBAL_SCALE_NUMERATOR_FAST / globalScale);
+            if (fastSetting != 0 && !settings)
+            {
+                readings.Only(READING_GLOBAL_SCALE, NULL, fast);
                 return;
             }
-            const double stored = double(uint64_t(globalScale) * quantDc) / 65536;
-            const double by07 = DistanceOfLfQuant(stored, LF_CURVE_07), by08 = DistanceOfLfQuant(stored, LF_CURVE_08),
-                by010 = DistanceOfLfQuant(stored, LF_CURVE_010);
-            struct TOld
+            if (fastSetting == 0 && settings)
             {
-                static bool Fits(int xQmScale, double d) { return (xQmScale == 2 && d < 2.5) || (xQmScale == 3 && d > 1); }
-            };
-            double fits[3];
+                // The roundest of the settings, if those as round are one
+                // distance; of their curves the first by name stands for
+                // it.
+                int best = 1;
+                for (int i = 0; i < count; ++i)
+                    if (fits[i].fit.setting != 0)
+                        best = std::min(best, RoundRank(fits[i].fit.setting));
+                const TCurveFit * chosen = NULL;
+                bool one = true;
+                for (int i = 0; i < count; ++i)
+                    if (fits[i].fit.setting != 0 && RoundRank(fits[i].fit.setting) == best)
+                    {
+                        if (chosen && fits[i].fit.setting != chosen->fit.setting)
+                            one = false;
+                        if (!chosen || std::strcmp(fits[i].curve->name, chosen->curve->name) < 0)
+                            chosen = &fits[i];
+                    }
+                if (one)
+                {
+                    readings.Only(READING_CAP, chosen->curve, chosen->fit.setting);
+                    return;
+                }
+            }
+            // A search for the best quantisation can leave any global
+            // scale, that of the fast efforts for another distance
+            // included: without a round setting it tells nothing unless no
+            // curve fits.
+            if (!count)
+            {
+                readings.Only(READING_GLOBAL_SCALE, NULL, fast);
+                return;
+            }
+            for (int i = 0; i < count; ++i)
+                readings.Add(READING_LF, fits[i].curve, fits[i].fit.low, fits[i].fit.distance, fits[i].fit.high, fits[i].fit.share);
+        }
+
+        void AppendBasis(char * basis, const char * text)
+        {
+            size_t used = std::strlen(basis);
+            while (*text && used + 1 < BASIS_SIZE)
+                basis[used++] = *text++;
+            basis[used] = 0;
+        }
+
+        // One figure from DistanceCandidates into result; false when no
+        // reading fits. Where several curves fit, the distance is the
+        // geometric mean of their candidates, each counted by its weight,
+        // and the low and high are the ends of what the candidates allow.
+        // Where the global scale's form holds beside curves, the distance
+        // is the form's. It is exact where the global scale or the cap
+        // gives it alone.
+        bool EstimateDistance(uint32_t globalScale, uint32_t quantDc, int xQmScale, int lfFrame, int epfIters, TJxlQuality & result,
+            char * basis)
+        {
+            TReadings readings;
+            DistanceCandidates(globalScale, quantDc, xQmScale, lfFrame, epfIters, readings);
+            if (!readings.count)
+                return false;
+            const TReading * items = readings.items;
+            double low = items[0].low, high = items[0].high, distance = items[0].distance;
+            for (int i = 1; i < readings.count; ++i)
+            {
+                low = std::min(low, items[i].low);
+                high = std::max(high, items[i].high);
+            }
+            if (readings.count > 1 && items[0].kind != READING_GLOBAL_SCALE)
+            {
+                double weight = 0, sum = 0;
+                for (int i = 0; i < readings.count; ++i)
+                {
+                    weight += items[i].weight;
+                    sum += items[i].weight * std::log(items[i].distance);
+                }
+                distance = std::exp(Ratio(sum, weight));
+            }
+            result.distance = distance;
+            result.distanceLow = low;
+            result.distanceHigh = high;
+            result.exact = readings.count == 1 && items[0].kind != READING_LF;
+
+            basis[0] = 0;
+            if (items[0].kind == READING_GLOBAL_SCALE)
+                AppendBasis(basis, readings.count > 1 ? "global_scale or lf " : "global_scale");
+            else
+                AppendBasis(basis, items[0].kind == READING_CAP ? "cap " : "lf ");
+            for (int i = items[0].kind == READING_GLOBAL_SCALE ? 1 : 0; i < readings.count; ++i)
+            {
+                AppendBasis(basis, items[i].curve->name);
+                if (i + 1 < readings.count)
+                    AppendBasis(basis, "|");
+            }
+            return true;
+        }
+
+        //---------------------------------------------------------------------
+        // From a modular frame's trees back to the distance.
+
+        // libjxl's lossy modular mode stores XYB as integers, X in units of
+        // 1 / scale, Y and B in units of 16 / scale; the units are written
+        // as the frame's LF weights. With its default squeeze it then
+        // divides every squeezed channel by a number that grows with the
+        // distance, the largest int(numerator * distance ^ power); the
+        // trees carry these numbers from the effort on that learns a tree.
+        // By generation, from enc_modular.cc of 0.7.0, 0.11.2 and 0.12.0
+        // and checked on files of 0.7 to 0.13.
+        //
+        // Such a frame does not look like a VarDCT frame of the same
+        // distance. knee and slope give the VarDCT distance that measures
+        // the same (against JPEGs of the same pictures): the distance
+        // itself up to the knee, and slope times what is past it.
+        struct TModularGeneration
+        {
+            const char * name;
+            const char * scaleName;
+            double scale, numerator, power, knee, slope;
+        };
+        const TModularGeneration MODULAR_GENERATIONS[3] = {
+            { "0.7", "32768", 32768.0, 614.4, 1.0, 1.5, 0.62 },
+            { "0.11", "65536", 65536.0, 1228.8, 1.0, 1.5, 0.62 },
+            { "0.12", "65536", 65536.0, 2048.0, 1.2, 0.0, 1.07 } };
+        const double MODULAR_UNITS[3] = { 1.0, 16.0, 16.0 };
+        // Without squeeze it quantises by the units instead: each is
+        // 1 + slope * distance times as large.
+        const double MODULAR_UNIT_SLOPES[3] = { 23.0, 14.0, 14.0 };
+        // An LF weight is stored as a half-precision float, of 11
+        // significant bits, and libjxl does not round to the nearest.
+        const double HALF_FLOAT_SLACK = 1.0 / 1024;
+        // libjxl takes no larger distance; a reading past it is not
+        // libjxl's.
+        const double DISTANCE_MAX = 25.0;
+
+        // A distance range libjxl's lossy modular mode may have been
+        // given: squeeze says it comes from the largest number the trees
+        // multiply by, under the generation; else from the LF weights of a
+        // frame without squeeze, under the generation's scale alone.
+        struct TModularReading
+        {
+            bool squeeze;
+            const TModularGeneration * generation;
+            double low, high;
+        };
+
+        // Fills readings, one for each generation at most, and returns how
+        // many: none when the weights are not libjxl's, or the trees carry
+        // no such number.
+        int ModularDistanceCandidates(uint64_t multiplier, bool squeeze, const double * weights, TModularReading readings[3])
+        {
             int count = 0;
-            bool only07 = false;
-            if (quantDc == 16 && TOld::Fits(xQmScale, by07))
+            for (int g = 0; g < 3; ++g)
             {
-                fits[count++] = by07;
-                only07 = lfFrame;
+                const TModularGeneration & generation = MODULAR_GENERATIONS[g];
+                double units[3];
+                bool whole = true;
+                for (int i = 0; i < 3; ++i)
+                {
+                    units[i] = weights[i] * generation.scale / MODULAR_UNITS[i];
+                    whole = whole && std::fabs(units[i] - 1) <= HALF_FLOAT_SLACK;
+                }
+                if (whole)
+                {
+                    if (squeeze && multiplier > 1)
+                    {
+                        const double power = 1 / generation.power;
+                        const double low = std::pow(double(multiplier) / generation.numerator, power);
+                        if (low <= DISTANCE_MAX)
+                        {
+                            const TModularReading reading = { true, &generation, low,
+                                std::pow(double(multiplier + 1) / generation.numerator, power) };
+                            readings[count++] = reading;
+                        }
+                    }
+                }
+                else if (!squeeze && multiplier == 1)
+                {
+                    double low = (units[0] * (1 - HALF_FLOAT_SLACK) - 1) / MODULAR_UNIT_SLOPES[0];
+                    double high = (units[0] * (1 + HALF_FLOAT_SLACK) - 1) / MODULAR_UNIT_SLOPES[0];
+                    for (int i = 1; i < 3; ++i)
+                    {
+                        low = std::max(low, (units[i] * (1 - HALF_FLOAT_SLACK) - 1) / MODULAR_UNIT_SLOPES[i]);
+                        high = std::min(high, (units[i] * (1 + HALF_FLOAT_SLACK) - 1) / MODULAR_UNIT_SLOPES[i]);
+                    }
+                    if (0 < low && low <= high && low <= DISTANCE_MAX)
+                    {
+                        // Two generations of one scale give one reading.
+                        int at = 0;
+                        while (at < count && readings[at].generation->scale != generation.scale)
+                            ++at;
+                        const TModularReading reading = { false, &generation, low, high };
+                        readings[at] = reading;
+                        if (at == count)
+                            ++count;
+                    }
+                }
             }
-            if (!only07)
+            return count;
+        }
+
+        // The VarDCT distance that measures the same as a squeezed modular
+        // frame of this distance; 0 for a frame without squeeze, which was
+        // not measured at enough distances.
+        double ModularAsVardct(double distance, const TModularReading & reading)
+        {
+            if (!reading.squeeze)
+                return 0;
+            const double knee = reading.generation->knee;
+            return std::min(distance, knee) + reading.generation->slope * std::max(distance - knee, 0.0);
+        }
+
+        // One figure from ModularDistanceCandidates into result, when
+        // there is a reading. A reading is exact when a round setting lies
+        // in its range. Of two readings the one with a round setting is
+        // taken; where that does not decide, the distances are the middle
+        // of both.
+        void EstimateModularDistance(uint64_t multiplier, bool squeeze, const double * weights, TJxlQuality & result, char * basis)
+        {
+            TModularReading readings[3];
+            const int count = weights ? ModularDistanceCandidates(multiplier, squeeze, weights, readings) : 0;
+            if (!count)
+                return;
+            double rounds[3];
+            int chosen = -1, rounded = 0;
+            for (int i = 0; i < count; ++i)
             {
-                if (TOld::Fits(xQmScale, by08))
-                    fits[count++] = by08;
-                if (xQmScale >= 4 || (xQmScale == 3 && by010 <= 2.5 * LF_DISTANCE_SLACK))
-                    fits[count++] = by010;
+                rounds[i] = RoundSetting(readings[i].low, readings[i].high);
+                if (rounds[i] != 0)
+                {
+                    if (chosen < 0)
+                        chosen = i;
+                    ++rounded;
+                }
             }
-            if (count == 0)
-                fits[count++] = by010;
-            result.distanceLow = *std::min_element(fits, fits + count);
-            result.distanceHigh = *std::max_element(fits, fits + count);
-            result.distance = std::pow(result.distanceLow * result.distanceHigh, 0.5);
-            result.exact = false;
+            basis[0] = 0;
+            const bool both = count > 1 && rounded != 1;
+            for (int i = both ? 0 : std::max(chosen, 0); i < (both ? count : std::max(chosen, 0) + 1); ++i)
+            {
+                if (basis[0])
+                    AppendBasis(basis, " or ");
+                AppendBasis(basis, readings[i].squeeze ? "squeeze " : "units ");
+                AppendBasis(basis, readings[i].squeeze ? readings[i].generation->name : readings[i].generation->scaleName);
+            }
+            if (both)
+            {
+                double low = readings[0].low, high = readings[0].high, least = 0, most = 0;
+                bool known = true;
+                for (int i = 0; i < count; ++i)
+                {
+                    const double worth = ModularAsVardct(std::pow(readings[i].low * readings[i].high, 0.5), readings[i]);
+                    known = known && worth != 0;
+                    low = std::min(low, readings[i].low);
+                    high = std::max(high, readings[i].high);
+                    least = i ? std::min(least, worth) : worth;
+                    most = i ? std::max(most, worth) : worth;
+                }
+                result.distance = std::pow(low * high, 0.5);
+                result.distanceLow = low;
+                result.distanceHigh = high;
+                result.exact = false;
+                result.vardctDistance = known ? std::pow(least * most, 0.5) : 0;
+                return;
+            }
+            const TModularReading & reading = readings[std::max(chosen, 0)];
+            result.exact = chosen >= 0;
+            result.distance = result.exact ? rounds[chosen] : std::pow(reading.low * reading.high, 0.5);
+            result.distanceLow = reading.low;
+            result.distanceHigh = reading.high;
+            result.vardctDistance = ModularAsVardct(result.distance, reading);
         }
 
         // A recompressed JPEG keeps its coefficients as the JPEG quantised
@@ -1819,8 +2795,10 @@ namespace ad
             TJxlQuality result;
             result.storage = TJxlQuality::Unknown;
             result.modular = info.hasFrame && info.frame.modular;
-            result.distance = result.distanceLow = result.distanceHigh = 0;
+            result.distance = result.distanceLow = result.distanceHigh = result.vardctDistance = 0;
             result.exact = false;
+            result.noDistance = TJxlQuality::NoReason;
+            info.basis[0] = 0;
             result.upsampling = info.hasFrame ? info.frame.upsampling : 1;
             result.jpegQualityLow = result.jpegQualityHigh = 0;
             result.jpegLumaStep = result.jpegChromaStep = 0;
@@ -1870,17 +2848,47 @@ namespace ad
             else if ((info.hasImageHeader && info.xyb) || vardct)
             {
                 result.storage = TJxlQuality::Lossy;
-                if (vardct && quantiser)
+                try
                 {
-                    if (info.xyb)
-                        EstimateDistance(frame.globalScale, frame.quantDc, frame.xQmScale, (frame.flags & FLAG_USE_LF_FRAME) != 0, result);
-                    else
-                        result.distance = result.distanceLow = result.distanceHigh =
-                            DistanceOfLfQuant(double(uint64_t(frame.globalScale) * frame.quantDc) / 65536, LF_CURVE_010);
+                    if (info.hasFrame && frame.modular && frame.trees.checked)
+                        EstimateModularDistance(frame.trees.multiplier, (frame.trees.transforms & (1 << TRANSFORM_SQUEEZE)) != 0,
+                            frame.hasLfDequant ? frame.lfDequant : NULL, result, info.basis);
+                    if (vardct && quantiser)
+                    {
+                        // The same quantiser leaves far more error without
+                        // XYB, so its distance says nothing of the quality;
+                        // and libjxl sets the smoothing flag only on a
+                        // recompressed JPEG.
+                        if (!info.xyb)
+                            result.noDistance = TJxlQuality::NotXyb;
+                        else if ((frame.flags & FLAG_SKIP_ADAPTIVE_LF_SMOOTHING) ||
+                            !EstimateDistance(frame.globalScale, frame.quantDc, frame.xQmScale,
+                                frame.upsampling > 1 ? -1 : (frame.flags & FLAG_USE_LF_FRAME) ? 1 : 0, frame.epfIters, result, info.basis))
+                            result.noDistance = TJxlQuality::NotLibjxl;
+                    }
+                }
+                catch (const TStop &)
+                {
+                    info.stopped = "error";
                 }
             }
             else if (info.hasFrame && frame.modular)
-                result.storage = TJxlQuality::Lossless;
+            {
+                const TTrees & trees = frame.trees;
+                if (frame.upsampling > 1 || frame.extraUpsampling > 1 || trees.multiplier > 1 || trees.deltaPalette)
+                    // Stored smaller than the picture, or with values
+                    // divided.
+                    result.storage = TJxlQuality::Lossy;
+                else if (trees.checked)
+                {
+                    // Squeezed channels under a tree that tells no
+                    // channels apart: libjxl's lossy mode at its fastest
+                    // efforts, or its lossless progressive mode at the
+                    // same efforts.
+                    const bool fastSqueeze = (trees.transforms & (1 << TRANSFORM_SQUEEZE)) && !trees.channelProperties;
+                    result.storage = fastSqueeze ? TJxlQuality::Unknown : TJxlQuality::Lossless;
+                }
+            }
             return result;
         }
     }

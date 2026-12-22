@@ -2,7 +2,7 @@
 // file of a list, times it, and runs a mutation fuzz over the files.
 //
 //   harness dump LIST OUT.tsv
-//   harness time LIST
+//   harness time LIST [OUT.tsv]
 //   harness fuzz LIST COUNT SEED [EMIT_DIR EMIT_EVERY]
 //   harness one FILE
 //
@@ -106,7 +106,9 @@ static const char * const COLUMNS =
     "storage\tcontainer\tjbrd\theader\twidth\theight\txyb\twant_icc\tcolor_space\textra_channels\tpreview\tanimation\ticc_size\t"
     "frame\ttype\tmodular\tflags\tdo_ycbcr\tsubsampling\tupsampling\tgroup_size_shift\tx_qm_scale\tpasses\tframe_size\t"
     "toc_entries\ttoc_permuted\tpatches\tsplines\tlf_dequant\tglobal_scale\tquant_dc\tframes_read\ttoc_ok\tdecoded\tstopped\t"
-    "distance\texact\tlow\thigh\tjpeg_quality\tjpeg_steps\tchroma\tfollowed";
+    "distance\texact\tlow\thigh\tjpeg_quality\tjpeg_steps\tchroma\tfollowed\t"
+    "epf_iters\tec_upsampling\ttrees\tshared_tree\tmultiplier\ttransforms\tdelta_palette\town_trees\tchannel_properties\t"
+    "trees_checked\tbasis\tvardct_distance\tno_distance";
 
 static void Num(std::string & out, bool has, unsigned long long value)
 {
@@ -136,7 +138,8 @@ static std::string Dump(const unsigned char * data, size_t size, const char ** s
     if (p.storage != q.storage || p.modular != q.modular || p.distance != q.distance || p.exact != q.exact ||
         p.distanceLow != q.distanceLow || p.distanceHigh != q.distanceHigh || p.upsampling != q.upsampling ||
         p.jpegQualityLow != q.jpegQualityLow || p.jpegQualityHigh != q.jpegQualityHigh || p.jpegLumaStep != q.jpegLumaStep ||
-        p.jpegChromaStep != q.jpegChromaStep || p.chroma != q.chroma || p.followed != q.followed)
+        p.jpegChromaStep != q.jpegChromaStep || p.chroma != q.chroma || p.followed != q.followed ||
+        p.vardctDistance != q.vardctDistance || p.noDistance != q.noDistance)
     {
         fprintf(stderr, "GetJxlQuality differs from Read + Verdict\n");
         exit(3);
@@ -223,8 +226,28 @@ static std::string Dump(const unsigned char * data, size_t size, const char ** s
     else
         sprintf_s(buffer, "-\t");
     out += buffer;
-    sprintf_s(buffer, "%d\t%d", q.chroma, int(q.followed));
+    sprintf_s(buffer, "%d\t%d\t", q.chroma, int(q.followed));
     out += buffer;
+    const TTrees & t = f.trees;
+    const bool trees = info.hasFrame && t.begun;
+    Num(out, info.hasFrame, (unsigned long long)f.epfIters);
+    Num(out, info.hasFrame, (unsigned long long)f.extraUpsampling);
+    Num(out, info.hasFrame, t.begun);
+    Num(out, trees, t.shared);
+    Num(out, trees, t.multiplier);
+    Num(out, trees, (unsigned long long)t.transforms);
+    Num(out, trees, t.deltaPalette);
+    Num(out, trees, t.ownTrees);
+    Num(out, trees, (unsigned long long)t.channelProperties);
+    Num(out, trees, t.checked);
+    out += info.basis[0] ? info.basis : "-";
+    out += '\t';
+    if (q.vardctDistance != 0)
+        Real(out, q.vardctDistance, '\t');
+    else
+        out += "-\t";
+    static const char * const NO_DISTANCE[] = { "-", "not XYB", "not libjxl" };
+    out += NO_DISTANCE[q.noDistance];
     return out;
 }
 
@@ -529,6 +552,9 @@ int main(int argc, char ** argv)
     {
         double worst = 0, start = Now();
         size_t worstIndex = 0, worstPeak = 0;
+        // Each file's fastest pass: what the reader needs, without what
+        // the machine was doing besides.
+        std::vector<double> best(seeds.size(), 1e9);
         for (int round = 0; round < 3; ++round)
             for (size_t i = 0; i < seeds.size(); ++i)
             {
@@ -538,6 +564,7 @@ int main(int argc, char ** argv)
                 ad::GetJxlQuality(seeds[i].data(), seeds[i].size());
                 t = Now() - t;
                 worstPeak = std::max(worstPeak, g_peak - before);
+                best[i] = std::min(best[i], t);
                 if (t > worst)
                 {
                     worst = t;
@@ -547,6 +574,19 @@ int main(int argc, char ** argv)
         double total = (Now() - start) / 3;
         printf("%zu files, %llu bytes: %.3f ms in all per pass (%.2f us a file), slowest %.3f ms (%s), most memory %zu bytes\n",
             seeds.size(), seedBytes, total * 1000, total * 1e6 / seeds.size(), worst * 1000, paths[worstIndex].c_str(), worstPeak);
+        size_t over = 0;
+        for (double t : best)
+            over += t > 0.05;
+        printf("files over 50 ms in their fastest pass: %zu\n", over);
+        if (argc >= 4)
+        {
+            // paths and seeds match only where every file could be read
+            FILE * out = fopen(argv[3], "wb");
+            fprintf(out, "file\tbytes\tms\n");
+            for (size_t i = 0; i < seeds.size() && seeds.size() == paths.size(); ++i)
+                fprintf(out, "%s\t%zu\t%.4f\n", paths[i].c_str(), seeds[i].size(), best[i] * 1000);
+            fclose(out);
+        }
         return 0;
     }
     if (mode == "fuzz" && argc >= 5)

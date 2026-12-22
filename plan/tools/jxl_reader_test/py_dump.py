@@ -23,10 +23,14 @@ COLUMNS = (
     "do_ycbcr subsampling upsampling group_size_shift x_qm_scale passes "
     "frame_size toc_entries toc_permuted patches splines lf_dequant "
     "global_scale quant_dc frames_read toc_ok decoded stopped distance exact "
-    "low high jpeg_quality jpeg_steps chroma followed").split()
-REAL = {"distance", "low", "high", "lf_dequant"}
+    "low high jpeg_quality jpeg_steps chroma followed epf_iters "
+    "ec_upsampling trees shared_tree multiplier transforms delta_palette "
+    "own_trees channel_properties trees_checked basis vardct_distance "
+    "no_distance").split()
+REAL = {"distance", "low", "high", "lf_dequant", "vardct_distance"}
 SPACES = {"rgb": 0, "gray": 1, "xyb": 2, "unknown": 3}
-DECODED = {"icc": 1, "toc_permutation": 2, "patches": 4, "splines": 8}
+DECODED = {"icc": 1, "toc_permutation": 2, "patches": 4, "splines": 8,
+           "modular_trees": 16}
 RUN_PAST = "a frame's sections run past the end of the codestream"
 
 
@@ -58,6 +62,13 @@ def row(path):
     decoded = sum(DECODED[d] for d in info["entropy_decoded"])
     modular = get("encoding") == "modular"
     types = jxl_header.FRAME_TYPES
+    # what the frame's trees showed, as far as they were read; the
+    # transforms and the properties that tell channels apart a bit each
+    trees = get("modular") or {}
+    transforms = sum(1 << jxl_header.MODULAR_TRANSFORMS.index(name)
+                     for name in trees.get("transforms", ()))
+    properties = sum(1 << p for p in trees.get("properties", ())
+                     if p in jxl_header.TREE_CHANNEL_PROPERTIES)
     out = {
         "storage": info.get("storage", "?"),
         "container": info["container"], "jbrd": info["jbrd"],
@@ -82,8 +93,7 @@ def row(path):
         "frames_read": get("frames_read"), "toc_ok": get("toc_ok"),
         "decoded": decoded, "stopped": stopped,
         "distance": get("distance"),
-        "exact": (get("distance_basis") == "global_scale"
-                  if "distance" in info else None),
+        "exact": get("distance_exact") if "distance" in info else None,
         "low": get("distance_range", (None, None))[0],
         "high": get("distance_range", (None, None))[1],
         "jpeg_quality": get("jpeg_quality"),
@@ -91,6 +101,20 @@ def row(path):
                        if "jpeg_dc_steps" in info else None),
         "chroma": None,     # the Python reader has no such field
         "followed": info["stopped"] is None,
+        "epf_iters": get("epf_iters"),
+        "ec_upsampling": (max([1] + info["extra_channel_upsampling"])
+                          if frame else None),
+        "trees": "modular" in info if frame else None,
+        "shared_tree": trees.get("tree"),
+        "multiplier": trees.get("multiplier"),
+        "transforms": transforms if trees else None,
+        "delta_palette": trees.get("delta_palette"),
+        "own_trees": trees.get("own_trees"),
+        "channel_properties": properties if trees else None,
+        "trees_checked": trees.get("checked"),
+        "basis": get("distance_basis"),
+        "vardct_distance": get("vardct_distance"),
+        "no_distance": get("no_distance"),
     }
     return "\t".join(num(out[c]) for c in COLUMNS)
 

@@ -439,14 +439,26 @@ namespace ad
 					jxl.jpegLumaStep > 0 ? JpegQualityOfDcStep(jxl.jpegLumaStep) : 0;
 				result.chroma = std::max(NO_CHROMA, jxl.chroma);
 			}
-			else if (jxl.storage == TJxlQuality::Lossy && jxl.distance > 0 && jxl.upsampling <= 2)
+			else if (jxl.storage == TJxlQuality::Lossy && jxl.upsampling <= 2)
 			{
-				// A picture stored at half its size, as cjxl does from
-				// distance 10 on, was coded at a quarter of the distance
-				// asked and a quarter more.
-				const double distance = jxl.upsampling == 2 ? 4 * jxl.distance - 1 : jxl.distance;
-				result.quality = std::max(1, int(JxlQuality(distance) + 0.5));
-				result.kind = jxl.exact && jxl.upsampling == 1 ? AD_JXL_DISTANCE : AD_JXL_DISTANCE_ABOUT;
+				// A modular frame's distance counts as the VarDCT distance
+				// that measures the same, where the reader knows one, and
+				// is never exact: that distance is a fit.
+				double distance = jxl.modular ? jxl.vardctDistance : jxl.distance;
+				const bool half = jxl.upsampling == 2;
+				if (distance > 0)
+				{
+					// A picture stored at half its size was coded at a
+					// quarter of the distance asked and a quarter more,
+					// where cjxl halved it unasked. Halved by request at a
+					// small distance, it is still no better than its size
+					// allows: what it measures as follows 6 + 2 * its
+					// distance.
+					if (half)
+						distance = std::max(4 * distance - 1, 6 + 2 * distance);
+					result.quality = std::max(1, int(JxlQuality(distance) + 0.5));
+					result.kind = jxl.exact && !half && !jxl.modular ? AD_JXL_DISTANCE : AD_JXL_DISTANCE_ABOUT;
+				}
 			}
 			return result;
 		}

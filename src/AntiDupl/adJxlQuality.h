@@ -28,34 +28,55 @@ namespace ad
 {
     // How a JPEG XL file stores its picture, read from its headers without
     // decoding a pixel: the container's boxes, the image header, each
-    // frame's header and table of contents, and for a VarDCT frame the
-    // quantiser at the start of its first section. What is told is about
-    // the first frame that is shown.
+    // frame's header and table of contents, and of the first frame that is
+    // shown the start of its sections: a VarDCT frame's quantiser, a
+    // modular frame's trees and transforms. What is told is about that
+    // frame.
     //
     // plan/tools/jxl_header.py is the same reader in Python, and names what
     // each figure was measured on.
     struct TJxlQuality
     {
         // Jpeg: a JPEG's own coefficients, recompressed without further
-        // loss. Lossy: XYB colour or a VarDCT frame. Lossless: a modular
-        // frame without XYB; the headers of a file made with a lossy
-        // palette, or from pixels quantised before coding, say the same.
-        // Unknown: not XYB, and no frame header was reached.
+        // loss. Lossy: XYB colour, a VarDCT frame, a frame or one of its
+        // extra channels stored smaller than the picture, or a modular
+        // frame whose trees divide values or whose palette holds
+        // differences. Lossless: a modular frame without XYB that shows
+        // none of these; pixels changed before coding would not show, nor
+        // does libjxl's lossy mode without squeeze at its fastest efforts.
+        // Unknown: not XYB, and no frame header was reached, the frame's
+        // trees could not all be read, or its channels are squeezed under
+        // a tree that treats them all alike, which libjxl's fastest efforts
+        // write for lossy files and for lossless progressive ones.
         enum TStorage { Unknown, Lossless, Lossy, Jpeg };
         TStorage storage;
-        // The frame is modular: a lossy one then has no distance.
+        // The frame is modular.
         bool modular;
-        // A lossy VarDCT frame: the distance the encoder was asked for
-        // (cjxl -d), worked back from the quantiser; 0 when it was not
-        // read.
+        // A lossy frame: the distance the encoder was asked for (cjxl -d),
+        // worked back from a VarDCT frame's quantiser, or from the numbers
+        // a modular frame's trees multiply by and the units of its LF
+        // weights; 0 when it was not read or there is none (noDistance).
         double distance;
-        // The quantiser's global scale gives the distance on its own, as
-        // libjxl sets it where it does not search for the quantisation.
+        // The distance is the encoder's setting, to its rounding: the
+        // quantiser's global scale gives it on its own, as libjxl sets it
+        // where it does not search for the quantisation; or the global
+        // scale is at its cap, or a modular frame's largest multiplier
+        // allows it, and one round setting lies in the range that leaves.
         // Otherwise the distance comes from the LF quantiser through each
         // curve a libjxl version is known to use that fits the frame, and
-        // is the geometric mean of the smallest and the largest.
+        // is their geometric mean, each weighted by how well it fits.
         bool exact;
         double distanceLow, distanceHigh;
+        // A modular frame with a distance: the distance of a VarDCT frame
+        // that measures the same, which is what compares with other files'
+        // distances; 0 where none is known (a frame without squeeze).
+        double vardctDistance;
+        // Why a lossy VarDCT frame whose quantiser was read has no
+        // distance: the distance is libjxl's scale for XYB pictures, so a
+        // frame without XYB has none, nor has one no libjxl would have
+        // written.
+        enum TNoDistance { NoReason, NotXyb, NotLibjxl };
+        TNoDistance noDistance;
         // 1, 2, 4 or 8: the frame holds the picture at 1/n of its size.
         int upsampling;
         // Jpeg: the libjpeg qualities whose tables start with the file's
