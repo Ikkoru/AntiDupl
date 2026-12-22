@@ -308,9 +308,9 @@ namespace AntiDupl.NET.Core
         /// the quality of the 4:4:4 JPEG about as far from its original: the
         /// core's estimate from the file (ownQuality), which follows how
         /// much that picture's colour suffered; without one (the estimate
-        /// was not asked for, a layout the core estimates nothing for, or a
-        /// file re-saved from a stronger one, whose trace is the number that
-        /// counts), the number less the layout's middle cost
+        /// was not asked for, a file whose layout has every colour sample,
+        /// or a file re-saved from a stronger one, whose trace is the number
+        /// that counts), the number less the layout's middle cost
         /// (ChromaPenalty).
         /// </summary>
         private int LayoutWorth()

@@ -343,8 +343,10 @@ extern "C"
         AD_AVIF_BLOCKS = 2,
         // JPEG XL: the quality is cjxl's for the distance the quantiser
         // gives, exactly, or about (an encoder or a setting whose quantiser
-        // follows another curve); or the file holds a JPEG's own
-        // coefficients, and the quality is that JPEG's, about.
+        // follows another curve, a modular frame's distance counted as the
+        // VarDCT distance that measures the same, a picture stored at half
+        // its size); or the file holds a JPEG's own coefficients, and the
+        // quality is that JPEG's, about.
         AD_JXL_DISTANCE = 1,
         AD_JXL_DISTANCE_ABOUT = 2,
         AD_JXL_JPEG = 3,

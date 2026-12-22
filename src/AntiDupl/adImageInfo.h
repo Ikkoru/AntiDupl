@@ -73,8 +73,8 @@ namespace ad
 		// of an older database until the file is read for it.
 		TInt32 restoredQuality;
 		// What a JPEG is worth as it is, on the same scale: its number
-		// with the colour stored whole, less with a quarter of the colour
-		// samples, by as much as the picture's colour suffered for it
+		// with the colour stored whole, less with a half or a quarter of
+		// the colour samples, by as much as the picture's colour suffered for it
 		// (adRestorable.h); 0 for a JPEG without an estimate of it, -1 as
 		// restoredQuality's.
 		TInt32 ownQuality;
