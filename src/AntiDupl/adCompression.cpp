@@ -429,6 +429,8 @@ namespace ad
 			const TJxlQuality jxl = GetJxlQuality(data, size);
 			if (jxl.storage == TJxlQuality::Lossless)
 				result.type = AD_COMPRESSION_LOSSLESS;
+			else if (jxl.storage == TJxlQuality::Unknown)
+				result.kind = AD_JXL_UNDECIDED;
 			else if (jxl.storage == TJxlQuality::Jpeg)
 			{
 				// The first steps of the JPEG's tables are all the headers

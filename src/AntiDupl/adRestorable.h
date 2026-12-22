@@ -29,20 +29,21 @@ namespace ad
 	// What a JPEG is worth once a restorer has undone what it can of the
 	// compression's damage: the quality of a plain 4:4:4 JPEG of the same
 	// picture that is as close to the original, 1 to 100. Estimated from
-	// the file's stored coefficients, without decoding it, by trees fitted
-	// on files that were restored and measured (plan/tools/restorable.py).
+	// the file's stored coefficients, without decoding it, by models fitted
+	// on files that were restored and measured: sets of decision trees and a
+	// small network, their answers averaged (plan/tools/restorable.py).
 	// It can be less than quality, the file's own number, for a file with
 	// fewer colour samples: such a file is worth less than its number to
 	// begin with.
 	//
 	// own: what the file is worth as it is, on the same scale: quality
-	// where the colour is stored whole, a second set of trees' estimate
-	// where it has a quarter of the samples, 0 for any other layout. The
-	// worth restored is never under it.
+	// where the colour is stored whole, an estimate of its own where it has
+	// a half or a quarter of the samples, 0 for any other layout. The worth
+	// restored is never under it.
 	//
 	// low, high: the bounds the worth restored lies between for nine files
-	// in ten, by two more sets of trees fitted to the measured worths' 5th
-	// and 95th percentiles. They say how far the estimate can be trusted
+	// in ten, by models fitted to the measured worths' 5th and 95th
+	// percentiles. They say how far the estimate can be trusted
 	// for this file: a mark that compares two worths compares the bounds.
 	// low is never over the estimate or under own, high never under the
 	// estimate.

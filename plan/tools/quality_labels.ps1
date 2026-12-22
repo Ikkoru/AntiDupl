@@ -51,6 +51,7 @@ $lossyLabels = @(
     @('HEIC of quality 70', (Codec Heif 70), 'HEIC q70'),
     @('WebP, quality not read', (Codec Webp 0), 'lossy?'),
     @('JPEG XL, quality not read', (Codec Jxl 0), 'lossy?'),
+    @('JPEG XL, lossy or not not told', (Codec Jxl 0 4), 'lossy?'),
     @('JPEG XL, distance read', (Codec Jxl 90 1), 'JXL q90'),
     @('JPEG XL, distance about', (Codec Jxl 88 2), 'JXL ~q88'),
     @('JPEG XL, a JPEG by its first steps', (Codec Jxl 75 3), '~q75 in JXL'),
@@ -193,6 +194,8 @@ $pairs = @(
     @('JXL q68 vs q80', (Codec Jxl 68 1), (Make $T::Jpeg 80 1 0 11), 1),
     @('JXL q90 vs q85', (Codec Jxl 90 1), (Make $T::Jpeg 85 1 0 11), 0),
     @('JXL q90 vs lossless', (Codec Jxl 90 1), (Make $T::Lossless 0 0 0), 1),
+    @('JXL lossy, no number, vs lossless', (Codec Jxl 0), (Make $T::Lossless 0 0 0), 1),
+    @('JXL lossy or not not told vs lossless', (Codec Jxl 0 4), (Make $T::Lossless 0 0 0), 0),
     # A JPEG inside a JPEG XL file is that JPEG: rebuilt, to the point;
     # read by its first steps, as another format (4:2:0 costs 6).
     @('q85 in JXL vs q85', (Make $T::Jpeg 85 1 0 22 -1 Jxl 3), (Make $T::Jpeg 85 1 0 22), 0),

@@ -64,8 +64,8 @@ namespace AntiDupl.NET.Core
         public int lossyTrace;
         /// <summary>
         /// What a lossy AVIF's or JPEG XL's headers show beside the quality number (AntiDupl.h, adCodecKind):
-        /// an AVIF's AVIF_MATRIX and AVIF_BLOCKS added up, a JPEG XL's JXL_DISTANCE, JXL_DISTANCE_ABOUT or
-        /// JXL_JPEG; 0 for another file, -1 when not read.
+        /// an AVIF's AVIF_MATRIX and AVIF_BLOCKS added up, a JPEG XL's JXL_DISTANCE, JXL_DISTANCE_ABOUT,
+        /// JXL_JPEG or JXL_UNDECIDED; 0 for another file, -1 when not read.
         /// </summary>
         public int codecKind;
         /// <summary>
@@ -351,8 +351,8 @@ namespace AntiDupl.NET.Core
                 q1 = first.LayoutWorth();
                 q2 = second.LayoutWorth();
             }
-            bool lossy1 = q1 > 0 || first.compression == CoreDll.CompressionType.Lossy;
-            bool lossy2 = q2 > 0 || second.compression == CoreDll.CompressionType.Lossy;
+            bool lossy1 = q1 > 0 || first.KnownLossy();
+            bool lossy2 = q2 > 0 || second.KnownLossy();
             bool lossless1 = first.compression == CoreDll.CompressionType.Lossless && q1 == 0 && first.lossyTrace < LOSSY_TRACE_SURE;
             bool lossless2 = second.compression == CoreDll.CompressionType.Lossless && q2 == 0 && second.lossyTrace < LOSSY_TRACE_SURE;
             if (lossy1 && lossless2)
@@ -481,6 +481,15 @@ namespace AntiDupl.NET.Core
         // nearly every picture.
         private const int JPEG_EQUIVALENT_MARGIN = 15;
 
+        /// <summary>
+        /// A lossy file, and not a JPEG XL that may as well be lossless (libjxl writes both kinds alike at its
+        /// fastest efforts): marking that one as the worse beside a lossless file could cost the better copy.
+        /// </summary>
+        private bool KnownLossy()
+        {
+            return compression == CoreDll.CompressionType.Lossy && !(type == CoreDll.ImageType.Jxl && codecKind == JXL_UNDECIDED);
+        }
+
         /// <summary>A WebP's, an AVIF's, an HEIC's or a JPEG XL's quality on its own format's scale; 0 for another file.</summary>
         private int OwnQuality()
         {
@@ -488,7 +497,7 @@ namespace AntiDupl.NET.Core
         }
 
         // adCodecKind in AntiDupl.h.
-        private const int AVIF_MATRIX = 1, AVIF_BLOCKS = 2, JXL_DISTANCE = 1, JXL_DISTANCE_ABOUT = 2, JXL_JPEG = 3;
+        private const int AVIF_MATRIX = 1, AVIF_BLOCKS = 2, JXL_DISTANCE = 1, JXL_DISTANCE_ABOUT = 2, JXL_JPEG = 3, JXL_UNDECIDED = 4;
 
         /// <summary>
         /// The scale a lossy file's own number is on; 0 when the number is on

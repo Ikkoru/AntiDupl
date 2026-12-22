@@ -461,6 +461,13 @@ namespace ad
                 pImageData->compression = compression.type;
                 pImageData->jpegQuality = compression.quality;
                 pImageData->jpegQualityStandard = compression.standard;
+                // The traces of an earlier save are looked for in some
+                // classes only (FillPixelData): a file that turns out to be
+                // of another keeps none it was given as one of those.
+                if(compression.type != AD_COMPRESSION_LOSSLESS)
+                    pImageData->lossyTrace = -1;
+                if(compression.type != AD_COMPRESSION_LOSSLESS && compression.type != AD_COMPRESSION_JPEG)
+                    pImageData->jpegTrace = -1;
             }
             if(pImageData->compression == AD_COMPRESSION_JPEG && compression.type == AD_COMPRESSION_JPEG)
             {

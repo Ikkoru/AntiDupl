@@ -479,7 +479,39 @@ namespace ad
 
 	namespace
 	{
-		// A model's answer for the inputs: its base and one leaf of each tree.
+		// What the network answers, its outputs in the order of
+		// restorable_net.py's PERCENTILES: the trees' answers are averaged
+		// with these.
+		enum TNetAnswer { NET_OWN, NET_LOW, NET_WORTH, NET_HIGH, NET_ANSWERS };
+
+		// The network's answers for the inputs (restorable_net.py's answers).
+		// Each input is held to the range the fitted files span: past it the
+		// layers would run on along whatever slope they end with, where the
+		// trees stay at their last leaf.
+		void NetAnswers(const double * features, double * answers)
+		{
+			const int layers = int(sizeof(RESTORABLE_NET_SIZES) / sizeof(RESTORABLE_NET_SIZES[0])) - 1;
+			std::vector<double> in(RESTORABLE_INPUTS), out;
+			for (int i = 0; i < RESTORABLE_INPUTS; ++i)
+				in[i] = (std::min(std::max(features[i], RESTORABLE_NET_LEAST[i]), RESTORABLE_NET_MOST[i]) - RESTORABLE_NET_MEAN[i]) / RESTORABLE_NET_SPREAD[i];
+			const double * weight = RESTORABLE_NET_WEIGHTS;
+			for (int layer = 0; layer < layers; ++layer)
+			{
+				out.assign(RESTORABLE_NET_SIZES[layer + 1], 0.0);
+				for (double & value : out)
+				{
+					for (double input : in)
+						value += input * *weight++;
+					value += *weight++;
+					if (layer < layers - 1)
+						value /= 1 + exp(-value);
+				}
+				in.swap(out);
+			}
+			std::copy(in.begin(), in.end(), answers);
+		}
+
+		// The trees' answer for the inputs: their base and one leaf of each.
 		template <size_t N> double Answer(const TNode * nodes, const int (&roots)[N], double base, const double * features)
 		{
 			double answer = base;
@@ -501,6 +533,10 @@ namespace ad
 		own = low = high = 0;
 		if (quality < 1 || quality > 100 || !GetRestorableFeatures(data, size, features))
 			return 0;
+		static_assert(sizeof(RESTORABLE_NET_LEAST) / sizeof(double) == RESTORABLE_INPUTS, "the network's inputs and the features gathered");
+		static_assert(RESTORABLE_NET_SIZES[sizeof(RESTORABLE_NET_SIZES) / sizeof(int) - 1] == NET_ANSWERS, "the network's outputs and those read");
+		double net[NET_ANSWERS];
+		NetAnswers(features, net);
 		// What the file is worth as it is: its number where the colour is
 		// stored whole; the second model's estimate, as the share of the
 		// number it is worth less, where it has a half or a quarter of the
@@ -510,7 +546,7 @@ namespace ad
 			own = quality;
 		else if (features[1] == 0.25 || features[1] == 0.5)
 		{
-			const double part = Answer(RESTORABLE_OWN_NODES, RESTORABLE_OWN_ROOTS, RESTORABLE_OWN_BASE, features);
+			const double part = (Answer(RESTORABLE_OWN_NODES, RESTORABLE_OWN_ROOTS, RESTORABLE_OWN_BASE, features) + net[NET_OWN]) / 2;
 			own = int(floor(std::min(std::max(quality + part * quality, 1.0), double(quality)) + 0.5));
 		}
 		// A share of the way from the file's number to 100, as a worth.
@@ -523,12 +559,17 @@ namespace ad
 				share = 0;
 			return int(floor(std::min(std::max(quality + share * (100 - quality), 1.0), 100.0) + 0.5));
 		};
+		const double share = (Answer(RESTORABLE_NODES, RESTORABLE_ROOTS, RESTORABLE_BASE, features) + net[NET_WORTH]) / 2;
+		const double least = (Answer(RESTORABLE_LOW_NODES, RESTORABLE_LOW_ROOTS, RESTORABLE_LOW_BASE, features) + net[NET_LOW]) / 2;
+		const double most = (Answer(RESTORABLE_HIGH_NODES, RESTORABLE_HIGH_ROOTS, RESTORABLE_HIGH_BASE, features) + net[NET_HIGH]) / 2;
 		// Restoring never leaves a file worth less than it was.
-		const int restored = std::max(worth(Answer(RESTORABLE_NODES, RESTORABLE_ROOTS, RESTORABLE_BASE, features)), own);
-		// The bounds are other trees' answers, which need not lie on
-		// either side of the estimate: they are made to.
-		low = std::min(std::max(worth(Answer(RESTORABLE_LOW_NODES, RESTORABLE_LOW_ROOTS, RESTORABLE_LOW_BASE, features)), own), restored);
-		high = std::max(worth(Answer(RESTORABLE_HIGH_NODES, RESTORABLE_HIGH_ROOTS, RESTORABLE_HIGH_BASE, features)), restored);
+		const int restored = std::max(worth(share), own);
+		// The bounds as they were fitted are too narrow for pictures the
+		// models never saw: they are put RESTORABLE_WIDER times as far off.
+		// Fitted apart from the estimate, they need not lie on either side
+		// of it: they are made to.
+		low = std::min(std::max(worth(share + RESTORABLE_WIDER * (least - share)), own), restored);
+		high = std::max(worth(share + RESTORABLE_WIDER * (most - share)), restored);
 		return restored;
 	}
 }

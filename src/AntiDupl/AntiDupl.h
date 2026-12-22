@@ -346,10 +346,13 @@ extern "C"
         // follows another curve, a modular frame's distance counted as the
         // VarDCT distance that measures the same, a picture stored at half
         // its size); or the file holds a JPEG's own coefficients, and the
-        // quality is that JPEG's, about.
+        // quality is that JPEG's, about; or nothing read says whether the
+        // file is lossy at all: counted among the lossy ones, with no
+        // quality, and never the worse of a pair for it.
         AD_JXL_DISTANCE = 1,
         AD_JXL_DISTANCE_ABOUT = 2,
         AD_JXL_JPEG = 3,
+        AD_JXL_UNDECIDED = 4,
     };
 
     enum adDefectType : adInt32

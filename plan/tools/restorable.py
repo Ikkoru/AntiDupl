@@ -41,8 +41,10 @@ without it, and how often each is right about such a file against the
 such pair, at any quality of the 4:4:4 file, where the two rules mark
 another file as the worse, with what was measured.
 
-Two more models give the bounds of the worth restored: trees fitted to
-the 5th and the 95th percentile of the same share (BOUNDS). Printed for
+Two more models give the bounds of the worth restored, fitted to the 5th
+and the 95th percentile of the same share (BOUNDS), and moved WIDER
+times as far from the estimate, so that files of pictures the models
+never saw lie between them as often as the percentiles say. Printed for
 them, with pictures left out: how many files' measured worth lies between
 them, how the estimate's error grows with their distance, and how often a
 mark that compares the bounds names the wrong file, beside one that marks
@@ -50,8 +52,13 @@ from MARGIN apart whatever the file: against a file of another format
 (whose JPEG equivalent is itself SPREAD off for some pictures) and
 between two JPEGs of one crop.
 
---model writes the four sets of trees, fitted on every table given, as
-the tables the core compiles.
+Each of the four is answered twice, by a set of gradient-boosted trees
+and by one output of a small network (restorable_net.py), and the two
+answers are averaged: they miss on different files, so the mean is closer
+than either alone. The error of each alone is printed as well.
+
+--model writes the four sets of trees and the network, fitted on every
+table given, as the tables the core compiles.
 
 predict: the models read back from those tables, on files of the quality
 given: the worth restored, the worth as it is, the two bounds and the
@@ -67,13 +74,15 @@ import math
 import os
 import re
 import sys
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "jpegcoef"))
+import restorable_net  # noqa: E402
+
 # Flat blocks differ by whole eighths of a table step, so steps between
 # neighbours often lie exactly on a limit or a bin's edge, where the last
 # bit of the arithmetic would decide: every limit is moved off them.
@@ -499,6 +508,11 @@ def shown(d, share, penalty=False):
 # from MARGIN apart whatever the files.
 BOUNDS = (0.05, 0.95)
 MARGIN, SPREAD = 15, 10
+# How many times as far from the estimate the bounds are put as they were
+# fitted: percentiles fitted on some pictures are too narrow for others.
+WIDER = 1.15
+# How many folds' trees are grown at once.
+JOBS = 10
 
 
 def bounds_report(tag, data, worth, low, high):
@@ -611,22 +625,30 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, 
     report("the file's own worth (no restoring)", data, np.full(len(y), -9.0), True)
     by_q = {q: float(np.median([t for t, d in zip(y, data) if band(d["q"]) == q])) for q in {band(d["q"]) for d in data}}
     report("one share per quality", data, [by_q[band(d["q"])] for d in data])
-    make = lambda n: GradientBoostingRegressor(n_estimators=n, max_depth=depth, learning_rate=0.05 * 300 / n, subsample=0.8,
-                                               loss=loss, random_state=0)
-    for n in sorted({60, 150, trees}):
-        pred = cross_val_predict(make(n), x, y, groups=groups, cv=cv)
-        if n == trees:
-            main = pred
-            by_groups(f"{n} trees of depth {depth}", data, pred)
-            report("    floored at the chroma penalty", data, pred, True)
-            told_apart("high from low", data, pred)
-        else:
-            report(f"{n} trees of depth {depth}", data, pred)
+    make = lambda **of: GradientBoostingRegressor(n_estimators=trees, max_depth=depth, learning_rate=0.05 * 300 / trees,
+                                                  subsample=0.8, random_state=0, **of)
+    grown = lambda model, rows, values: cross_val_predict(model, x[rows], values, groups=groups[rows], cv=cv, n_jobs=JOBS)
+    every = np.arange(len(data))
+    folds = list(cv.split(x, y, groups))
+    own_all = np.array([own_target(d) if d["x"][FEATURES.index("chroma")] < 1 else np.nan for d in data])
+    netted = np.empty((len(data), len(restorable_net.PERCENTILES)))
+    for net, (_, out) in zip(restorable_net.train(x, own_all, y, [kept for kept, _ in folds]), folds):
+        netted[out] = restorable_net.answers(net, x[out])
+    by_trees = grown(make(loss=loss), every, y)
+    report(f"{trees} trees of depth {depth} alone", data, by_trees)
+    report("the network alone", data, netted[:, restorable_net.WORTH])
+    main = (by_trees + netted[:, restorable_net.WORTH]) / 2
+    by_groups("both averaged", data, main)
+    report("    floored at the chroma penalty", data, main, True)
+    told_apart("high from low", data, main)
     # The second model: what a file with fewer colour samples than
     # brightness samples is worth as it is.
     quarter = [i for i, d in enumerate(data) if d["x"][FEATURES.index("chroma")] < 1]
-    own_x, own_y = x[quarter], np.array([own_target(data[i]) for i in quarter])
-    own_parts = cross_val_predict(make(trees), own_x, own_y, groups=groups[quarter], cv=cv)
+    own_y = own_all[quarter]
+    own_trees = grown(make(loss=loss), np.array(quarter), own_y)
+    own_parts = (own_trees + netted[quarter, restorable_net.OWN]) / 2
+    own_report("own worth, the trees alone", [data[i] for i in quarter], own_trees)
+    own_report("own worth, the network alone", [data[i] for i in quarter], netted[quarter, restorable_net.OWN])
     own_groups("own worth", [data[i] for i in quarter], own_parts)
     if pairs_path:
         changed_pairs([data[i] for i in quarter], own_parts, pairs_path)
@@ -641,41 +663,50 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, 
         print(f"  {'    quality ' + str(q):36} {len(sel):5}  worth error median {np.median(err[sel]):4.1f}  "
               f"90th {np.percentile(err[sel], 90):4.1f}")
     # The bounds, as the program holds them (worth_of, bounds_of).
-    edge = lambda alpha: GradientBoostingRegressor(n_estimators=trees, max_depth=depth, learning_rate=0.05 * 300 / trees,
-                                                   subsample=0.8, loss="quantile", alpha=alpha, random_state=0)
+    edge = lambda alpha: make(loss="quantile", alpha=alpha)
     whole = lambda values: np.floor(np.asarray(values) + 0.5)
-    held_low, held_high = (cross_val_predict(edge(alpha), x, y, groups=groups, cv=cv) for alpha in BOUNDS)
+    ends = [(grown(edge(alpha), every, y) + netted[:, column]) / 2
+            for alpha, column in zip(BOUNDS, (restorable_net.LOW, restorable_net.HIGH))]
     floor = np.array([floors.get(i, 0.0) for i in range(len(data))])
     worth = whole([max(shown(d, s), f) for d, s, f in zip(data, main, floor)])
-    low = np.minimum(whole([max(shown(d, s), f) for d, s, f in zip(data, held_low, floor)]), worth)
-    high = np.maximum(whole([shown(d, s) for d, s in zip(data, held_high)]), worth)
-    bounds_report("leaving pictures out", data, worth, low, high)
-    model = make(trees).fit(x, y)
+    for wider in sorted({1.0, WIDER}):
+        held_low, held_high = (main + wider * (end - main) for end in ends)
+        low = np.minimum(whole([max(shown(d, s), f) for d, s, f in zip(data, held_low, floor)]), worth)
+        high = np.maximum(whole([shown(d, s) for d, s in zip(data, held_high)]), worth)
+        bounds_report(f"leaving pictures out, {wider:g} times", data, worth, low, high)
+    model = make(loss=loss).fit(x, y)
     order = np.argsort(-model.feature_importances_)
-    print("  weights:", ", ".join(f"{FEATURES[i]} {model.feature_importances_[i]:.2f}" for i in order[:10]))
+    print("  weights in the trees:", ", ".join(f"{FEATURES[i]} {model.feature_importances_[i]:.2f}" for i in order[:10]))
     if test_pairs:
         print("\nheld out:", len(test), "files of", len({d["case"] for d in test}), "pictures")
-        held = model.predict(np.array([d["x"] for d in test]))
+        test_x = np.array([d["x"] for d in test])
+        net, = restorable_net.train(x, own_all, y, [every])
+        held = (model.predict(test_x) + restorable_net.answers(net, test_x)[:, restorable_net.WORTH]) / 2
         report("the file's own worth (no restoring)", test, np.full(len(test), -9.0), True)
         report("one share per quality", test, [by_q.get(band(d["q"]), 0.0) for d in test])
-        by_groups(f"{trees} trees of depth {depth}", test, held)
+        report(f"{trees} trees of depth {depth} alone", test, model.predict(test_x))
+        by_groups("both averaged", test, held)
         report("    floored at the chroma penalty", test, held, True)
         told_apart("high from low, held out", test, held)
         held_quarter = [d for d in test if d["x"][FEATURES.index("chroma")] < 1]
         if held_quarter:
-            own_groups("held out, own worth", held_quarter,
-                       make(trees).fit(own_x, own_y).predict(np.array([d["x"] for d in held_quarter])))
+            quarter_x = np.array([d["x"] for d in held_quarter])
+            own_groups("held out, own worth", held_quarter, (make(loss=loss).fit(x[quarter], own_y).predict(quarter_x) +
+                                                             restorable_net.answers(net, quarter_x)[:, restorable_net.OWN]) / 2)
     if model_path:
         # The table the core compiles is fitted on every picture measured,
         # the held-out ones too: the lines above say what to expect of it.
         both = data + test
-        final = make(trees).fit(np.array([d["x"] for d in both]), np.array([target(d) for d in both]))
-        part = [d for d in both if d["x"][FEATURES.index("chroma")] < 1]
-        own = make(trees).fit(np.array([d["x"] for d in part]), np.array([own_target(d) for d in part]))
-        ends = [edge(alpha).fit(np.array([d["x"] for d in both]), np.array([target(d) for d in both])) for alpha in BOUNDS]
-        print("\nthe table: fitted on", len(both), "files of", len({d["case"] for d in both}), "pictures; the own worth on",
-              len(part), "files")
-        write_model([final, own] + ends, model_path, [d["x"] for d in both[::max(1, len(both) // 300)]])
+        x, y = np.array([d["x"] for d in both]), np.array([target(d) for d in both])
+        parts = np.array([own_target(d) if d["x"][FEATURES.index("chroma")] < 1 else np.nan for d in both])
+        known = np.isfinite(parts)
+        with ThreadPoolExecutor(4) as pool:
+            models = list(pool.map(lambda job: job[0].fit(*job[1:]), [
+                (make(loss=loss), x, y), (make(loss=loss), x[known], parts[known]), *[(edge(alpha), x, y) for alpha in BOUNDS]]))
+        net, = restorable_net.train(x, parts, y, [np.arange(len(both))])
+        print("\nthe tables: fitted on", len(both), "files of", len({d["case"] for d in both}), "pictures; the own worth on",
+              int(known.sum()), "files")
+        write_model(models, net, model_path, x[::max(1, len(both) // 300)])
 
 
 def tree_lines(model):
@@ -696,59 +727,69 @@ def tree_lines(model):
     return lines, roots
 
 
-TABLES = ("RESTORABLE", "RESTORABLE_OWN", "RESTORABLE_LOW", "RESTORABLE_HIGH")
+# The trees' tables, and the network's output that answers the same.
+TABLES = {"RESTORABLE": restorable_net.WORTH, "RESTORABLE_OWN": restorable_net.OWN,
+          "RESTORABLE_LOW": restorable_net.LOW, "RESTORABLE_HIGH": restorable_net.HIGH}
 
 
-def write_model(models, path, rows):
-    """The models as the tables the core compiles, in TABLES' order:
-    RESTORABLE for the worth restored, RESTORABLE_OWN for a subsampled file's
-    own worth, RESTORABLE_LOW and _HIGH for the bounds of the first. The
-    tables read back must answer as the models do on rows, or the file is
-    not one the core may compile."""
+def write_model(models, net, path, rows):
+    """The models as the tables the core compiles: the trees in TABLES'
+    order (RESTORABLE for the worth restored, RESTORABLE_OWN for a
+    subsampled file's own worth, RESTORABLE_LOW and _HIGH for the bounds of
+    the first), then the network (RESTORABLE_NET). The tables read back
+    must answer as the models do on rows, or the file is not one the core
+    may compile."""
     out = ["// Written by plan/tools/restorable.py fit --model: not edited by hand.",
            "// Inputs: " + ", ".join(FEATURES),
-           "\tconst int RESTORABLE_INPUTS = %d;" % len(FEATURES)]
+           "\tconst int RESTORABLE_INPUTS = %d;" % len(FEATURES),
+           "\tconst double RESTORABLE_WIDER = %r;" % WIDER]
     for name, m in zip(TABLES, models):
         lines, roots = tree_lines(m)
         out += ["\tconst double %s_BASE = %s;" % (name, repr(float(m.init_.constant_[0][0]))),
                 "\tconst TNode %s_NODES[] = {" % name] + lines + ["\t};", "\tconst int %s_ROOTS[] = {" % name]
         out += ["\t\t" + ", ".join(str(r) for r in roots[i:i + 16]) + "," for i in range(0, len(roots), 16)] + ["\t};"]
         print(name + ":", len(roots), "trees,", len(lines), "nodes")
+    out += restorable_net.table_lines(net)
     with open(path, "w", encoding="utf-8", newline="\r\n") as f:
         f.write("\n".join(out + [""]))
-    for table, m in zip(read_model(path), models):
-        apart = max(abs(share_of(table, row) - float(m.predict([row])[0])) for row in rows)
+    back = read_model(path)
+    for name, m in zip(TABLES, models):
+        apart = max(abs(share_of(back, name, row) - float(m.predict([row])[0] + restorable_net.answers(net, row)[TABLES[name]]) / 2)
+                    for row in rows)
         if apart > 1e-9:
             os.remove(path)
-            sys.exit(f"the table written does not answer as the model: {apart} apart")
+            sys.exit(f"the table written does not answer as the model: {name} {apart} apart")
     print("->", path, "(read back, the same answers on", len(rows), "files)")
 
 
 def read_model(path):
-    """The tables of a model file in TABLES' order, (base, nodes, roots)
-    each."""
+    """The tables of a model file by name, (base, nodes, roots) each, with
+    the network under "NET" and how far the bounds are moved under
+    "WIDER"."""
     with open(path, encoding="utf-8") as f:
         text = f.read()
-    both = []
+    model = {"NET": restorable_net.read_table(text), "WIDER": float(re.search(r"RESTORABLE_WIDER = ([0-9.]+);", text)[1])}
     for name in TABLES:
         base = float(re.search(name + r"_BASE = ([-+0-9.e]+);", text)[1])
         nodes = [(int(a), float(b), int(c), int(d), float(e)) for a, b, c, d, e in
                  re.findall(r"\{ (-?\d+), ([-+0-9.e]+), (\d+), (\d+), ([-+0-9.e]+) \}",
                             re.search(name + r"_NODES\[\] = \{(.*?)\n\t\};", text, re.S)[1])]
         roots = [int(r) for r in re.search(name + r"_ROOTS\[\] = \{(.*?)\}", text, re.S)[1].replace("\n", " ").split(",") if r.strip()]
-        both.append((base, nodes, roots))
-    return both
+        model[name] = (base, nodes, roots)
+    return model
 
 
-def share_of(model, x):
-    base, nodes, roots = model
+def share_of(model, name, x):
+    """What the trees of that name and the network's output answer for one
+    file's inputs, averaged."""
+    base, nodes, roots = model[name]
     x32 = np.asarray(x, dtype=np.float32)
     total = base
     for i in roots:
         while nodes[i][0] >= 0:
             i = nodes[i][2] if float(x32[nodes[i][0]]) <= nodes[i][1] else nodes[i][3]
         total += nodes[i][4]
-    return total
+    return (total + float(restorable_net.answers(model["NET"], x)[TABLES[name]])) / 2
 
 
 def own_of(models, feats, quality):
@@ -760,13 +801,13 @@ def own_of(models, feats, quality):
         return quality
     if feats["chroma"] not in (0.25, 0.5):
         return 0
-    part = share_of(models[1], [feats[n] for n in FEATURES])
+    part = share_of(models, "RESTORABLE_OWN", [feats[n] for n in FEATURES])
     return int(np.floor(min(max(quality + part * quality, 1.0), float(quality)) + 0.5))
 
 
 def worth_of(models, feats, quality):
     """The number the core's record holds (GetRestoredQuality)."""
-    share = share_of(models[0], [feats[n] for n in FEATURES])
+    share = share_of(models, "RESTORABLE", [feats[n] for n in FEATURES])
     # Only a file whose colour is stored smaller than its brightness can be
     # worth less than its number says.
     if feats["chroma"] >= 1:
@@ -785,7 +826,9 @@ def bounds_of(models, feats, quality):
         return int(np.floor(min(max(quality + share * (100 - quality), 1.0), 100.0) + 0.5))
     x = [feats[n] for n in FEATURES]
     restored, own = worth_of(models, feats, quality), own_of(models, feats, quality)
-    return min(max(worth(share_of(models[2], x)), own), restored), max(worth(share_of(models[3], x)), restored)
+    share = share_of(models, "RESTORABLE", x)
+    low, high = (share + models["WIDER"] * (share_of(models, name, x) - share) for name in ("RESTORABLE_LOW", "RESTORABLE_HIGH"))
+    return min(max(worth(low), own), restored), max(worth(high), restored)
 
 
 def predict(model_path, quality, files, exe):

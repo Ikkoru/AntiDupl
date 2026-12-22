@@ -383,7 +383,7 @@ def cases(a):
 
 # adCompression.h's classes, AntiDupl.h's image type and kinds.
 LOSSY, LOSSLESS, JXL = 1, 4, 17
-JXL_DISTANCE, JXL_DISTANCE_ABOUT, JXL_JPEG = 1, 2, 3
+JXL_DISTANCE, JXL_DISTANCE_ABOUT, JXL_JPEG, JXL_UNDECIDED = 1, 2, 3, 4
 
 
 def core_case(job):
@@ -392,6 +392,8 @@ def core_case(job):
     root, rel = job
     r = jxl_header.read(os.path.join(root, rel), entropy=True)
     storage, quality, kind = r.get("storage"), 0, 0
+    if storage not in ("lossless", "lossy", "jpeg"):
+        kind = JXL_UNDECIDED
     if storage == "jpeg":
         kind = JXL_JPEG
         if r.get("jpeg_quality"):
