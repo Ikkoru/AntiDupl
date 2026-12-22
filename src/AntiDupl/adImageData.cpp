@@ -134,10 +134,12 @@ namespace ad
 	// A record without something the file itself says, undecoded: a JPEG's
 	// chroma layout; a WebP's, an AVIF's or an HEIC's quality; what else a
 	// lossy AVIF's or JPEG XL's headers show; what a JPEG is worth restored,
-	// where the option asks for it. The file is read and not decoded.
+	// where the option asks for it; or everything its storage says, for a
+	// record an older build read by other rules (storageStale). The file is
+	// read and not decoded.
 	bool TImageData::HeaderReadingNeed(const TOptions * pOptions) const
 	{
-		return (jpegChroma < 0 && (compression == AD_COMPRESSION_JPEG || (compression == AD_COMPRESSION_LOSSY &&
+		return storageStale || (jpegChroma < 0 && (compression == AD_COMPRESSION_JPEG || (compression == AD_COMPRESSION_LOSSY &&
 			(type == AD_IMAGE_WEBP || type == AD_IMAGE_AVIF || type == AD_IMAGE_HEIF)))) ||
 			(codecKind < 0 && compression == AD_COMPRESSION_LOSSY && (type == AD_IMAGE_AVIF || type == AD_IMAGE_JXL)) ||
 			(pOptions->defect.readJpegHistory == TRUE && restoredQuality == -1 && compression == AD_COMPRESSION_JPEG);

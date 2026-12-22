@@ -82,6 +82,10 @@ namespace ad
 		// (adRestorable.h): what a mark compares; 0 and -1 as its.
 		TInt32 restoredLow;
 		TInt32 restoredHigh;
+		// A record of an older database whose compression, number and kind
+		// this build reads otherwise: all of them are taken from the file
+		// again, undecoded (TImageData::HeaderReadingNeed). Not stored.
+		bool storageStale;
 		TImageExif imageExif;
 
         size_t index;

@@ -50,6 +50,7 @@ namespace ad
 		ownQuality = -1;
 		restoredLow = -1;
 		restoredHigh = -1;
+		storageStale = false;
 		imageExif;
 
         index = AD_UNDEFINED;
@@ -126,6 +127,7 @@ namespace ad
 		ownQuality = imageInfo.ownQuality;
 		restoredLow = imageInfo.restoredLow;
 		restoredHigh = imageInfo.restoredHigh;
+		storageStale = imageInfo.storageStale;
 		imageExif = imageInfo.imageExif;
 
         index = imageInfo.index;

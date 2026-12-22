@@ -157,11 +157,14 @@ namespace ad
 				Load(imageInfo.restoredLow);
 				Load(imageInfo.restoredHigh);
 			}
-			else
+			if(m_version < 19)
 			{
-				// An estimate of an earlier model: the file is read for
-				// both again (HeaderReadingNeed).
+				// Estimates of an earlier model: the file is read for
+				// them again (HeaderReadingNeed).
 				imageInfo.restoredQuality = -1;
+				imageInfo.ownQuality = -1;
+				imageInfo.restoredLow = -1;
+				imageInfo.restoredHigh = -1;
 			}
 		}
 		else if(!(imageInfo.compression == AD_COMPRESSION_LOSSY &&
@@ -172,6 +175,11 @@ namespace ad
 			// file's is none, as a fresh reading gives it.
 			imageInfo.codecKind = 0;
 		}
+		// What a build before version 19 read of a JPEG whose table is not
+		// libjpeg's, or of a JPEG XL, can be another class or number by
+		// now: the file's storage is read again (HeaderReadingNeed).
+		imageInfo.storageStale = m_version > 8 && m_version < 19 && (imageInfo.type == AD_IMAGE_JXL ||
+			(imageInfo.compression == AD_COMPRESSION_JPEG && !imageInfo.jpegQualityStandard));
 	}
 
 	void TInputFileStream::Load(TPixelData & pixelData) const

@@ -454,7 +454,9 @@ namespace ad
                 m_pOptions->defect.readJpegHistory == TRUE, worth);
             pImageData->jpegChroma = std::max(10, compression.chroma);
             pImageData->codecKind = compression.kind;
-            if(pImageData->compression == AD_COMPRESSION_LOSSY)
+            // A stale record takes the file's class too: a JPEG XL it holds
+            // as lossless can be a lossy one.
+            if(pImageData->compression == AD_COMPRESSION_LOSSY || pImageData->storageStale)
             {
                 pImageData->compression = compression.type;
                 pImageData->jpegQuality = compression.quality;
@@ -467,6 +469,7 @@ namespace ad
                 pImageData->restoredLow = worth.low;
                 pImageData->restoredHigh = worth.high;
             }
+            pImageData->storageStale = false;
             ::GlobalUnlock(pImageData->hGlobal);
         }
     }

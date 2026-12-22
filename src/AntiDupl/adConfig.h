@@ -389,7 +389,12 @@ namespace ad
 	// (TImageInfo::ownQuality) and the bounds of what it is worth restored
 	// (restoredLow, restoredHigh), and the worths come from other trees: an
 	// older record of a JPEG gets them from the file, without decoding it.
-	const TUInt32 FILE_VERSION = 18;
+	// Version 19: a JPEG's number for a table that is not libjpeg's comes
+	// from another rule, a JPEG XL's headers are read further (a file once
+	// taken for lossless can be lossy), and the worths come from other
+	// trees: an older record of a JPEG or a JPEG XL gets all of it from the
+	// file, without decoding it (TImageInfo::storageStale).
+	const TUInt32 FILE_VERSION = 19;
 	const size_t SIZE_CHECK_LIMIT = 2147483646; //string.max_size()
 
 	const size_t BLOCKINESS_SIZE = 8;
