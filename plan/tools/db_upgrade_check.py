@@ -66,7 +66,7 @@ def main():
         said = lambda v: "no pair" if v is None else f"{v:.6f}"  # noqa: E731
         print(f"{'PASS' if ok else 'FAIL'}  {name:14} older build: {said(before)}; newer build on its database: {said(after)}")
         if before is not None and before < LIMIT:
-            print(f"      the older build reads this file right: the case tests nothing for it")
+            print("      the older build reads this file right: the case tests nothing for it")
     print("all passed" if not failures else f"{failures} FAILED")
     return 1 if failures else 0
 
