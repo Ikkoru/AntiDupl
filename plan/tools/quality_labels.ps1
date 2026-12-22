@@ -74,14 +74,17 @@ foreach ($c in $labels) {
 # The label beside a neighbour: the chroma layout is named only where both
 # are JPEGs that state one and the two differ; what the file then counts
 # as follows after ≈ where that is not its number: the core's estimate
-# for a 4:2:0 file, the layout's fixed cost without one.
+# for a file with fewer colour samples, the layout's fixed cost without
+# one.
 $beside = @(
     @('4:2:0 beside 4:4:4', (Make $T::Jpeg 90 1 0 22), (Make $T::Jpeg 88 1 0 11), 'q90 4:2:0≈q84'),
     @('4:2:0 worth q78 beside 4:4:4', (Own (Make $T::Jpeg 90 1 0 22) 78), (Own (Make $T::Jpeg 88 1 0 11) 88), 'q90 4:2:0≈q78'),
     @('4:2:0 worth its number', (Own (Make $T::Jpeg 90 1 0 22) 90), (Make $T::Jpeg 88 1 0 11), 'q90 4:2:0'),
     @('4:2:0, not estimated', (Own (Make $T::Jpeg 90 1 0 22) -1), (Make $T::Jpeg 88 1 0 11), 'q90 4:2:0≈q84'),
     @('4:2:0 worth q78, a trace', (Own (Make $T::Jpeg 90 1 50 22) 78), (Make $T::Jpeg 48 1 0 11), 'q50 in q90 4:2:0≈q44'),
-    @('4:1:1 with an estimate', (Own (Make $T::Jpeg 85 1 0 41) 60), (Make $T::Jpeg 80 1 0 21), 'q85 4:1:1≈q79'),
+    @('4:1:1 worth q60 beside 4:2:2', (Own (Make $T::Jpeg 85 1 0 41) 60), (Make $T::Jpeg 80 1 0 21), 'q85 4:1:1≈q60'),
+    @('4:2:2 worth q84 beside 4:4:4', (Own (Make $T::Jpeg 88 1 0 21) 84), (Make $T::Jpeg 85 1 0 11), 'q88 4:2:2≈q84'),
+    @('4:4:0 worth q87 beside 4:4:4', (Own (Make $T::Jpeg 88 1 0 12) 87), (Make $T::Jpeg 85 1 0 11), 'q88 4:4:0≈q87'),
     @('4:2:2 beside 4:4:4', (Make $T::Jpeg 88 1 0 21), (Make $T::Jpeg 85 1 0 11), 'q88 4:2:2≈q85'),
     @('4:2:0 worth q78 beside 4:2:0', (Own (Make $T::Jpeg 90 1 0 22) 78), (Own (Make $T::Jpeg 80 1 0 22) 79), 'q90'),
     @('4:4:4 beside 4:2:0', (Make $T::Jpeg 88 1 0 11), (Make $T::Jpeg 90 1 0 22), 'q88 4:4:4'),
@@ -98,16 +101,19 @@ foreach ($c in $beside) {
     if (-not $ok) { $bad++ }
 }
 # Which image of a pair is red: 1, 2, or 0 for neither. Beside a JPEG of
-# another layout a 4:2:0 JPEG counts as the core's estimate of it; without
-# one it counts as 6 points of quality lower, like a 4:1:1 one, and a
-# 4:2:2 one as 3. Two of one layout are ranked by their numbers.
+# another layout a JPEG with fewer colour samples counts as the core's
+# estimate of it; without one a 4:2:0 or 4:1:1 JPEG counts as 6 points of
+# quality lower and a 4:2:2 or 4:4:0 one as 3. Two of one layout are
+# ranked by their numbers.
 $pairs = @(
     @('q90 4:2:0 worth q78 vs q85', (Own (Make $T::Jpeg 90 1 0 22) 78), (Own (Make $T::Jpeg 85 1 0 11) 85), 1),
     @('q90 4:2:0 worth q88 vs q85', (Own (Make $T::Jpeg 90 1 0 22) 88), (Own (Make $T::Jpeg 85 1 0 11) 85), 2),
     @('q90 4:2:0 worth q85 vs q85', (Own (Make $T::Jpeg 90 1 0 22) 85), (Own (Make $T::Jpeg 85 1 0 11) 85), 0),
     @('q90 4:2:0, no estimate, vs q85', (Own (Make $T::Jpeg 90 1 0 22) 0), (Own (Make $T::Jpeg 85 1 0 11) 85), 1),
     @('q90 worth q78 vs q80 worth q79', (Own (Make $T::Jpeg 90 1 0 22) 78), (Own (Make $T::Jpeg 80 1 0 22) 79), 2),
-    @('q85 4:1:1 worth q60 vs q80 4:2:2', (Own (Make $T::Jpeg 85 1 0 41) 60), (Make $T::Jpeg 80 1 0 21), 2),
+    @('q85 4:1:1 worth q60 vs q80 4:2:2', (Own (Make $T::Jpeg 85 1 0 41) 60), (Make $T::Jpeg 80 1 0 21), 1),
+    @('q88 4:2:2 worth q84 vs q85 4:4:4', (Own (Make $T::Jpeg 88 1 0 21) 84), (Own (Make $T::Jpeg 85 1 0 11) 85), 1),
+    @('q88 4:2:2 worth q87 vs q85 4:4:4', (Own (Make $T::Jpeg 88 1 0 21) 87), (Own (Make $T::Jpeg 85 1 0 11) 85), 2),
     @('q50 in q90 worth q78 vs q46', (Own (Make $T::Jpeg 90 1 50 22) 78), (Make $T::Jpeg 46 1 0 11), 1),
     @('q85 4:2:0 vs q85 4:4:4', (Make $T::Jpeg 85 1 0 22), (Make $T::Jpeg 85 1 0 11), 1),
     @('q90 4:2:0 vs q85 4:4:4', (Make $T::Jpeg 90 1 0 22), (Make $T::Jpeg 85 1 0 11), 1),
