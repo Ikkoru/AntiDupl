@@ -1,6 +1,6 @@
 """Whole pictures of the size real files have, for the Restore estimate
-(restorable.py): qs_gain.py's crops end at 1024 px a side, and an estimate
-fitted on them alone reads a larger file too high and too surely.
+(restorable.py): qs_gain.py's crops end at 1024 px a side, and most real
+files are larger.
 
     py -3 whole_pictures.py make <cases.tsv> <work folder> [--seed 1] [--least 1100] [--most 3200]
     py -3 whole_pictures.py score <work folder> <methods.tsv> --libjxl <folder with ssimulacra2.exe> [--workers 7]

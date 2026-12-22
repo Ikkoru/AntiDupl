@@ -54,8 +54,8 @@ between two JPEGs of one crop.
 
 Each of the four is answered twice, by a set of gradient-boosted trees
 and by one output of a small network (restorable_net.py), and the two
-answers are averaged: they miss on different files, so the mean is closer
-than either alone. The error of each alone is printed as well.
+answers are averaged. The network is the closer of the two by a little
+and the mean level with it. The error of each alone is printed as well.
 
 Whole pictures (whole_pictures.py: a shorter side over LARGE px, as most
 real files have) are few among the measured files, since restoring one
@@ -71,7 +71,8 @@ features, as the core should give them.
 
 check: core.tsv is core_search.py's --images table, with each image's
 path, the quality number the core read, its two worths and the bounds;
-exit 1 where a JPEG's differ from predict's with that number.
+exit 1 where a JPEG's differ from predict's with that number. The files
+are read by JOBS processes.
 """
 import argparse
 import csv
@@ -865,29 +866,40 @@ def predict(model_path, quality, files, exe):
               " ".join(f"{n}={feats[n]:.9g}" for n in FEATURES))
 
 
-def check(model_path, core_tsv, exe):
+def set_model(model_path, exe):
+    """What answers_for needs, once per process."""
+    global MODEL, JPEGCOEF
+    MODEL, JPEGCOEF = read_model(model_path), exe
+
+
+def answers_for(job):
+    """A file's worth restored, own worth and bounds; zeros for a file the
+    estimate does not read."""
     import jpegcoef
+    path, quality = job
+    try:
+        feats = features_of(jpegcoef.read_jpeg(path, JPEGCOEF))
+    except Exception:
+        return 0, 0, 0, 0
+    return worth_of(MODEL, feats, quality), own_of(MODEL, feats, quality), *bounds_of(MODEL, feats, quality)
+
+
+def check(model_path, core_tsv, exe):
     # A file jpegcoef cannot read counts as one the estimate does not read
     # (0), so a wrong path to jpegcoef itself must not pass for that.
     if not exe or not os.path.isfile(exe):
         sys.exit(f"jpegcoef not found: {exe}")
-    model = read_model(model_path)
     bad = total = 0
     with open(core_tsv, encoding="utf-8") as f:
-        for r in csv.DictReader(f, delimiter="\t"):
-            if r["type"] != "JPEG":
-                continue
-            path, got, quality = r["path"], (int(r["restored"]), int(r["own"]), int(r["low"]), int(r["high"])), r["number"]
-            try:
-                feats = features_of(jpegcoef.read_jpeg(path, exe))
-            except Exception:
-                feats = None
-            want = (0, 0, 0, 0) if feats is None else (worth_of(model, feats, int(quality)), own_of(model, feats, int(quality)),
-                                                       *bounds_of(model, feats, int(quality)))
+        rows = [r for r in csv.DictReader(f, delimiter="\t") if r["type"] == "JPEG"]
+    with ProcessPoolExecutor(JOBS, initializer=set_model, initargs=(model_path, os.path.abspath(exe))) as pool:
+        answers = pool.map(answers_for, [(r["path"], int(r["number"])) for r in rows], chunksize=8)
+        for r, want in zip(rows, answers):
+            got = int(r["restored"]), int(r["own"]), int(r["low"]), int(r["high"])
             total += 1
             if got != want:
                 bad += 1
-                print(f"DIFFERENT: {path}: the core {got}, this file {want} (restored, own, low, high)")
+                print(f"DIFFERENT: {r['path']}: the core {got}, this file {want} (restored, own, low, high)")
     print(total, "files,", bad, "different")
     return 1 if bad or not total else 0
 
