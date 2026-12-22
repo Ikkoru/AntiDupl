@@ -57,6 +57,11 @@ and by one output of a small network (restorable_net.py), and the two
 answers are averaged: they miss on different files, so the mean is closer
 than either alone. The error of each alone is printed as well.
 
+Whole pictures (whole_pictures.py: a shorter side over LARGE px, as most
+real files have) are few among the measured files, since restoring one
+costs what dozens of crops do, so each counts LARGE_COUNTS times in every
+fit. The errors and the bounds are printed for them apart.
+
 --model writes the four sets of trees and the network, fitted on every
 table given, as the tables the core compiles.
 
@@ -97,6 +102,10 @@ FEATURES = ["steps", "chroma", "side", "zero", "flat", "high", "mag", "hf", "edg
             "ones", "nz_mean", "nz_p90",
             "c_steps", "c_zero", "c_flat", "c_act_med", "c_act_p90", "c_edge", "c_dc_sd", "c_mse_est", "c_lost"]
 COLOUR = FEATURES[FEATURES.index("c_steps"):]
+# qs_gain.py's crops end at this many px a side. A larger file is a whole
+# picture, and counts this many times in the fits.
+LARGE = 1024
+LARGE_COUNTS = 3
 
 
 def idct_matrix():
@@ -590,11 +599,16 @@ def kind_of(case):
     return re.sub(r"-\d+$", "", case)
 
 
+def is_large(d):
+    return d["x"][FEATURES.index("side")] > math.log2(LARGE) + 1e-9
+
+
 def by_groups(tag, data, shares):
     shares = np.asarray(shares)
     report(tag, data, shares)
     for name, key in (("kind", lambda d: kind_of(d["case"])), ("quality", lambda d: band(d["q"])), ("layout", lambda d: d["sub"]),
-                      ("encoder", lambda d: re.sub(r"\d+$", "", d["enc"]) or "libjpeg-turbo")):
+                      ("encoder", lambda d: re.sub(r"\d+$", "", d["enc"]) or "libjpeg-turbo"),
+                      ("size", lambda d: f"over {LARGE} px" if is_large(d) else f"up to {LARGE} px")):
         for k in sorted({key(d) for d in data}):
             sel = [i for i, d in enumerate(data) if key(d) == k]
             report(f"    {name} {k}", [data[i] for i in sel], shares[sel])
@@ -616,6 +630,7 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, 
     y = np.array([target(d) for d in data])
     x = np.array([d["x"] for d in data])
     groups = np.array([d["case"] for d in data])
+    times = np.array([LARGE_COUNTS if is_large(d) else 1 for d in data])
     print(len(data), "files of", len(set(groups)), "pictures; restorers", restorers)
     for m in restorers:
         best = [d for d in data if m in d["each"] and d["each"][m] >= d["worth"] - 1e-9]
@@ -627,12 +642,13 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, 
     report("one share per quality", data, [by_q[band(d["q"])] for d in data])
     make = lambda **of: GradientBoostingRegressor(n_estimators=trees, max_depth=depth, learning_rate=0.05 * 300 / trees,
                                                   subsample=0.8, random_state=0, **of)
-    grown = lambda model, rows, values: cross_val_predict(model, x[rows], values, groups=groups[rows], cv=cv, n_jobs=JOBS)
+    grown = lambda model, rows, values: cross_val_predict(model, x[rows], values, groups=groups[rows], cv=cv, n_jobs=JOBS,
+                                                          params={"sample_weight": times[rows]})
     every = np.arange(len(data))
     folds = list(cv.split(x, y, groups))
     own_all = np.array([own_target(d) if d["x"][FEATURES.index("chroma")] < 1 else np.nan for d in data])
     netted = np.empty((len(data), len(restorable_net.PERCENTILES)))
-    for net, (_, out) in zip(restorable_net.train(x, own_all, y, [kept for kept, _ in folds]), folds):
+    for net, (_, out) in zip(restorable_net.train(x, own_all, y, [np.repeat(kept, times[kept]) for kept, _ in folds]), folds):
         netted[out] = restorable_net.answers(net, x[out])
     by_trees = grown(make(loss=loss), every, y)
     report(f"{trees} trees of depth {depth} alone", data, by_trees)
@@ -674,13 +690,16 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, 
         low = np.minimum(whole([max(shown(d, s), f) for d, s, f in zip(data, held_low, floor)]), worth)
         high = np.maximum(whole([shown(d, s) for d, s in zip(data, held_high)]), worth)
         bounds_report(f"leaving pictures out, {wider:g} times", data, worth, low, high)
-    model = make(loss=loss).fit(x, y)
+        large = [i for i, d in enumerate(data) if is_large(d)]
+        if large:
+            bounds_report(f"of them over {LARGE} px", [data[i] for i in large], worth[large], low[large], high[large])
+    model = make(loss=loss).fit(x, y, sample_weight=times)
     order = np.argsort(-model.feature_importances_)
     print("  weights in the trees:", ", ".join(f"{FEATURES[i]} {model.feature_importances_[i]:.2f}" for i in order[:10]))
     if test_pairs:
         print("\nheld out:", len(test), "files of", len({d["case"] for d in test}), "pictures")
         test_x = np.array([d["x"] for d in test])
-        net, = restorable_net.train(x, own_all, y, [every])
+        net, = restorable_net.train(x, own_all, y, [np.repeat(every, times)])
         held = (model.predict(test_x) + restorable_net.answers(net, test_x)[:, restorable_net.WORTH]) / 2
         report("the file's own worth (no restoring)", test, np.full(len(test), -9.0), True)
         report("one share per quality", test, [by_q.get(band(d["q"]), 0.0) for d in test])
@@ -691,8 +710,9 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, 
         held_quarter = [d for d in test if d["x"][FEATURES.index("chroma")] < 1]
         if held_quarter:
             quarter_x = np.array([d["x"] for d in held_quarter])
-            own_groups("held out, own worth", held_quarter, (make(loss=loss).fit(x[quarter], own_y).predict(quarter_x) +
-                                                             restorable_net.answers(net, quarter_x)[:, restorable_net.OWN]) / 2)
+            by_own_trees = make(loss=loss).fit(x[quarter], own_y, sample_weight=times[quarter]).predict(quarter_x)
+            own_groups("held out, own worth", held_quarter,
+                       (by_own_trees + restorable_net.answers(net, quarter_x)[:, restorable_net.OWN]) / 2)
     if model_path:
         # The table the core compiles is fitted on every picture measured,
         # the held-out ones too: the lines above say what to expect of it.
@@ -700,10 +720,12 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, 
         x, y = np.array([d["x"] for d in both]), np.array([target(d) for d in both])
         parts = np.array([own_target(d) if d["x"][FEATURES.index("chroma")] < 1 else np.nan for d in both])
         known = np.isfinite(parts)
+        times = np.array([LARGE_COUNTS if is_large(d) else 1 for d in both])
         with ThreadPoolExecutor(4) as pool:
             models = list(pool.map(lambda job: job[0].fit(*job[1:]), [
-                (make(loss=loss), x, y), (make(loss=loss), x[known], parts[known]), *[(edge(alpha), x, y) for alpha in BOUNDS]]))
-        net, = restorable_net.train(x, parts, y, [np.arange(len(both))])
+                (make(loss=loss), x, y, times), (make(loss=loss), x[known], parts[known], times[known]),
+                *[(edge(alpha), x, y, times) for alpha in BOUNDS]]))
+        net, = restorable_net.train(x, parts, y, [np.repeat(np.arange(len(both)), times)])
         print("\nthe tables: fitted on", len(both), "files of", len({d["case"] for d in both}), "pictures; the own worth on",
               int(known.sum()), "files")
         write_model(models, net, model_path, x[::max(1, len(both) // 300)])

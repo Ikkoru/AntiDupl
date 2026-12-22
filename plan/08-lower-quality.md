@@ -382,7 +382,8 @@ The core reads a JPEG XL file with its own copy of the reader (`adJxlQuality.cpp
 | `q85 in JXL`, `~q85 in JXL`, `q50 in q90 in JXL` | a recompressed JPEG with its reconstruction data: libjxl rebuilds the JPEG's bytes (`TJxl::RebuildJpeg`) and they are read as any JPEG is, tables, chroma layout, an earlier save's trace and the worth restored | JPEG, kind *JPEG* |
 | `~q75 in JXL` | a recompressed JPEG without that data: the middle of the qualities its tables' first steps fit, or the one nearest the luminance step | lossy, the number, kind *JPEG* |
 | `JPEG in JXL` | the same, when not even the steps are read | lossy, kind *JPEG* |
-| `lossy?` | a lossy frame without a distance: a modular one at libjxl's fastest efforts, a VarDCT frame without XYB, a file of an encoder that is not libjxl; storage read as unknown; a picture stored at a quarter of its size or less | lossy |
+| `lossy?` | a lossy frame without a distance: a modular one at libjxl's fastest efforts, a VarDCT frame without XYB, a file of an encoder that is not libjxl; a picture stored at a quarter of its size or less | lossy |
+| `lossy?` | a file whose modular stream does not say whether it is lossless (mostly progressive files saved lossless at libjxl's fastest efforts) | lossy, kind *undecided* |
 
 * **A half-size picture** (upsampling 2) is counted as the larger of 4 × the distance read − 1 (cjxl halves the picture itself from distance 10 on and codes it at a quarter of the distance asked and a quarter more) and 6 + 2 × the distance read (what a picture halved on request measures at a small distance), marked `~`.
 * **libjxl's public API alone would not do**: it gives XYB or not and the `jbrd` box, nothing of the frame header or the quantiser, so a JPEG recompressed without its reconstruction data and a lossy file without XYB would both read as lossless, and no file would get a number.
@@ -413,7 +414,7 @@ The field-by-field check, the fuzzing and the time above are of the reader befor
 
 The C++ reader agrees with the Python one in every field on 49,570 files; three rules broken in turn each made the comparison fail; AddressSanitizer reported nothing over the corpus, 4,944 damaged files and 100,000 mutations, the slowest input under 60 ms. Reading the modular stream costs about 0.3 ms a lossy modular file and 0.6 ms another modular one, a VarDCT file nothing more. In the built core: `compression_test\run.cmd` has the class, number and kind of all 49,489 files and of the earlier collection's 1,566 as the Python reader works them out (381 of 9,000 files fail with the half-size rule broken), and `core_search.py --images` shows the same on 1,342 of them searched from disk, a JPEG inside with the exact number of the file rebuilt from it; one file of cjxl 0.3.7 is a damaged image to the program, as djxl 0.12 cannot decode it either.
 
-**A file read as unknown shows `lossy?`**, though most of them are lossless: nothing in the file tells the two apart, the question mark says as much, and beside a file with the same pixels the pair is marked identical whatever the label.
+**A file read as unknown shows `lossy?` and is never marked the worse of a pair for it** (`AD_JXL_UNDECIDED`, `CoreImageInfo.KnownLossy`): of the 1,025 such files of the corpus 725 are lossless in fact and 300 lossy, and nothing in the file tells the two apart. A file known to be lossy without a number shows the same label and is marked beside a lossless one. `compression_test\run.cmd` holds the kind of every such file, `quality_labels.ps1` the missing mark.
 
 Not covered: JPEG XL files from sites and phones beyond the earlier collection; animations and layered files past their first shown frame; CMYK. The user's archive holds no JPEG XL file (Everything's index).
 
