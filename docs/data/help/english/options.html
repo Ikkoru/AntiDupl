@@ -94,6 +94,13 @@ It can be 384, 512, 768 or 1024 px.
 By default, this parameter is equal to 768 px.
  </p></li>
  <li><p align="justify">
+<b>Butteraugli: score a pair over the threshold again without resizing, sharpening and colour shifts</b> - programs and web sites resize pictures in different ways, and often sharpen or blur them or shift their colours a little. The eye sees that, so such a copy can score as high as an edited picture.
+With this option on, a pair over the threshold, up to three times its value, is scored again with those changes estimated from the two pictures and taken off. What was added, removed or drawn over in one place stays, so an edited picture still scores high.
+A pair found this way has a <b>*</b> after its difference in the results, and the tooltip there gives both scores.
+The pairs scored again make the search longer, the first time only: these scores are kept too.
+By default, this option is enabled.
+ </p></li>
+ <li><p align="justify">
 <b>Minimal image width/height</b> - sets the minimum width/height of images is necessary that they will be checked for the presence of defects or duplicates.
 This option allows you to exclude from the search too small images.
 The default setting is 64. 

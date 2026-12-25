@@ -48,6 +48,14 @@
             core's default in a profile saved before the option existed.
             </summary>
         </member>
+        <member name="F:AntiDupl.NET.Core.CoreCompareOptions.butteraugliExplained">
+            <summary>
+            Butteraugli: a pair over the threshold is scored again with one
+            image put through what saving a copy does (another resize
+            filter, sharpening or blur, a small colour change), and is in
+            the results when that score is within the threshold.
+            </summary>
+        </member>
         <member name="F:AntiDupl.NET.Core.CoreCompareOptions.ALIGNED_LEVEL_COUNT">
             <summary>The core's ALIGN_LEVEL_COUNT.</summary>
         </member>
@@ -136,6 +144,12 @@
             нативные размеры и метрики качества файла (blurring/blockiness на нативном сером растре,
             алгоритмы классического пайплайна). Повторного чтения файла нет: метрики считаются
             на растре, который ядро уже декодировало для letterbox-канваса.
+            </summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreResult.plainDifference">
+            <summary>
+            What the pair scores without the explanation that brought it
+            under the threshold; 0 when its difference is its plain score.
             </summary>
         </member>
         <member name="F:AntiDupl.NET.Core.Enums.AlgorithmComparing.LocalColor">

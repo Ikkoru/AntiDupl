@@ -760,21 +760,31 @@ namespace ad
             Transform(first, turned, transform);
             pTurned = &turned;
         }
-        const bool firstIsLarger = pTurned->width * pTurned->height >= second.width * second.height;
+        // The larger picture: by the working images, and where those are
+        // reductions to one size, by the files.
+        const size_t firstArea = pTurned->width * pTurned->height, secondArea = second.width * second.height;
+        const size_t firstFile = size_t(pFirst->width) * pFirst->height, secondFile = size_t(pSecond->width) * pSecond->height;
+        const bool firstIsLarger = firstArea != secondArea ? firstArea > secondArea : firstFile >= secondFile;
         const TView & larger = firstIsLarger ? *pTurned : second;
         const TView & smaller = firstIsLarger ? second : *pTurned;
         const size_t w = smaller.width, h = smaller.height;
         const TView target = WithoutFrame(smaller, m_pOptions);
+        TImageDataPtr pLarger = firstIsLarger ? pFirst : pSecond, pSmaller = firstIsLarger ? pSecond : pFirst;
+        const size_t largerFile = firstIsLarger ? firstFile : secondFile;
+        // The smaller file's own size, as the comparison holds the picture
+        // (the first image is the turned one).
+        size_t fileW = pSmaller->width, fileH = pSmaller->height;
+        if (!firstIsLarger && (transform & 1))
+            std::swap(fileW, fileH);
 
         TView reduced[REDUCE_FILTER_COUNT];
         TView start = WithoutFrame(larger, m_pOptions), back = start;
-        if (larger.width != w || larger.height != h)
+        if (larger.width != w || larger.height != h || largerFile > fileW * fileH)
         {
             std::unique_ptr<TView> file;
             TView fileTurned;
             const TView * pSource = &larger;
-            TImageDataPtr pLarger = firstIsLarger ? pFirst : pSecond;
-            if (size_t(pLarger->width) * pLarger->height > larger.width * larger.height)
+            if (largerFile > larger.width * larger.height)
                 file = Bgr(pLarger, false);
             if (file)
             {
@@ -785,11 +795,27 @@ namespace ad
                     pSource = &fileTurned;
                 }
             }
+            // Where the smaller file is itself larger than its working
+            // image, the copy was made at the file's size: the larger
+            // picture is reduced to that size by the filter, and from
+            // there to the working size as the smaller one was. Reduced
+            // straight to the working size it would lack what the area
+            // average of the smaller file left in the working image,
+            // which no one filter explains.
+            const bool viaFile = (fileW > w || fileH > h) && fileW >= w && fileH >= h &&
+                pSource->width >= fileW && pSource->height >= fileH && pSource->width * pSource->height > fileW * fileH;
             double least = -1;
             for (int filter = 0; filter < REDUCE_FILTER_COUNT; ++filter)
             {
                 reduced[filter].Recreate(w, h, TView::Bgr24);
-                Reduce(*pSource, reduced[filter], TReduceFilter(filter));
+                if (viaFile)
+                {
+                    TView sized(fileW, fileH, TView::Bgr24);
+                    Reduce(*pSource, sized, TReduceFilter(filter));
+                    AreaResize(sized, reduced[filter]);
+                }
+                else
+                    Reduce(*pSource, reduced[filter], TReduceFilter(filter));
                 const TView candidate = WithoutFrame(reduced[filter], m_pOptions);
                 const double error = FitFilters(candidate, target, NULL);
                 if (least < 0 || error < least)

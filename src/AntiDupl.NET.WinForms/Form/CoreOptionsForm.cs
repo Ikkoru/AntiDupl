@@ -195,6 +195,7 @@ namespace AntiDupl.NET.WinForms
         private LabeledComboBox m_thresholdDifferenceLabeledComboBox;
         private Label m_thresholdHintLabel;
         private LabeledComboBox m_butteraugliSizeLabeledComboBox;
+        private CheckBox m_butteraugliExplainedCheckBox;
         private LabeledIntegerEdit m_minimalImageSizeLabeledIntegerEdit;
         private LabeledIntegerEdit m_maximalImageSizeLabeledIntegerEdit;
         private CheckBox m_compareInsideOneFolderCheckBox;
@@ -357,7 +358,7 @@ namespace AntiDupl.NET.WinForms
             m_compareTabPage = new TabPage();
             m_mainTabControl.Controls.Add(m_compareTabPage);
 
-            TableLayoutPanel checkTableLayoutPanel = InitFactory.Layout.Create(1, 15, 5); //column, row, padding
+            TableLayoutPanel checkTableLayoutPanel = InitFactory.Layout.Create(1, 16, 5); //column, row, padding
             checkTableLayoutPanel.AutoScroll = true;
             m_compareTabPage.Controls.Add(checkTableLayoutPanel);
 
@@ -406,23 +407,26 @@ namespace AntiDupl.NET.WinForms
                 m_butteraugliSizeLabeledComboBox.comboBox.Items.Add(new LabeledComboBox.Value(size, string.Format("{0} px", size)));
             checkTableLayoutPanel.Controls.Add(m_butteraugliSizeLabeledComboBox, 0, 9);
 
+            m_butteraugliExplainedCheckBox = InitFactory.CheckBox.Create(OnOptionChanged);
+            checkTableLayoutPanel.Controls.Add(m_butteraugliExplainedCheckBox, 0, 10);
+
             m_minimalImageSizeLabeledIntegerEdit = new LabeledIntegerEdit(COMBO_BOX_WIDTH, COMBO_BOX_HEIGHT, OnOptionChanged);
             m_minimalImageSizeLabeledIntegerEdit.Min = 0;
             m_minimalImageSizeLabeledIntegerEdit.Default = m_defaultCoreOptions.compareOptions.minimalImageSize;
-            checkTableLayoutPanel.Controls.Add(m_minimalImageSizeLabeledIntegerEdit, 0, 10);
+            checkTableLayoutPanel.Controls.Add(m_minimalImageSizeLabeledIntegerEdit, 0, 11);
 
             m_maximalImageSizeLabeledIntegerEdit = new LabeledIntegerEdit(COMBO_BOX_WIDTH, COMBO_BOX_HEIGHT, OnOptionChanged);
             m_maximalImageSizeLabeledIntegerEdit.Min = 0;
             m_maximalImageSizeLabeledIntegerEdit.Default = m_defaultCoreOptions.compareOptions.maximalImageSize;
-            checkTableLayoutPanel.Controls.Add(m_maximalImageSizeLabeledIntegerEdit, 0, 11);
+            checkTableLayoutPanel.Controls.Add(m_maximalImageSizeLabeledIntegerEdit, 0, 12);
 
             m_compareInsideOneFolderCheckBox = InitFactory.CheckBox.Create(OnOptionChanged);
-            checkTableLayoutPanel.Controls.Add(m_compareInsideOneFolderCheckBox, 0, 12);
+            checkTableLayoutPanel.Controls.Add(m_compareInsideOneFolderCheckBox, 0, 13);
             m_compareInsideOneSearchPathCheckBox = InitFactory.CheckBox.Create(OnOptionChanged);
-            checkTableLayoutPanel.Controls.Add(m_compareInsideOneSearchPathCheckBox, 0, 13);
+            checkTableLayoutPanel.Controls.Add(m_compareInsideOneSearchPathCheckBox, 0, 14);
 
             m_skipHardlinksCheckBox = InitFactory.CheckBox.Create(OnOptionChanged);
-            checkTableLayoutPanel.Controls.Add(m_skipHardlinksCheckBox, 0, 14);
+            checkTableLayoutPanel.Controls.Add(m_skipHardlinksCheckBox, 0, 15);
         }
 
         private void InitilizeDefectTabPage()
@@ -792,6 +796,7 @@ namespace AntiDupl.NET.WinForms
             m_algorithmComparingLabeledComboBox.SelectedValue = (int)m_newCoreOptions.compareOptions.algorithmComparing;
             SelectThreshold(m_thresholdDifferenceLabeledComboBox.comboBox, m_newCoreOptions.compareOptions.thresholdDifference);
             m_butteraugliSizeLabeledComboBox.SelectedValue = m_newCoreOptions.compareOptions.butteraugliSize;
+            m_butteraugliExplainedCheckBox.Checked = m_newCoreOptions.compareOptions.butteraugliExplained;
             m_minimalImageSizeLabeledIntegerEdit.Value = m_newCoreOptions.compareOptions.minimalImageSize;
             m_maximalImageSizeLabeledIntegerEdit.Value = m_newCoreOptions.compareOptions.maximalImageSize;
             m_compareInsideOneFolderCheckBox.Checked = m_newCoreOptions.compareOptions.compareInsideOneFolder;
@@ -863,6 +868,7 @@ namespace AntiDupl.NET.WinForms
             m_newCoreOptions.compareOptions.algorithmComparing = (AlgorithmComparing)m_algorithmComparingLabeledComboBox.SelectedValue;
             m_newCoreOptions.compareOptions.thresholdDifference = SelectedThreshold(m_thresholdDifferenceLabeledComboBox.comboBox);
             m_newCoreOptions.compareOptions.butteraugliSize = m_butteraugliSizeLabeledComboBox.SelectedValue;
+            m_newCoreOptions.compareOptions.butteraugliExplained = m_butteraugliExplainedCheckBox.Checked;
             m_newCoreOptions.compareOptions.minimalImageSize = m_minimalImageSizeLabeledIntegerEdit.Value;
             m_newCoreOptions.compareOptions.maximalImageSize = m_maximalImageSizeLabeledIntegerEdit.Value;
             m_newCoreOptions.compareOptions.compareInsideOneFolder = m_compareInsideOneFolderCheckBox.Checked;
@@ -940,6 +946,7 @@ namespace AntiDupl.NET.WinForms
             FitAlgorithmList();
             m_thresholdDifferenceLabeledComboBox.Text = s.CoreOptionsForm_ThresholdDifferenceLabeledComboBox_Text;
             m_butteraugliSizeLabeledComboBox.Text = s.CoreOptionsForm_ButteraugliSizeLabeledComboBox_Text;
+            m_butteraugliExplainedCheckBox.Text = s.CoreOptionsForm_ButteraugliExplainedCheckBox_Text;
             m_minimalImageSizeLabeledIntegerEdit.Text = s.CoreOptionsForm_MinimalImageSizeLabeledIntegerEdit_Text;
             m_maximalImageSizeLabeledIntegerEdit.Text = s.CoreOptionsForm_MaximalImageSizeLabeledIntegerEdit_Text;
             m_compareInsideOneFolderCheckBox.Text = s.CoreOptionsForm_CompareInsideOneFolderCheckBox_Text;
@@ -1070,6 +1077,7 @@ namespace AntiDupl.NET.WinForms
             m_thresholdDifferenceLabeledComboBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
             m_butteraugliSizeLabeledComboBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality &&
               IsButteraugli(m_newCoreOptions.compareOptions.algorithmComparing);
+            m_butteraugliExplainedCheckBox.Enabled = m_butteraugliSizeLabeledComboBox.Enabled;
             m_compareInsideOneFolderCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
             m_compareInsideOneSearchPathCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
             m_skipHardlinksCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;

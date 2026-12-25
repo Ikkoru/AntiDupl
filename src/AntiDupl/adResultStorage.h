@@ -52,7 +52,7 @@ namespace ad
         ~TResultStorage();
 
         bool AddDuplImagePair(const TImageInfoPtr first, const TImageInfoPtr second, 
-            double difference, TTransformType transform);
+            double difference, TTransformType transform, double plainDifference = 0);
         bool AddDefectImage(const TImageInfoPtr info, TDefectType defect);
 
         void Clear();

@@ -440,6 +440,7 @@ extern "C"
         adBool ignoreTransparent; // with transparentAsShown: pairs also compared only where images with transparency are opaque
         adInt32 alignedLevel; // the aligned search's level, 1 and up; 0: the highest that fits in memory and time
         adInt32 alignedTimeLimit; // minutes the aligned search's Auto aims to finish in; 0: no limit
+        adBool butteraugliExplained; // a Butteraugli pair over the threshold is scored again without what saving a copy does
     };
     typedef adCompareOptions* adCompareOptionsPtr;
 
@@ -600,6 +601,10 @@ extern "C"
         adSize group;
 		adSize groupSize;
         adHintType hint;
+        // What the pair scores without the explanation that brought it under
+        // the threshold (Butteraugli, adCompareOptions::butteraugliExplained);
+        // 0 for a pair whose difference is its plain score.
+        double plainDifference;
     };
     typedef adResultA* adResultPtrA;
 
@@ -614,6 +619,10 @@ extern "C"
         adSize group;
 		adSize groupSize;
         adHintType hint;
+        // What the pair scores without the explanation that brought it under
+        // the threshold (Butteraugli, adCompareOptions::butteraugliExplained);
+        // 0 for a pair whose difference is its plain score.
+        double plainDifference;
     };
     typedef adResultW* adResultPtrW;
 

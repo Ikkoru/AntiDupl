@@ -61,6 +61,7 @@ namespace ad
             {
                 it->second->difference = pResult->difference;
                 it->second->transform = pResult->transform;
+                it->second->plainDifference = pResult->plainDifference;
             }
             return true;
         }

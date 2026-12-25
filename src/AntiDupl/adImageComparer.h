@@ -81,6 +81,12 @@ namespace ad
         // pixels are the same: reduced images can be equal for images that
         // differ, which then get MIN_DIFFERENCE_OF_DIFFERENT_PIXELS at least.
         static double PixelDifference(TImageDataPtr pFirst, TImageDataPtr pSecond, double metric);
+        // What the pair being compared would differ by without the
+        // explanation that lowered its score (Butteraugli); 0 when nothing
+        // was explained. Over the pair's difference, it is the difference
+        // the pair would have without the explanation (PlainDifference).
+        double m_plainDifference;
+        double PlainDifference(double difference) const { return m_plainDifference > difference ? m_plainDifference : 0; }
 
         // Transparency shown (adCompareOptions::transparentAsShown): images
         // with transparent pixels are kept apart from the index, which
@@ -290,6 +296,9 @@ namespace ad
         // copy of the reduced images, the store the image itself.
         TImageDataPtr m_pOriginal;
         adTransformType m_transform;
+        // The last pair's score as the files are, by which the store keeps
+        // its explained one; negative before the first.
+        double m_plainScore;
     };
     //-------------------------------------------------------------------------
     // Butteraugli as above, and besides the pairs local colour finds, those

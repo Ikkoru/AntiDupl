@@ -212,6 +212,8 @@ namespace ad
 		LoadSizeChecked(result.group, SIZE_CHECK_LIMIT);
 		Load(result.groupSize);
 		Load(result.hint);
+		if(m_version > 8)
+			Load(result.plainDifference);
 	}
 
 	// Загружаем Exif
@@ -343,5 +345,6 @@ namespace ad
 		SaveSize(result.group);
 		Save(result.groupSize);
 		Save(result.hint);
+		Save(result.plainDifference);
 	}
 }

@@ -72,7 +72,8 @@ namespace ad
     bool TResultStorage::AddDuplImagePair(const TImageInfoPtr first, 
         const TImageInfoPtr second, 
         double difference, 
-        TTransformType transform)
+        TTransformType transform,
+        double plainDifference)
     {
         // Before the lock, as it opens both files. Hard links have one size,
         // so that spares nearly every other pair the opening.
@@ -81,6 +82,7 @@ namespace ad
             if(m_pOptions->compare.skipHardlinks == TRUE)
                 return false;
             difference = HARD_LINK_DIFFERENCE;
+            plainDifference = 0;
             transform = AD_TRANSFORM_TURN_0;
         }
 
@@ -97,6 +99,7 @@ namespace ad
         pResult->first = m_pImageInfoStorage->Add(first);
         pResult->second = m_pImageInfoStorage->Add(second);
         pResult->difference = difference;
+        pResult->plainDifference = plainDifference;
         pResult->transform = transform;
         if((m_pOptions->advanced.mistakeDataBase == TRUE && m_pMistakeStorage->IsHas(pResult->first, pResult->second)) ||
            (m_pOptions->compare.transformedImage == TRUE && m_pDuplResultFilter->AlreadyHas(pResult)))

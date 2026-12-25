@@ -39,6 +39,7 @@ namespace ad
         group(AD_UNDEFINED),
 		groupSize(AD_UNDEFINED),
         hint(AD_HINT_NONE),
+        plainDifference(0),
 		deleteByHint(false)
     {
     }
@@ -56,6 +57,7 @@ namespace ad
         group(result.group),
 		groupSize(result.groupSize),
         hint(result.hint),
+        plainDifference(result.plainDifference),
 		deleteByHint(result.deleteByHint)
     {
     }
@@ -188,6 +190,7 @@ namespace ad
         result = result && second->Export(&(pResult->second));
         pResult->defect = defect;
         pResult->difference = difference;
+        pResult->plainDifference = plainDifference;
         pResult->transform = transform;
 		pResult->group = group;
 		pResult->groupSize = groupSize;
@@ -208,6 +211,7 @@ namespace ad
         result = result && second->Export(&(pResult->second));
         pResult->defect = defect;
         pResult->difference = difference;
+        pResult->plainDifference = plainDifference;
         pResult->transform = transform;
         pResult->group = group;
 		pResult->groupSize = groupSize;

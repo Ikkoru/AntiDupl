@@ -102,6 +102,7 @@ namespace AntiDupl.NET.WinForms
             s.CoreOptionsForm_ThresholdDifferenceLabeledComboBox_Text = "Threshold difference";
             s.CoreOptionsForm_ThresholdHintLabel_Text = "{0:0.##}: copies only; {1:0.##}: also variants";
             s.CoreOptionsForm_ButteraugliSizeLabeledComboBox_Text = "Size Butteraugli compares at (longest side)";
+            s.CoreOptionsForm_ButteraugliExplainedCheckBox_Text = "Butteraugli: score a pair over the threshold again without resizing, sharpening and colour shifts";
             s.CoreOptionsForm_MinimalImageSizeLabeledIntegerEdit_Text = "Minimal image width/height";
             s.CoreOptionsForm_MaximalImageSizeLabeledIntegerEdit_Text = "Maximal image width/height";
             s.CoreOptionsForm_CompareInsideOneSearchPathCheckBox_Text = "Compare images from one path of search with one another";
@@ -274,6 +275,7 @@ namespace AntiDupl.NET.WinForms
             s.ResultRowSetter_Difference_ByteIdentical_ToolTip_Text = "Identical files";
             s.SelectableLabel_Copy_Text = "Copy";
             s.ResultRowSetter_Difference_PixelIdentical_ToolTip_Text = "Identical images, the files differ";
+            s.ResultRowSetter_Difference_Explained_ToolTip_Format = "{0} without resizing, sharpening and colour shifts; {1} as the files are";
 
             s.ResultsListView_Type_Column_Text = "Type";
             s.ResultsListView_Group_Column_Text = "Group";

@@ -133,6 +133,11 @@ namespace ad
         // The picture as B, G, R bytes, at the working size or as the file
         // has it; NULL when the file doesn't decode.
         std::unique_ptr<TView> Bgr(TImageDataPtr pImageData, bool working) const;
+        double ComputeExplained(TImageDataPtr pFirst, TImageDataPtr pSecond, const TView & first, const TView & second,
+            adTransformType transform, double plain) const;
+        TKey Key(TImageDataPtr pFirst, TImageDataPtr pSecond, adTransformType transform, TInt32 kind) const;
+        static bool Keyed(TImageDataPtr pFirst, TImageDataPtr pSecond);
+        bool Stored(const TKey & key, double & score);
         double ComputeAligned(const TView & first, const TView & second, const TAffine & transform) const;
         std::shared_ptr<const TKeypoints> Keypoints(TImageDataPtr pImageData);
         // The setting's level, or for Auto the highest whose keypoints for
