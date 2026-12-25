@@ -57,10 +57,18 @@ namespace ad
         }
         else
         {
-            if(it->second->difference > pResult->difference)
+            TResult & kept = *it->second;
+            if(kept.difference > pResult->difference)
             {
-                it->second->difference = pResult->difference;
-                it->second->transform = pResult->transform;
+                // The result kept may have its images the other way round,
+                // and a transform goes from the first image to the second.
+                const bool swapped = kept.first != pResult->first;
+                if(swapped)
+                    kept.Swap();
+                kept.difference = pResult->difference;
+                kept.transform = pResult->transform;
+                if(swapped)
+                    kept.Swap();
             }
             return true;
         }

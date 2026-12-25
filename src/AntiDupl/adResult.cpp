@@ -144,6 +144,9 @@ namespace ad
 
         std::swap(first, second);
 
+        // The transform that takes the images back the other way. A half turn
+        // and every mirrored transform undo themselves, a mirrored quarter
+        // turn too.
         switch(transform)
         {
         case AD_TRANSFORM_TURN_90:
@@ -151,12 +154,6 @@ namespace ad
             break;
         case AD_TRANSFORM_TURN_270:
             transform = AD_TRANSFORM_TURN_90;
-            break;
-        case AD_TRANSFORM_MIRROR_TURN_90:
-            transform = AD_TRANSFORM_MIRROR_TURN_270;
-            break;
-        case AD_TRANSFORM_MIRROR_TURN_270:
-            transform = AD_TRANSFORM_MIRROR_TURN_90;
             break;
         }
         switch(hint)
