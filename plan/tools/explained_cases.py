@@ -39,6 +39,7 @@ import csv
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
@@ -52,9 +53,12 @@ SMALL = (620, 465)
 # its positions fall so near a pixel border that each program's rounding
 # picks its own pixel, and no two programs' copies are the same.
 QUARTER = (W // 4, H // 4)
+# Over the working size, as the original is: both pictures are reduced.
+HALF, LARGE = (W // 2, H // 2), (1000, 750)
 MARGIN = 1.25
 BASE = (720, 540)       # the picture the same-size cases are made from
 CAP = 3.0               # the core's BUTTERAUGLI_EXPLAIN_CAP
+SEARCHES = 6            # at once
 HIGHEST = 50            # the largest threshold the core takes
 OF_SHARPENED, OF_BLURRED = "-sharpened", "-blurred"
 
@@ -128,6 +132,9 @@ def cases():
         "copy-nearest-corner": ("copy", im, Image.fromarray(np.asarray(im)[::4, ::4])),
         "copy-point": ("copy", im, point_sampled(im, SMALL)),
         "copy-linear-light": ("copy", im, linear_light(im, SMALL)),
+        "copy-nearest-large": ("copy", im, im.resize(HALF, Image.NEAREST)),
+        "copy-point-large": ("copy", im, point_sampled(im, LARGE)),
+        "copy-linear-light-large": ("copy", im, linear_light(im, LARGE)),
         "copy-blurred": ("copy", base, base.filter(ImageFilter.GaussianBlur(0.9))),
         "copy-sharpened": ("copy", base, sharp),
         "copy-brighter": ("copy", base, ImageEnhance.Brightness(base).enhance(1.05)),
@@ -146,22 +153,32 @@ def cases():
     return out
 
 
-def search(dll, user, folder, threshold, tsv, extra=()):
+def search(dll, out, root, threshold, run, extra=(), save=False):
     """Each case's difference, and its record's plain difference by the
     case's name in `recorded` (a second dictionary, for the cases that
-    have one)."""
-    os.makedirs(user)
-    r = subprocess.run([sys.executable, TOOL, dll, user, folder, "--algorithm", "4", "--butteraugli-size", "768",
-                        "--threshold", str(threshold), "--paths", "--tsv", tsv, *extra], capture_output=True, text=True)
-    if r.returncode:
-        sys.exit(r.stderr)
+    have one). Every case is searched on its own: the cases are versions of
+    one picture, and together each would be compared with all the others.
+    With save each list also goes through a results file, which the search
+    tool reads back and compares."""
+    def one(name):
+        folder = os.path.join(out, run, name)
+        user, tsv = os.path.join(folder, "user"), os.path.join(folder, "pairs.tsv")
+        os.makedirs(user)
+        saved = ["--save-results", os.path.join(folder, "shown.adr")] if save else []
+        r = subprocess.run([sys.executable, TOOL, dll, user, os.path.join(root, name), "--algorithm", "4",
+                            "--butteraugli-size", "768", "--threshold", str(threshold), "--paths", "--tsv", tsv,
+                            *extra, *saved], capture_output=True, text=True)
+        if r.returncode:
+            raise SystemExit(f"{name}: {r.stderr}")
+        with open(tsv, encoding="utf-8", newline="") as f:
+            return name, next(iter(csv.DictReader(f, delimiter="\t")), None)
     found, recorded = {}, {}
-    for row in csv.DictReader(open(tsv, encoding="utf-8", newline=""), delimiter="\t"):
-        a, b = os.path.dirname(row["first"]), os.path.dirname(row["second"])
-        if a == b:
-            found[os.path.basename(a)] = float(row["difference"])
-            if row.get("plain"):
-                recorded[os.path.basename(a)] = float(row["plain"])
+    with ThreadPoolExecutor(SEARCHES) as pool:
+        for name, row in pool.map(one, sorted(os.listdir(root))):
+            if row:
+                found[name] = float(row["difference"])
+                if row.get("plain"):
+                    recorded[name] = float(row["plain"])
     return found, recorded
 
 
@@ -181,16 +198,11 @@ def main():
         os.makedirs(d)
         first.save(os.path.join(d, "a.png"))
         second.save(os.path.join(d, "b.png"))
-    plain, _ = search(args.dll_dir, os.path.join(args.out, "user-plain"), root, HIGHEST, os.path.join(args.out, "plain.tsv"))
-    # With --record the list also goes through a results file, which the
-    # search tool reads back and compares.
-    saved = ["--save-results", os.path.join(args.out, "shown.adr")] if args.record else []
-    shown, recorded = search(args.dll_dir, os.path.join(args.out, "user"), root, args.threshold,
-                             os.path.join(args.out, "shown.tsv"), saved)
+    plain, _ = search(args.dll_dir, args.out, root, HIGHEST, "plain")
+    shown, recorded = search(args.dll_dir, args.out, root, args.threshold, "shown", save=args.record)
     off = {}
     if args.record:
-        off, _ = search(args.dll_dir, os.path.join(args.out, "user-off"), root, args.threshold,
-                        os.path.join(args.out, "off.tsv"), ["--no-explain"])
+        off, _ = search(args.dll_dir, args.out, root, args.threshold, "off", ["--no-explain"])
 
     failures = tested = 0
     for name, (kind, _, _) in made.items():

@@ -2,7 +2,7 @@
 each format the classifier reads, with what the core should report.
 JPEGs (libjpeg-turbo, standard tables) at known qualities in 4:2:0,
 4:4:4 and grayscale, one with custom tables (a flat table of 12s, whose
-nearest IJG quality by sum is computed here), one cut off before its
+nearest IJG quality is computed here), one cut off before its
 tables end; PNG in RGB and with a palette; GIF; BMP at 24 and 8 bits;
 WebP lossy, lossless and animated; AVIF; TIFF raw, LZW, with a palette and
 JPEG-compressed (whose quality comes from its tables); JPEG 2000
@@ -48,7 +48,8 @@ def scaled(q):
     return np.clip((STD * s + 50) // 100, 1, 255)
 
 
-best = min(range(1, 101), key=lambda q: (abs(int(scaled(q).sum()) - 12 * 64), q))
+# The steps count against the standard table's, as the core weighs them.
+best = min(range(1, 101), key=lambda q: (abs(float((scaled(q) / STD).sum()) - float((12 / STD).sum())), q))
 im.save(os.path.join(D, "custom.jpg"), qtables=[[12] * 64, [12] * 64]); add("custom.jpg", JPEG, JPG, best, 0)
 b = open(os.path.join(D, "q75-420.jpg"), "rb").read()
 open(os.path.join(D, "truncated.jpg"), "wb").write(b[:30]); add("truncated.jpg", JPEG, LOSSY)

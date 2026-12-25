@@ -331,7 +331,7 @@ COMPRESSION = {1: "lossy?", 3: "palette", 4: "lossless"}
 CODEC = {14: "WebP", 15: "HEIC", 16: "AVIF"}
 JXL = 17
 RESULT_LAYOUTS = (result_layout(11, 5), result_layout(8, 5), result_layout(6, 5), result_layout(6, 2), result_layout(4, 2), result_layout(5, 2), result_layout(4, 1), result_layout(5, 1),
-                  result_layout(4, 0), result_layout(5, 0), result_layout(0, 0))
+                  result_layout(4, 0), result_layout(5, 0), result_layout(0, 1), result_layout(0, 0))
 CHROMA = {11: "4:4:4", 21: "4:2:2", 12: "4:4:0", 22: "4:2:0", 41: "4:1:1", 42: "4:1:0"}
 
 
