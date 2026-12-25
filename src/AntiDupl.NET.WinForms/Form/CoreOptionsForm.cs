@@ -166,8 +166,8 @@ namespace AntiDupl.NET.WinForms
         static public int IGNORE_FRAME_WIDTH_MAX = 12;
         static public int IGNORE_FRAME_WIDTH_STEP = 3;
         
-        static public int FORM_WIDTH = 450;
-        static public int FORM_HEIGHT = 515;
+        static public int FORM_WIDTH = 459;
+        static public int FORM_HEIGHT = 565;
         static public int COMBO_BOX_WIDTH = 65;
         static public int COMBO_BOX_HEIGHT = 20;
 
@@ -248,8 +248,12 @@ namespace AntiDupl.NET.WinForms
         private LabeledComboBox m_reducedImageSizeLabeledComboBox;
         private LabeledIntegerEdit m_undoQueueSizeLabeledIntegerEdit;
         private LabeledIntegerEdit m_resultCountMaxLabeledIntegerEdit;
+        private LabeledIntegerEdit m_butteraugliCacheSizeLabeledIntegerEdit;
+        private LabeledIntegerEdit m_butteraugliCachePercentLabeledIntegerEdit;
         private LabeledComboBox m_ignoreFrameWidthLabeledComboBox;
         private CheckBox m_useLibJpegTurboCheckBox;
+        private LabeledComboBox m_alignedLevelLabeledComboBox;
+        private LabeledIntegerEdit m_alignedTimeLimitLabeledIntegerEdit;
 
         private TabPage m_highlightTabPage;
         private CheckBox m_highlightDifferenceCheckBox;
@@ -545,7 +549,7 @@ namespace AntiDupl.NET.WinForms
             m_advancedTabPage = new TabPage();
             m_mainTabControl.Controls.Add(m_advancedTabPage);
 
-            TableLayoutPanel advancedTableLayoutPanel = InitFactory.Layout.Create(1, 13, 5);
+            TableLayoutPanel advancedTableLayoutPanel = InitFactory.Layout.Create(1, 15, 5);
             advancedTableLayoutPanel.AutoScroll = true;
             m_advancedTabPage.Controls.Add(advancedTableLayoutPanel);
 
@@ -592,17 +596,48 @@ namespace AntiDupl.NET.WinForms
             m_resultCountMaxLabeledIntegerEdit.Default = m_defaultCoreOptions.advancedOptions.resultCountMax;
             advancedTableLayoutPanel.Controls.Add(m_resultCountMaxLabeledIntegerEdit, 0, 8);
 
+            m_butteraugliCachePercentLabeledIntegerEdit = new LabeledIntegerEdit(COMBO_BOX_WIDTH, COMBO_BOX_HEIGHT, OnOptionChanged);
+            m_butteraugliCachePercentLabeledIntegerEdit.Min = 1;
+            m_butteraugliCachePercentLabeledIntegerEdit.Max = 90;
+            m_butteraugliCachePercentLabeledIntegerEdit.Default = m_defaultCoreOptions.advancedOptions.butteraugliCachePercent;
+            advancedTableLayoutPanel.Controls.Add(m_butteraugliCachePercentLabeledIntegerEdit, 0, 9);
+
+            m_butteraugliCacheSizeLabeledIntegerEdit = new LabeledIntegerEdit(COMBO_BOX_WIDTH, COMBO_BOX_HEIGHT, OnOptionChanged);
+            m_butteraugliCacheSizeLabeledIntegerEdit.Min = 0;
+            m_butteraugliCacheSizeLabeledIntegerEdit.Max = 99999;
+            m_butteraugliCacheSizeLabeledIntegerEdit.Default = m_defaultCoreOptions.advancedOptions.butteraugliCacheSize;
+            advancedTableLayoutPanel.Controls.Add(m_butteraugliCacheSizeLabeledIntegerEdit, 0, 10);
+
             m_ignoreFrameWidthLabeledComboBox = new LabeledComboBox(COMBO_BOX_WIDTH, COMBO_BOX_HEIGHT, OnOptionChanged);
-            advancedTableLayoutPanel.Controls.Add(m_ignoreFrameWidthLabeledComboBox, 0, 9);
+            advancedTableLayoutPanel.Controls.Add(m_ignoreFrameWidthLabeledComboBox, 0, 11);
 
             m_transparentAsShownCheckBox = InitFactory.CheckBox.Create(OnOptionChanged);
-            advancedTableLayoutPanel.Controls.Add(m_transparentAsShownCheckBox, 0, 10);
+            advancedTableLayoutPanel.Controls.Add(m_transparentAsShownCheckBox, 0, 12);
 
             m_ignoreTransparentCheckBox = InitFactory.CheckBox.Create(OnOptionChanged);
-            advancedTableLayoutPanel.Controls.Add(m_ignoreTransparentCheckBox, 0, 11);
+            advancedTableLayoutPanel.Controls.Add(m_ignoreTransparentCheckBox, 0, 13);
+
+            m_alignedLevelLabeledComboBox = new LabeledComboBox(COMBO_BOX_WIDTH, COMBO_BOX_HEIGHT, OnOptionChanged);
+            {
+                Strings s = Resources.Strings.Current;
+                string[] levels = { s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level1,
+                    s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level2, s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level3,
+                    s.CoreOptionsForm_AlignedLevelLabeledComboBox_Level4 };
+                m_alignedLevelLabeledComboBox.comboBox.Items.Add(new LabeledComboBox.Value(
+                    CoreCompareOptions.ALIGNED_LEVEL_AUTO, s.CoreOptionsForm_AlignedLevelLabeledComboBox_Auto));
+                for (int level = 1; level <= CoreCompareOptions.ALIGNED_LEVEL_COUNT; level++)
+                    m_alignedLevelLabeledComboBox.comboBox.Items.Add(new LabeledComboBox.Value(level, levels[level - 1]));
+            }
+            advancedTableLayoutPanel.Controls.Add(m_alignedLevelLabeledComboBox, 0, 12);
+
+            m_alignedTimeLimitLabeledIntegerEdit = new LabeledIntegerEdit(COMBO_BOX_WIDTH, COMBO_BOX_HEIGHT, OnOptionChanged);
+            m_alignedTimeLimitLabeledIntegerEdit.Min = 0;
+            m_alignedTimeLimitLabeledIntegerEdit.Max = CoreCompareOptions.ALIGNED_TIME_LIMIT_MAX;
+            m_alignedTimeLimitLabeledIntegerEdit.Default = m_defaultCoreOptions.compareOptions.alignedTimeLimit;
+            advancedTableLayoutPanel.Controls.Add(m_alignedTimeLimitLabeledIntegerEdit, 0, 13);
 
             m_useLibJpegTurboCheckBox = InitFactory.CheckBox.Create(OnOptionChanged);
-            advancedTableLayoutPanel.Controls.Add(m_useLibJpegTurboCheckBox, 0, 12);
+            advancedTableLayoutPanel.Controls.Add(m_useLibJpegTurboCheckBox, 0, 14);
         }
 
         private void InitilizeHighlightTabPage()
@@ -777,6 +812,8 @@ namespace AntiDupl.NET.WinForms
             m_rememberThresholdsCheckBox.Checked = m_options.rememberThresholds;
             m_transparentAsShownCheckBox.Checked = m_newCoreOptions.compareOptions.transparentAsShown;
             m_ignoreTransparentCheckBox.Checked = m_newCoreOptions.compareOptions.ignoreTransparent;
+            m_alignedLevelLabeledComboBox.SelectedValue = m_newCoreOptions.compareOptions.alignedLevel;
+            m_alignedTimeLimitLabeledIntegerEdit.Value = m_newCoreOptions.compareOptions.alignedTimeLimit;
 
             m_checkOnDefectCheckBox.Checked = m_newCoreOptions.defectOptions.checkOnDefect;
             m_checkOnBlockinessCheckBox.Checked = m_newCoreOptions.defectOptions.checkOnBlockiness;
@@ -815,6 +852,8 @@ namespace AntiDupl.NET.WinForms
             m_reducedImageSizeLabeledComboBox.SelectedValue = m_newCoreOptions.advancedOptions.reducedImageSize;
             m_undoQueueSizeLabeledIntegerEdit.Value = m_newCoreOptions.advancedOptions.undoQueueSize;
             m_resultCountMaxLabeledIntegerEdit.Value = m_newCoreOptions.advancedOptions.resultCountMax;
+            m_butteraugliCacheSizeLabeledIntegerEdit.Value = m_newCoreOptions.advancedOptions.butteraugliCacheSize;
+            m_butteraugliCachePercentLabeledIntegerEdit.Value = m_newCoreOptions.advancedOptions.butteraugliCachePercent;
             m_ignoreFrameWidthLabeledComboBox.SelectedValue = m_newCoreOptions.advancedOptions.ignoreFrameWidth;
             m_useLibJpegTurboCheckBox.Checked = m_newCoreOptions.advancedOptions.useLibJpegTurbo;
 
@@ -845,6 +884,8 @@ namespace AntiDupl.NET.WinForms
             m_newCoreOptions.compareOptions.skipHardlinks = m_skipHardlinksCheckBox.Checked;
             m_newCoreOptions.compareOptions.transparentAsShown = m_transparentAsShownCheckBox.Checked;
             m_newCoreOptions.compareOptions.ignoreTransparent = m_ignoreTransparentCheckBox.Checked;
+            m_newCoreOptions.compareOptions.alignedLevel = m_alignedLevelLabeledComboBox.SelectedValue;
+            m_newCoreOptions.compareOptions.alignedTimeLimit = m_alignedTimeLimitLabeledIntegerEdit.Value;
 
             m_newCoreOptions.defectOptions.checkOnDefect = m_checkOnDefectCheckBox.Checked;
             m_newCoreOptions.defectOptions.checkOnBlockiness = m_checkOnBlockinessCheckBox.Checked;
@@ -883,6 +924,8 @@ namespace AntiDupl.NET.WinForms
             m_newCoreOptions.advancedOptions.reducedImageSize = m_reducedImageSizeLabeledComboBox.SelectedValue;
             m_newCoreOptions.advancedOptions.undoQueueSize = m_undoQueueSizeLabeledIntegerEdit.Value;
             m_newCoreOptions.advancedOptions.resultCountMax = m_resultCountMaxLabeledIntegerEdit.Value;
+            m_newCoreOptions.advancedOptions.butteraugliCacheSize = m_butteraugliCacheSizeLabeledIntegerEdit.Value;
+            m_newCoreOptions.advancedOptions.butteraugliCachePercent = m_butteraugliCachePercentLabeledIntegerEdit.Value;
             m_newCoreOptions.advancedOptions.ignoreFrameWidth = m_ignoreFrameWidthLabeledComboBox.SelectedValue;
             m_newCoreOptions.advancedOptions.useLibJpegTurbo = m_useLibJpegTurboCheckBox.Checked;
 
@@ -921,6 +964,10 @@ namespace AntiDupl.NET.WinForms
             m_rememberThresholdsCheckBox.Text = s.CoreOptionsForm_RememberThresholdsCheckBox_Text;
             m_transparentAsShownCheckBox.Text = s.CoreOptionsForm_TransparentAsShownCheckBox_Text;
             m_ignoreTransparentCheckBox.Text = s.CoreOptionsForm_IgnoreTransparentCheckBox_Text;
+            m_alignedLevelLabeledComboBox.Text = s.CoreOptionsForm_AlignedLevelLabeledComboBox_Text;
+            FitList(m_alignedLevelLabeledComboBox, true);
+            m_alignedTimeLimitLabeledIntegerEdit.Text = s.CoreOptionsForm_AlignedTimeLimitLabeledIntegerEdit_Text;
+            m_alignedTimeLimitLabeledIntegerEdit.WrapLabel(FORM_WIDTH - 45 - m_alignedTimeLimitLabeledIntegerEdit.BoxWidth);
 
             m_defectTabPage.Text = s.CoreOptionsForm_DefectTabPage_Text;
             m_checkOnDefectCheckBox.Text = s.CoreOptionsForm_CheckOnDefectCheckBox_Text;
@@ -967,6 +1014,8 @@ namespace AntiDupl.NET.WinForms
             m_resultCountMaxLabeledIntegerEdit.Text = s.CoreOptionsForm_ResultCountMaxLabeledIntegerEdit_Text;
             m_ignoreFrameWidthLabeledComboBox.Text = s.CoreOptionsForm_IgnoreFrameWidthLabeledComboBox_Text;
             m_useLibJpegTurboCheckBox.Text = s.CoreOptionsForm_UseLibJpegTurboCheckBox_Text;
+            m_butteraugliCacheSizeLabeledIntegerEdit.Text = s.CoreOptionsForm_ButteraugliCacheSizeLabeledIntegerEdit_Text;
+            m_butteraugliCachePercentLabeledIntegerEdit.Text = s.CoreOptionsForm_ButteraugliCachePercentLabeledIntegerEdit_Text;
 
             m_highlightTabPage.Text = s.CoreOptionsForm_HighlightTabPage_Text;
             m_highlightDifferenceCheckBox.Text = s.CoreOptionsForm_HighlightDifferenceCheckBox_Text;
@@ -1048,6 +1097,10 @@ namespace AntiDupl.NET.WinForms
             // first option makes.
             m_ignoreTransparentCheckBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality &&
               m_newCoreOptions.compareOptions.transparentAsShown;
+            // Their labels say they are the aligned search's: they can be
+            // set before choosing it.
+            m_alignedLevelLabeledComboBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
+            m_alignedTimeLimitLabeledIntegerEdit.Enabled = m_newCoreOptions.compareOptions.checkOnEquality;
 
             m_ratioResolutionLabeledComboBox.Enabled = m_newCoreOptions.compareOptions.checkOnEquality &&
               !m_newCoreOptions.compareOptions.sizeControl && m_newCoreOptions.compareOptions.ratioControl;
@@ -1113,10 +1166,26 @@ namespace AntiDupl.NET.WinForms
         // label; the part that drops down always is.
         private void FitAlgorithmList()
         {
-            ComboBox list = m_algorithmComparingLabeledComboBox.comboBox;
+            FitList(m_algorithmComparingLabeledComboBox);
+        }
+
+        // With labelWraps, the list is as wide as its longest item, with
+        // LIST_TEXT_SLACK more so that the item's last letter isn't cut at
+        // the arrow, and the label wraps in the room left beside it.
+        public const int LIST_TEXT_SLACK = 3;
+
+        private static void FitList(LabeledComboBox labeled, bool labelWraps = false)
+        {
+            ComboBox list = labeled.comboBox;
             int widest = AlgorithmListWidth(list);
             list.DropDownWidth = widest;
-            int room = FORM_WIDTH - 45 - TextRenderer.MeasureText(m_algorithmComparingLabeledComboBox.Text, list.Font).Width;
+            if (labelWraps)
+            {
+                list.Width = Math.Max(COMBO_BOX_WIDTH + 115, widest + LIST_TEXT_SLACK);
+                labeled.WrapLabel(FORM_WIDTH - 45 - list.Width);
+                return;
+            }
+            int room = FORM_WIDTH - 45 - TextRenderer.MeasureText(labeled.Text, list.Font).Width;
             list.Width = Math.Max(COMBO_BOX_WIDTH + 115, Math.Min(widest, room));
         }
 

@@ -23,7 +23,8 @@ namespace AntiDupl.NET.WinForms
     /// size named across and down. On the smaller, SOURCE when the larger
     /// was likely blown up from it: its size named across and down, or on
     /// one axis in two larger copies of it; LIKELY when on one axis in one;
-    /// else DOWN when the larger holds detail of its own.
+    /// else DOWN when the larger holds detail of its own and is at a
+    /// larger scale (a crop at the larger's scale gets no mark).
     ///
     /// Each pair is measured once, in the background: every pair of the
     /// results list once it is shown (Queue), the rows on screen and the
@@ -146,7 +147,17 @@ namespace AntiDupl.NET.WinForms
                 return SOURCE;
             if (x || y)
                 return NamedBy(image) >= SOURCE_COPIES ? SOURCE : LIKELY;
-            return check.LineDetail >= CoreLib.LineDetailUpscaled ? DOWN : '\0';
+            return check.LineDetail >= CoreLib.LineDetailUpscaled && !SameScale(other, check) ? DOWN : '\0';
+        }
+
+        // The smaller is a crop of the larger, not a reduction of it: the
+        // whole larger at the smaller's scale is then about its own size.
+        // Without a size (a pair not laid over each other gives the
+        // smaller's), the scales differ as the sizes do.
+        static private bool SameScale(CoreImageInfo larger, CoreLib.ScaleCheckResult check)
+        {
+            double source = check.SourceWidth * check.SourceHeight;
+            return source > 0 && Area(larger) < MIN_AREA_RATIO * source;
         }
 
         // Under m_lock.

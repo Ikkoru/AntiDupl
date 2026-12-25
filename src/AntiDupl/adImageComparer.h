@@ -60,6 +60,8 @@ namespace ad
         virtual ~TImageComparer();
 
         void Accept(TImageDataPtr pImageData, bool add);
+        // Called by the comparer's thread once its queue is done.
+        virtual void Finish() {}
 
     protected:
         virtual void Add(TImageDataPtr pImageData) = 0; // pure virtual or abstract function and requires to be overwritten in an derived class
@@ -247,8 +249,9 @@ namespace ad
         virtual bool MaskedDifference(TImageDataPtr pFirst, const TOpaquePart *pFirstPart,
             TImageDataPtr pSecond, const TOpaquePart *pSecondPart, double *pDifference);
 
-        // Whether the options' filters let the pair through.
-        bool Comparable(TImageDataPtr pFirst, TImageDataPtr pSecond) const;
+        // Whether the options' filters let the pair through. The aligned
+        // search leaves out the width/height ratio's: a crop has another.
+        bool Comparable(TImageDataPtr pFirst, TImageDataPtr pSecond, bool ratio = true) const;
 
         // The pair's local colour difference in percent, or a negative value
         // when the options' filters leave it out or it is over the threshold.
@@ -305,9 +308,14 @@ namespace ad
         TImageComparer_ButteraugliAligned(TEngine *pEngine);
 
     protected:
+    public:
+        // Each thread's own images meet their candidates in the whole index.
+        virtual void Finish();
+
+    protected:
         // Called once per image, by the thread that owns it, where Compare
-        // runs on every thread for its share of the images: the index holds
-        // all of them, so this is where an image meets its candidates.
+        // runs on every thread for its share of the images: the image is
+        // queued for the keypoint index, and kept as this thread's own.
         virtual void Add(TImageDataPtr pImageData);
         virtual double Score(TImageDataPtr pSecond);
 
@@ -315,6 +323,7 @@ namespace ad
         bool IsAlignedPair(TImageDataPtr pFirst, TImageDataPtr pSecond, double *pDifference);
 
         std::vector<TImageDataPtr> m_candidates;
+        std::vector<TImageDataPtr> m_own;
     };
     //-------------------------------------------------------------------------
     TImageComparer* CreateImageComparer(TEngine *pEngine);

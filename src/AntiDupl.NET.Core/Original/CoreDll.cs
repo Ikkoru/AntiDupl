@@ -330,6 +330,27 @@ namespace AntiDupl.NET.Core.Original
             public int skipHardlinks;
             public int transparentAsShown;
             public int ignoreTransparent;
+            public int alignedLevel;
+            public int alignedTimeLimit;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct adAlignedSearch
+        {
+            public int wanted;
+            public int used;
+            public int memoryLevel;
+            public int timeLevel;
+            public ulong wantedBytes;
+            public ulong usedBytes;
+            public ulong freeBytes;
+            public ulong wantedSeconds;
+            public ulong usedSeconds;
+            public ulong topSeconds;
+            public ulong limitSeconds;
+            public ulong imageCount;
+            public ulong alignedImages;
+            public ulong alignedSeconds;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -357,6 +378,8 @@ namespace AntiDupl.NET.Core.Original
             public int resultCountMax;
             public int ignoreFrameWidth;
             public int useLibJpegTurbo;
+            public int butteraugliCacheSize;
+            public int butteraugliCachePercent;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -575,6 +598,11 @@ namespace AntiDupl.NET.Core.Original
         public delegate Error adStatisticGet_fn(IntPtr handle, IntPtr pStatistic);
         [DynamicModuleApi]
         public adStatisticGet_fn adStatisticGet = null;
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+        public delegate Error adAlignedSearchGet_fn(IntPtr handle, ref adAlignedSearch alignedSearch);
+        [DynamicModuleApi]
+        public adAlignedSearchGet_fn adAlignedSearchGet = null;
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
         public delegate Error adStatusGetW_fn(IntPtr handle, ThreadType threadType, IntPtr threadId, IntPtr pStatusW);

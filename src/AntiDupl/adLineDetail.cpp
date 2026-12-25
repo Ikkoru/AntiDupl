@@ -37,6 +37,12 @@ namespace ad
 		const double STRONG_SHARE = 0.03;    // the smaller's strongest edges judged by
 		const double LAPLACIAN_MIN = 0.5;    // below this mean on either side: next to no lines
 		const size_t OVERLAP_SIDE_MIN = 48;  // an overlap smaller than this compares the whole images
+		// The keypoints a pair is laid over each other by: found on a grey copy
+		// of about this many pixels, fewer than the aligned search takes, since
+		// the two are already known to show the same picture.
+		const size_t KEYPOINTS_AREA = 512 * 384;
+		const size_t KEYPOINTS_MAX = 500;
+		const size_t KEYPOINTS_LEVELS = 8;   // scales, each 1.2 times smaller
 
 		TAffine Rescale(size_t fromWidth, size_t fromHeight, size_t toWidth, size_t toHeight)
 		{
@@ -47,10 +53,10 @@ namespace ad
 
 		void Keypoints(const TView & gray, TKeypoints & keypoints)
 		{
-			const double scale = std::min(1.0, sqrt(double(ALIGN_IMAGE_AREA) / (double(gray.width) * gray.height)));
+			const double scale = std::min(1.0, sqrt(double(KEYPOINTS_AREA) / (double(gray.width) * gray.height)));
 			TView copy(std::max<size_t>(1, size_t(gray.width * scale + 0.5)), std::max<size_t>(1, size_t(gray.height * scale + 0.5)), TView::Gray8);
 			AreaResize(gray, copy);
-			FindKeypoints(copy.data, copy.width, copy.height, copy.stride, ALIGN_KEYPOINTS_MAX, keypoints);
+			FindKeypoints(copy.data, copy.width, copy.height, copy.stride, KEYPOINTS_MAX, KEYPOINTS_LEVELS, keypoints);
 		}
 
 		// The absolute Laplacian at (x, y), the edges mirrored.
