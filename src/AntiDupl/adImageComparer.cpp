@@ -249,9 +249,11 @@ namespace ad
 
     // Whether pOpaque could be pAlpha with its transparency filled in with
     // one colour, and which (B, G, R): where pAlpha is transparent, pOpaque
-    // is nearly one colour, and where pAlpha is opaque it doesn't show that
-    // colour, or a picture whose visible part has the colour of the fill
-    // (white lines filled with white) would pair with an empty page. The
+    // is nearly one colour, and where pAlpha shows its content neither image
+    // shows that colour: a picture whose visible part has the colour of the
+    // fill (white lines filled with white) would pair with an empty page, and
+    // an opaque image that is that one colour there too (a plain square) shows
+    // nothing of pAlpha's content, so nothing says it is a copy of it. The
     // colour thumbnails over white and black give each pixel's coverage:
     // over white minus over black is 255 times the uncovered share.
     bool TImageComparer::UniformFill(TImageDataPtr pAlpha, TImageDataPtr pAlphaBlack, TImageDataPtr pOpaque, TUInt8 *bgr)
@@ -276,11 +278,13 @@ namespace ad
         const TUInt8 *w = pAlpha->data->color, *b = pAlphaBlack->data->color, *o = pOpaque->data->color;
         const size_t pixels = COLOR_IMAGE_SIZE*COLOR_IMAGE_SIZE;
         double sum[3] = {0, 0, 0}, square[3] = {0, 0, 0};
+        const int clearFrom = 3*0xFF*(100 - UNIFORM_FILL_COVERAGE_PERCENT)/100;
+        const int solidTo = 3*0xFF*UNIFORM_FILL_COVERAGE_PERCENT/100;
         size_t clear = 0, solid = 0;
         for(size_t p = 0; p < pixels; ++p)
         {
             const int uncovered = int(w[3*p]) + w[3*p + 1] + w[3*p + 2] - b[3*p] - b[3*p + 1] - b[3*p + 2];
-            if(uncovered >= 3*0xFF*(100 - UNIFORM_FILL_COVERAGE_PERCENT)/100)
+            if(uncovered >= clearFrom)
             {
                 ++clear;
                 for(int c = 0; c < 3; ++c)
@@ -289,10 +293,15 @@ namespace ad
                     square[c] += double(o[3*p + c])*o[3*p + c];
                 }
             }
-            else if(uncovered <= 3*0xFF*UNIFORM_FILL_COVERAGE_PERCENT/100)
+            else if(uncovered <= solidTo)
                 ++solid;
         }
-        if(clear*100 < pixels*UNIFORM_FILL_AREA_PERCENT || solid*100 < pixels*UNIFORM_FILL_AREA_PERCENT)
+        // The pixels that show pAlpha's content: the opaque ones, or, in a
+        // picture with too few of them (thin lines, a picture transparent
+        // all over), every pixel that is not transparent.
+        const int shownTo = solid*100 >= pixels*UNIFORM_FILL_AREA_PERCENT ? solidTo : clearFrom - 1;
+        const size_t shown = shownTo == solidTo ? solid : pixels - clear;
+        if(clear*100 < pixels*UNIFORM_FILL_AREA_PERCENT || shown*100 < pixels*UNIFORM_FILL_AREA_PERCENT)
             return false;
         for(int c = 0; c < 3; ++c)
         {
@@ -301,19 +310,26 @@ namespace ad
                 return false;
             bgr[c] = TUInt8(mean + 0.5);
         }
-        double contrast = 0;
+        double contrast = 0, opaqueContrast = 0;
         for(size_t p = 0; p < pixels; ++p)
         {
             const int uncovered = int(w[3*p]) + w[3*p + 1] + w[3*p + 2] - b[3*p] - b[3*p + 1] - b[3*p + 2];
-            if(uncovered <= 3*0xFF*UNIFORM_FILL_COVERAGE_PERCENT/100)
+            if(uncovered <= shownTo)
             {
-                int most = 0;
+                int most = 0, opaqueMost = 0;
                 for(int c = 0; c < 3; ++c)
-                    most = std::max(most, abs(int(w[3*p + c]) - bgr[c]));
+                {
+                    // pAlpha laid over the fill, as MakeFilled: a pixel
+                    // half covered shows half its contrast.
+                    const int filled = b[3*p + c] + ((int(w[3*p + c]) - b[3*p + c])*bgr[c] + 127)/255;
+                    most = std::max(most, abs(filled - bgr[c]));
+                    opaqueMost = std::max(opaqueMost, abs(int(o[3*p + c]) - bgr[c]));
+                }
                 contrast += most;
+                opaqueContrast += opaqueMost;
             }
         }
-        return contrast/solid >= UNIFORM_FILL_CONTRAST_MIN;
+        return contrast/shown >= UNIFORM_FILL_CONTRAST_MIN && opaqueContrast/shown >= UNIFORM_FILL_CONTRAST_MIN;
     }
 
     // The info a comparer reads of an image (type, size, ratio, path, CRC).
@@ -1117,27 +1133,35 @@ namespace ad
         return true;
     }
 
-    double TImageComparer_LocalColor::LocalColorDifference(TImageDataPtr pFirst, TImageDataPtr pSecond) const
+    bool TImageComparer_LocalColor::Comparable(TImageDataPtr pFirst, TImageDataPtr pSecond, bool ratio) const
     {
         if(m_pOptions->compare.typeControl == TRUE &&
             pFirst->type != pSecond->type)
-            return -1;
+            return false;
 
         if(m_pOptions->compare.sizeControl == TRUE &&
             (pFirst->height != pSecond->height ||
             pFirst->width != pSecond->width))
-            return -1;
+            return false;
 
-        if(m_pOptions->compare.ratioControl == TRUE)
+        if(ratio && m_pOptions->compare.ratioControl == TRUE)
         {
             if(Simd::Square(pFirst->ratio - pSecond->ratio) > Simd::Square(RATIO_THRESHOLD_DIFFERENCE))
-                return -1;
+                return false;
         }
 
         if(m_pOptions->compare.compareInsideOneFolder == FALSE && TPath::EqualByDirectory(pFirst->path, pSecond->path))
-            return -1;
+            return false;
 
         if(m_pOptions->compare.compareInsideOneSearchPath == FALSE && pFirst->index == pSecond->index)
+            return false;
+
+        return true;
+    }
+
+    double TImageComparer_LocalColor::LocalColorDifference(TImageDataPtr pFirst, TImageDataPtr pSecond) const
+    {
+        if(!Comparable(pFirst, pSecond))
             return -1;
 
         for(size_t i = 0; i < FAST_DATA_SIZE; ++i)
@@ -1190,6 +1214,11 @@ namespace ad
         TImageComparer_LocalColor::Compare(pOriginal, pTransformed, transform);
     }
 
+    double TImageComparer_Butteraugli::Score(TImageDataPtr pSecond)
+    {
+        return m_pStore->Score(m_pOriginal, pSecond, m_transform);
+    }
+
     bool TImageComparer_Butteraugli::IsDuplPair(TImageDataPtr pFirst, TImageDataPtr pSecond, double *pDifference)
     {
         if(LocalColorDifference(pFirst, pSecond) < 0)
@@ -1198,7 +1227,7 @@ namespace ad
         double score = PixelDifference(pFirst, pSecond, 1);
         if(score > 0)
         {
-            score = m_pStore->Score(m_pOriginal, pSecond, m_transform);
+            score = Score(pSecond);
             if(score < 0)
                 return false;
             // A copy can score over the threshold for how it was saved
@@ -1208,6 +1237,69 @@ namespace ad
                 score = m_pStore->Explained(m_pOriginal, pSecond, m_transform, score);
         }
         double difference = PixelDifference(pFirst, pSecond, score);
+        if(difference > m_pOptions->compare.thresholdDifference)
+            return false;
+
+        *pDifference = difference;
+        if(pFirst->crc32c != pSecond->crc32c)
+            *pDifference += ADDITIONAL_DIFFERENCE_FOR_DIFFERENT_CRC32;
+        return true;
+    }
+    //-------------------------------------------------------------------------
+    TImageComparer_ButteraugliAligned::TImageComparer_ButteraugliAligned(TEngine *pEngine)
+        :TImageComparer_Butteraugli(pEngine)
+    {
+        m_pStore->Join();
+    }
+
+    void TImageComparer_ButteraugliAligned::Add(TImageDataPtr pImageData)
+    {
+        TImageComparer_Butteraugli::Add(pImageData);
+        m_pStore->Queue(pImageData);
+        m_own.push_back(pImageData);
+    }
+
+    void TImageComparer_ButteraugliAligned::Finish()
+    {
+        if(!m_pStore->Gather())
+            return;
+        for(TImageDataPtr pImageData : m_own)
+        {
+            m_pStore->Candidates(pImageData, m_candidates);
+            for(TImageDataPtr pOther : m_candidates)
+            {
+                double difference;
+                if(pImageData->valid && pOther->valid)
+                    continue;
+                if(!m_pStore->Claim(pImageData, pOther))
+                    continue;
+                if(IsAlignedPair(pImageData, pOther, &difference))
+                    m_pResult->AddDuplImagePair(pImageData, pOther, difference, AD_TRANSFORM_TURN_0);
+            }
+            m_pStore->Aligned();
+        }
+    }
+
+    double TImageComparer_ButteraugliAligned::Score(TImageDataPtr pSecond)
+    {
+        const double score = TImageComparer_Butteraugli::Score(pSecond);
+        if(score < ALIGN_PLAIN_SCORE_MIN || m_transform != AD_TRANSFORM_TURN_0)
+            return score;
+        const double aligned = m_pStore->AlignedScore(m_pOriginal, pSecond);
+        return aligned >= 0 ? std::min(score, aligned) : score;
+    }
+
+    bool TImageComparer_ButteraugliAligned::IsAlignedPair(TImageDataPtr pFirst, TImageDataPtr pSecond, double *pDifference)
+    {
+        // Compare, on whichever thread owns the other image, judges the
+        // pairs local colour lets through.
+        if(!Comparable(pFirst, pSecond, false) || LocalColorDifference(pFirst, pSecond) >= 0)
+            return false;
+
+        const double score = m_pStore->AlignedScore(pFirst, pSecond);
+        if(score < 0)
+            return false;
+        const double difference = PixelDifference(pFirst, pSecond, score);
         if(difference > m_pOptions->compare.thresholdDifference)
             return false;
 
@@ -1242,6 +1334,8 @@ namespace ad
 			return new TImageComparer_LocalColor(pEngine);
 		else if (pEngine->Options()->compare.algorithmComparing == AD_COMPARING_BUTTERAUGLI)
 			return new TImageComparer_Butteraugli(pEngine);
+		else if (pEngine->Options()->compare.algorithmComparing == AD_COMPARING_BUTTERAUGLI_ALIGNED)
+			return new TImageComparer_ButteraugliAligned(pEngine);
 		else
 			return new TImageComparer_SSIM(pEngine);
     }

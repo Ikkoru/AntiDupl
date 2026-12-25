@@ -137,6 +137,8 @@ namespace ad
         m_options.push_back(TOption(&compare.skipHardlinks, TEXT("CompareOptions"), TEXT("SkipHardlinks"), TRUE, FALSE, TRUE));
         m_options.push_back(TOption(&compare.transparentAsShown, TEXT("CompareOptions"), TEXT("TransparentAsShown"), TRUE, FALSE, TRUE));
         m_options.push_back(TOption(&compare.ignoreTransparent, TEXT("CompareOptions"), TEXT("IgnoreTransparent"), FALSE, FALSE, TRUE));
+        m_options.push_back(TOption(&compare.alignedLevel, TEXT("CompareOptions"), TEXT("AlignedLevel"), 0, 0, TInt32(ALIGN_LEVEL_COUNT)));
+        m_options.push_back(TOption(&compare.alignedTimeLimit, TEXT("CompareOptions"), TEXT("AlignedTimeLimit"), ALIGN_TIME_LIMIT_MINUTES, 0, 1000000));
 
         m_options.push_back(TOption(&defect.checkOnDefect, TEXT("DefectOptions"), TEXT("CheckOnDefect"), TRUE, FALSE, TRUE));
         m_options.push_back(TOption(&defect.checkOnBlockiness, TEXT("DefectOptions"), TEXT("CheckOnBlockiness"), FALSE, FALSE, TRUE));
@@ -155,6 +157,10 @@ namespace ad
         m_options.push_back(TOption(&advanced.resultCountMax, TEXT("AdvancedOptions"), TEXT("ResultCountMax"), 100000, 1, INT_MAX));
         m_options.push_back(TOption(&advanced.ignoreFrameWidth, TEXT("AdvancedOptions"), TEXT("IgnoreFrameWidth"), 0, 0, 12));
         m_options.push_back(TOption(&advanced.useLibJpegTurbo, TEXT("AdvancedOptions"), TEXT("UseLibJpegTurbo"), TRUE, FALSE, TRUE));
+        m_options.push_back(TOption(&advanced.butteraugliCacheSize, TEXT("AdvancedOptions"), TEXT("ButteraugliCacheSize"),
+            BUTTERAUGLI_CACHE_SIZE_DEFAULT, BUTTERAUGLI_CACHE_SIZE_MIN, BUTTERAUGLI_CACHE_SIZE_MAX));
+        m_options.push_back(TOption(&advanced.butteraugliCachePercent, TEXT("AdvancedOptions"), TEXT("ButteraugliCachePercent"),
+            BUTTERAUGLI_CACHE_PERCENT_DEFAULT, BUTTERAUGLI_CACHE_PERCENT_MIN, BUTTERAUGLI_CACHE_PERCENT_MAX));
 
         SetDefault();
     }

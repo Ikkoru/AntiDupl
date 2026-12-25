@@ -108,7 +108,8 @@ namespace AntiDupl.NET.WinForms
             m_textBox.Padding = new Padding(0, 0, 0, 0);
             m_textBox.Margin = new Padding(0, 0, 0, 0);
             m_textBox.Multiline = false;
-            m_textBox.KeyUp += new KeyEventHandler(OnTextBoxKeyUp);
+            m_textBox.TextChanged += new EventHandler(OnTextBoxTextChanged);
+            m_textBox.Leave += new EventHandler(OnTextBoxLeave);
             Controls.Add(ThemeColors.Framed(m_textBox), 0, 0);
 
             m_label = new System.Windows.Forms.Label();
@@ -117,28 +118,71 @@ namespace AntiDupl.NET.WinForms
             Controls.Add(m_label, 1, 0);
         }
 
-        private void OnTextBoxKeyUp(object sender, KeyEventArgs e)
+        /// <summary>
+        /// Breaks the label's text at spaces into lines at most width pixels
+        /// wide beside the box, as LabeledComboBox.WrapLabel does.
+        /// </summary>
+        public void WrapLabel(int width)
         {
-            int old = m_value;
-
-            try
+            string[] words = m_label.Text.Replace("\n", " ").Split(' ');
+            var text = new StringBuilder();
+            string line = "";
+            foreach (string word in words)
             {
-                m_value = Convert.ToInt32(m_textBox.Text);
-                if (m_value > m_max || m_value < m_min)
+                string longer = line.Length == 0 ? word : line + " " + word;
+                if (line.Length > 0 && TextRenderer.MeasureText(longer, m_label.Font).Width > width)
                 {
-                    m_value = old;
+                    text.Append(line).Append('\n');
+                    line = word;
                 }
+                else
+                    line = longer;
             }
-            catch (System.Exception)
-            {
-                m_value = old;
-            }
+            m_label.Text = text.Append(line).ToString();
+        }
 
-            if (old != m_value && m_valueChangedHandler != null)
+        /// <summary>The box's width, for laying the label out beside it.</summary>
+        public int BoxWidth { get { return m_textBox.Width; } }
+
+        // The number typed, without group separators ("16,384", "16.384",
+        // "16 384"); false when it isn't a whole number within range.
+        private bool TryParse(string text, out int value)
+        {
+            StringBuilder digits = new StringBuilder();
+            foreach (char c in text.Trim())
             {
+                if (c == ',' || c == '.' || c == '\'' || char.IsWhiteSpace(c))
+                    continue;
+                digits.Append(c);
+            }
+            return int.TryParse(digits.ToString(), System.Globalization.NumberStyles.AllowLeadingSign,
+                System.Globalization.CultureInfo.InvariantCulture, out value) && value >= m_min && value <= m_max;
+        }
+
+        // While typing or pasting, a valid number takes effect and the text
+        // stays as typed: an emptied or half-typed box isn't reset under the
+        // user's hands.
+        private void OnTextBoxTextChanged(object sender, EventArgs e)
+        {
+            int value;
+            if (!TryParse(m_textBox.Text, out value) || value == m_value)
+                return;
+            m_value = value;
+            if (m_valueChangedHandler != null)
                 m_valueChangedHandler(sender, e);
-            }
+        }
 
+        // On leaving, the text shows the value in effect: the number as
+        // written plainly, or the last valid one when the text isn't one.
+        private void OnTextBoxLeave(object sender, EventArgs e)
+        {
+            int value;
+            if (TryParse(m_textBox.Text, out value) && value != m_value)
+            {
+                m_value = value;
+                if (m_valueChangedHandler != null)
+                    m_valueChangedHandler(sender, e);
+            }
             m_textBox.Text = m_value.ToString();
         }
     }
