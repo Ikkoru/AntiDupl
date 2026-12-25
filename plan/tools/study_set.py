@@ -190,7 +190,8 @@ def centre_square(im):
 def jxl(im, path, distance):
     with tempfile.TemporaryDirectory(dir=os.path.dirname(path)) as tmp:
         src = os.path.join(tmp, "in.png")
-        rgb(im).save(src)
+        # cjxl refuses a grey picture's profile on the RGB copy.
+        rgb(im).save(src, icc_profile=None if im.mode == "L" else im.info.get("icc_profile"))
         subprocess.run([CJXL, "-d", str(distance), "--quiet", src, path], check=True)
 
 

@@ -249,6 +249,49 @@ The marks: `!`, the peak reading over 2 (T78), with none for a pair that scores 
 * **`!` from 1.4 in these terms**: outside the frames it takes up to 7 more variants out of the range per set (the re-saved faint edits, where nothing else can) and 28 of the no-repeat frame pairs, and with them a tenth of the wide set's copies at 5 or less (390 of 3,531 instead of 65) and 5 more of the real folders' 780.
 * **Limits**: the fifth was chosen on these sets and tested on no other; the frames are one artist's; and the plain search only: crops and shifted copies, which the aligned search lays over each other, are measured in [10](10-explained-residual-core.md#pairs-the-aligned-search-lays-over-each-other-t87), and they have a tile reading only where the two files have one size.
 
+## A second wide set
+
+Do the thresholds 12 and 15, the explained score and the peak mark's limits hold on pictures they were not tuned on (T14)? 120 other originals of the same six kinds, more of them photographs (`wide_set.py --seed 2 --exclude` with the first selections: 20 drawn, 35 photo, 25 pixiv-old, 10 small, 15 pixel, 15 manga; the workspace's `Research\set-wide-2.json`), each with the same copies and edits, against the first wide set and its pixel and manga part, searched by one build the same way: each original against every made file, smallest image size 1, any aspect ratio. Processed copies and crops are left out, as before. The workspace's `Research\results\second-set\report.txt` has it by kind.
+
+| | First sets (179 originals) | Second set (120) |
+|---|---|---|
+| Plain copies shown at 12 | 6,083 of 6,375 (95.4 %) | 4,106 of 4,305 (95.4 %) |
+| … at 15 | 6,111 (95.9 %) | 4,136 (96.1 %) |
+| Edits shown at 12 | 31 of 1,163 (2.7 %) | 14 of 783 (1.8 %) |
+| … at 15 | 45 (3.9 %) | 24 (3.1 %) |
+| Edits shown at 12 without `!` | 15 | 3 |
+| Copies shown at 12 with `!` | 930 (15.3 %) | 590 (14.4 %) |
+| Lowest edit | 2.4 | 6.3 |
+
+* **They hold**: the shares agree within a point, and `!` marks as many copies and more of the edits.
+* **By kind**: every copy of the photographs is shown in both sets (1,050 and 1,225), and photographs let the most edits through beside pixel art (11 of 209 and 10 of 242 at 12): a recoloured patch of 4 % of the picture, or a small text on a busy one. Pixel art is the weak kind both times (81 and 87 % of the copies at 12): what is missed is reduced to a quarter or an eighth, or reduced and blown up again.
+* **40 of the second set's 199 missed copies are one picture's**, a 151 px drawing in near-white on transparency: flattened over white, next to nothing of it is left, and the core lays such a pair over white and black on purpose (`UNIFORM_FILL_CONTRAST_MIN`), since a blank page would match too.
+* **Limits**: made copies and edits, not a person's; the pixel art and manga of both sets come from the same few artists.
+
+## The price of finding every variant
+
+For the workflow's last step, every variant on purpose: which search shows how many of them, and how many pairs of different pictures come along (T88). `plan/tools/variant_cost.py`, its report in the workspace's `Research\results\variant-cost\report.txt`.
+
+**The test.** 33 artists of the workspace's `originals\` (old Pixiv posts and drawn pictures), each a folder of 95 to 300 pictures searched by itself: 6,520 pictures, 731,788 pairs. Which pairs belong together was asked without the core, of every pair: OpenCV's SIFT keypoints and one similarity fitted to their matches. 15 matches that agree and cover a tenth of the smaller picture make a pair *related* (5,036 pairs, 341 of them copies by Butteraugli at 12, so 4,695 variants); 8 to 14, or a smaller part, *faint* (15,838: a signature, a shared page frame), counted on neither side; the rest *unrelated*. Every search ran at its widest threshold.
+
+| Search | Variants shown | in the median folder | Unrelated pairs shown per variant | per picture, in a folder of 1,000 |
+|---|---|---|---|---|
+| Aligned, with the pairs that line up whatever they score (T90) | 89 % | 88 % | under 0.01 | 0.01 |
+| … then SSIM at 128 px, up to 30 | 92 % | 89 % | 0.04 | 0.1 |
+| … then SSIM at 128 px, up to 40 | 94 % | 89 % | 0.25 | 0.8 |
+| SSIM at 128 px alone, up to 30 / 40 / 50 | 55 / 73 / 83 % | 38 / 43 / 56 % | 0.05 / 0.3 / 1.2 | 0.1 / 0.8 / 3.4 |
+| SSIM at 32 px, up to 20 / 30 / 40 | 52 / 70 / 81 % | 36 / 43 / 56 % | 0.1 / 0.4 / 1.2 | 0.2 / 0.9 / 3.1 |
+| Mean square, up to 5 / 10 | 10 / 54 % | 11 / 25 % | 0.2 / 8 | 0.1 / 14 |
+| Local colour, up to 20 / 30 / 50 | 4 / 13 / 56 % | 1 / 14 / 43 % | 12 / 31 / 25 | 1.6 / 13 / 46 |
+| Butteraugli, up to 50 | 1 % | 0 % | 0.2 | 0.01 |
+
+* **The aligned search with *pairs that line up* is the search for this step**, and SSIM at 128 px, up to 30 or 40, the one to run after it. Local colour at 30, the usual choice for it so far, shows an eighth of the variants and 31 strangers for each.
+* **Unrelated pairs grow with the square of the folder**: the last column is for 1,000 pictures of one artist; 3,000 have three times as many per picture. At a fixed threshold that is what decides between the searches on a large folder.
+* **The keypoints judge themselves in part.** The aligned search finds pairs by keypoints of its own (scale space and BRIEF), the test by SIFT: a variant without a shared piece of drawing (another pose, a scene drawn again) is found by neither and counted as unrelated. Of twelve of SSIM's "unrelated" pairs up to 40 looked at, from as many folders as possible, three were such variants, a kind the aligned search does not find; the rest were figures on white and near-empty pages.
+* **What SSIM misses and the aligned search shows**, among twelve looked at: a moved or cropped variant, a picture used inside another (a cover on a price list, a figure on a page).
+* **Three folders hold 949 of SSIM's 1,064 unrelated pairs up to 40**, among 45, 102 and 31 of their pictures: a kind of picture that all looks alike at 128 px. 5 % of the 1,064 are of one post, against 68 % of the related pairs, so most are indeed strangers. In the median folder there are none up to 30.
+* **Limits**: art only, and no folder of a pixel artist or of manga alone; the pictures of a post stand together, so a folder is a run of neighbouring posts, not an artist's whole work.
+
 ## Local colour: the gate and its variations
 
 `local_colour_variants.py` computes the core's measure (checked against the program, fault 2) and 15 variations of it on the study's and the wide set's pairs.
@@ -428,10 +471,10 @@ All 192 large crops of the study's originals are found. With turned and mirrored
 * **The threshold must come from every kind of negative.** At the threshold that flags 1 % of untouched pictures, real JPEG files are flagged at 5 % (`hand-gbm`) to 15 % (the CNN). A kind no model saw (small pictures, from one artist) gives 4 % false alarms.
 * **Upscales: not good enough.** At 1 % false alarms the best detectors find 36 to 45 % of the made upscales (kernel 42 to 52 %, AI 20 to 37 %), under 15 % of factors up to 1.4, and 13 to 33 % after a JPEG save; with every AI upscaler held out, 1 to 27 % of AI upscales. On the user's 115 real copy pairs of different size (the larger deleted in 62, kept in 53) the larger scores above the smaller in 48 to 51 of the 62 and in 24 to 32 of the 53: a lean, no rule (AUC 0.69 to 0.80).
 * **Nothing on the real pairs shows a lossy history deciding a pair**: of 249 copy pairs with one side deleted, the deleted one scores higher in 115 to 131, which is chance; no pair is known to differ by a WebP or AVIF history.
-* **So**: a WebP-history hint next to the JPEG one is feasible (68 statistics and a few hundred trees, no GPU), as a hint the user sees and not a rule. Upscale detection stays where 08 left it.
+* **So**: a WebP-history hint next to the JPEG one is feasible (68 statistics and a few hundred trees, no GPU), as a hint the user sees and not a rule. One detector for every upscale is not good enough; one for AI upscales alone is far better ([08](08-lower-quality.md#ai-upscales-by-a-detector-of-their-own)).
 * **The hint in the core** (`adLossyTrace`, T84): `hand-gbm`'s three `cv` models, their trees written into the source by `lossy_trace_export.py`, on the grid of patches `history_detector.py score` reads (flat patches left out, at most 64). Asked of lossless files only; the Quality column reads `WebP in LL` over the 0.1 % threshold and `WebP? in LL` between the two. The port gives the Python detector's scores: on 224 pictures (56 originals of the wide sets and their WebP copies at three qualities) the largest difference is 0.0002 and no picture changes sides of a threshold (`lossy_trace_test/`). The statistics are computed as NumPy computes them, each product of the colour conversion rounded before the sum: on a grey picture both chroma planes are nothing but that rounding, and the trees split on it.
 * **Real lossless files through it**: of 2,009 PNG files of four real folders (no palette, at least one patch) 15 are over the 1 % threshold and none over the 0.1 % one. 11 of the 15 are large pictures of one artist, and they are probably false alarms: a lossy WebP stores colour at half resolution, and the chroma of these 11 is as far from its own half-resolution version as that of 23 unflagged pictures of the folder (median 4.6 against 5.1 levels), where five of those put through WebP q90 come to 1.8 to 3.6. That is the 4 % of a kind of picture no model saw, again. So only the 0.1 % level changes the mark for the worse copy (the file is then neither the better nor the worse one); the 1 % level is a label with a question mark.
-* **Not done**: other AV1 encoders than aom; pictures resized or cropped after the lossy step; a real PNG known to have been a WebP; a JPEG that was a WebP (not asked of JPEGs); a separate detector for AI upscales (trained on AI alone it finds 83 % of them and few kernel ones); a chroma-resolution reading as a second opinion on a flagged file (the probe above was a one-off).
+* **Not done**: other AV1 encoders than aom; pictures resized or cropped after the lossy step; a real PNG known to have been a WebP; a JPEG that was a WebP (not asked of JPEGs); a chroma-resolution reading as a second opinion on a flagged file (the probe above was a one-off).
 
 ## Tools
 

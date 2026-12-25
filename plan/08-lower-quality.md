@@ -59,6 +59,39 @@ The Deviant rebuild the user judged (`LQ` 1600 × 1363 JPEG, rebuild 4736 × 403
 
 **On the made set** (T70: `made_upscale_set.py`, about 175,000 pictures from about 9,000 true-resolution originals, drawn, photographed, small and old web art; `single_scale.py` and `single_scale_score.py`, sizes right within 3 % on both axes; the targeted question within 2 %, among the three most confident detections per axis that `single_scale.py` keeps). Asked blind, resdet's top detection at a bar of 0.7 flags 4–5 % of pictures never resampled; 2 % at 0.8, 0.5 % at 0.9. At 0.7 it gives the right source size for 50–75 % of kernel upscales kept as PNG, 15–20 % of those saved as JPEG afterwards, and almost none made by an AI upscaler (waifu2x, Real-ESRGAN, Real-CUGAN: they leave no resampling grid). Asked about one given size (the pair's question), the false hits fall to about 0.3 % per question at 0.6 on both axes, and it names the source of 79 % of the PNG kernel upscales, 37 % of the JPEG ones, 3 % or less of the AI ones; resdet reports nothing under about 0.55. Exactly repeated columns and rows name a nearest-neighbour blow-up's source for about half of those kept as PNG, but flat areas make 10 % of pictures never resampled repeat as many. The other two estimators failed as written: the spectrum's steepest fall sits in a smooth kernel's transition band or the mirrored replica, not at the source's Nyquist frequency (size right for about 1 %), and the reduce-and-enlarge residual separates poorly and gives no usable size. So one image alone gives neither ▲ nor "original resolution" reliably, with AI upscales invisible to all of them; the targeted question is reliable enough to mark the smaller copy of a pair the larger was blown up from. In a group of copies, every larger copy can be asked (`single_scale_groups.py`): of two made from one source size (both axes, 0.6), either names it for 53 % of pairs where both were saved as JPEG afterwards and 95 % where one was, against 39 % and 66 % for one copy; asked the same relative size, either of two never-resampled pictures of one original hits 0.86 %, against 0.49 % for one.
 
+### AI upscales, by a detector of their own
+
+A detector for every kind of upscale finds a fifth to a third of the AI ones, because kernel and AI upscales spoil each other ([09](09-research-audit.md#learned-detectors-for-a-lossy-history-and-for-upscales)). `ai_upscale_detector.py` trains on AI upscales against pictures never blown up: 28,581 AI upscales of the made set by the four upscalers above, 14,000 native pictures and 14,000 reductions, one 320 px window each, half saved as JPEG; three folds by artist. Two detectors: a small network on frozen DINOv2 features (`dino-mlp`, needs a network runtime and in practice a GPU) and boosted trees on the 68 statistics the WebP hint reads (`hand-gbm`, which the core could compute). Share found where 1 % and 0.1 % of the pictures never blown up are flagged (report: the workspace's `Research\results\learned-detectors\ai-only\report.txt`):
+
+| | dino-mlp | hand-gbm |
+|---|---|---|
+| all AI upscales | 84 / 54 % | 49 / 21 % |
+| waifu2x | 77 / 52 | 48 / 17 |
+| Real-ESRGAN x4plus-anime | 85 / 40 | 27 / 8 |
+| Real-ESRGAN animevideov3 | 87 / 48 | 69 / 45 |
+| Real-CUGAN | 97 / 79 | 55 / 18 |
+| saved as PNG / as JPEG | 91 and 67 / 78 and 41 | 67 and 35 / 32 and 7 |
+| enlarged under 1.9 times | 65 / 35 | 17 / 3 |
+| kernel upscales (never trained on) | 9 / 1 | 22 / 5 |
+
+* **An upscaler nobody trained on is found less often**, `dino-mlp` at 1 %: waifu2x 60 % instead of 77, x4plus-anime 46 instead of 85, animevideov3 60 instead of 87, Real-CUGAN 95 instead of 97. `hand-gbm`: 46, 10, 48 and 44 %. New upscalers appear all the time, so these are the figures to expect of real files.
+* **On real pairs** (729 pictures of the real runs, whole pictures instead of one window) `dino-mlp` flags 44 at the 1 % limit and 11 at the 0.1 % one. Of 179 pairs of different size, the larger is flagged in 21 and in 8. Four of those pairs were looked at, the larger's own pixels beside the smaller blown up: all four have an AI upscale's lines, redrawn clean where the smaller has JPEG noise, and in one a grid's faint lines broken off. The nine upscales confirmed by eye in the first real run are not flagged; `resdet` or the line detail names them. `hand-gbm` flags 10 and none, one of the four among them: too weak to build from. The user's decisions say nothing here: in the run with most of the flagged pairs every deletion is of the second file.
+* **In the program** only `dino-mlp` would be worth it, and it needs a network runtime the core has none of (`history_detector.py score --task ai-upscale --method dino-mlp` scores files from outside).
+* **A small convolutional network from scratch** (colours and neighbour differences in) found 46 and 2 % on the one fold it was run on, after twelve minutes of training; `dino-mlp` trains in half a minute.
+
+### A mark for "not blown up" from one picture alone (T70)
+
+The user's `o`, "likely this picture's original resolution", cannot be told: a reduction and a picture drawn at that size look the same. *Not blown up* can, for some. The upscale detectors of [09](09-research-audit.md#learned-detectors-for-a-lossy-history-and-for-upscales), read from their low end: mark what scores under the limit that 1 % (or 5 %) of the made set's upscales of 1.4 times and more stay under (the workspace's `Research\results\learned-detectors\original_mark.py`; no new training).
+
+| | Native pictures marked, PNG and JPEG | Upscales under 1.4 times marked | Real pairs: larger copies kept / deleted / the nine confirmed upscales |
+|---|---|---|---|
+| hand-gbm, 1 % | 54 and 55 % | 6 % | 30 / 6 / 0 % |
+| hand-gbm, 5 % | 80 and 82 % | 21 % | 67 / 22 / 11 % |
+| dino-mlp, 1 % | 76 and 72 % | 9 % | 52 / 15 / 0 % |
+| dino-mlp, 5 % | 91 and 91 % | 31 % | 83 / 48 / 22 % |
+
+`hand-gbm` at 1 % could be built as the WebP hint was (its trees and the same 68 statistics in the core). AI upscales get through it at 2.5 %. Not built: the meaning of the mark is the user's to accept.
+
 ## How much a JPEG can be restored (T40)
 
 **What a restored JPEG is worth.** The restorer is FBCNN held to the file's quantisation, as the program and `restore_folder.py` run it ([09 § Learned JPEG restorers](09-research-audit.md#learned-jpeg-restorers-held-to-the-files-quantisation)): it removes the blocks as jpegQS does and also brings back part of the detail. `qs_gain.py --make`, `--methods` and `--summary-methods` place each restored file on its own crop's plain-JPEG curve (the plain quality whose save reads the same) by four readings: SSIMULACRA2, the fine detail and blocks axes and `detail_kept.py`'s legible faint detail, all described below. Two sets: the four illustrations of the jpegQS study below (512 files, q20–95) and 40 pictures of the wide set, ten each drawn, photographed, old web art and small (1,060 files at q30, 50, 70, 85 and 90; the photographs' originals are JPEGs themselves, so they count at 50 % of their size and below). Tables, per kind and subsampling: the workspace's `Research\results\lower-quality\restorers-*.txt`.
@@ -184,6 +217,20 @@ The measured crops above saved again with what the first set lacked (`plan/tools
 
 * *Bounds for the own worth*, so that the Quality mark could leave a pair unmarked where the estimate is unsure, as the Restore mark does (the workspace's `Research\results\lower-quality\own-worth-bounds.txt`): over the 4:2:0 files against 4:4:4 ones at every quality, marking on any difference names the wrong file in 1.96 % of 833,877 marks and leaves 1,434 pairs 5 or more apart unmarked; the 25 % and 75 % bounds 1.15 % of 799,030 and 16,212 unmarked; the 5 % and 95 % bounds 0.67 % of 733,937 and 55,528 unmarked. Fewer wrong marks for many more missed ones: the same verdict as the fixed margin above.
 * *Inputs that tell the encoder apart* (the table's shape as ratios of its bands, how the small coefficients are spread, a dead zone): fitted with the files of those encoders they help them (own worth of jpegli's 4:2:0 files 3.9 to 3.7, its worth restored 6.2 to 5.2, guetzli's 9.1 to 5.7), change nothing for libjpeg's, and do worse on table pairs no fitted file had (with the table's shape, the worth restored is 15 or more off for 2.4 % of those files against 1.6 %; the workspace's `Research\results\lower-quality\restored-extra-inputs.txt`).
+
+**Why jpegli's and guetzli's files stay the worst estimated**, and what would help (the workspace's `Research\results\lower-quality\encoder_floor.py` and `encoder_flag.py`, with their outputs beside them): not knowing the encoder costs little. Told which one made each file, the trees go from 6.2 and 23.3 off to 5.4 and 19.7 for jpegli and from 10.9 and 31.4 to 10.0 and 30.3 for guetzli (median and 90th percentile). The cause is the 4:4:4 file's quality number, read from its table and used as the least a restored file can be worth. These encoders write coarse tables and spend the bits otherwise, so that number is over what the file is worth in 92 % of jpegli's 4:4:4 files (by 10.8 at the median) and 97 % of guetzli's (by 16.8).
+
+One fit for all the 4:4:4 files whose table is not libjpeg's, from the 30 figures and the table's number, pictures left out; median and 90th percentile off:
+
+| 4:4:4 files | What the file is worth: the table's number | … the trees | Worth restored now | … with the trees' worth as the least instead |
+|---|---|---|---|---|
+| jpegli (665) | 10.9 and 32.4 | 2.7 and 14.8 | 5.1 and 20.4 | 4.6 and 17.4 |
+| guetzli (149) | 16.8 and 48.4 | 7.0 and 37.6 | 10.6 and 31.0 | 6.4 and 26.0 |
+| mozjpeg (740) | 2.5 and 16.6 | 2.4 and 15.7 | 4.6 and 17.3 | 4.7 and 17.3 |
+| ffmpeg (720) | 3.8 and 10.8 | 2.2 and 8.2 | 3.5 and 13.9 | 3.3 and 13.5 |
+| real programs' tables (3,277) | 0.7 and 4.2 | 0.4 and 2.3 | 0.7 and 2.9 | 0.6 and 2.7 |
+
+So the remedy is to let trees answer what a 4:4:4 file is worth where its table is not libjpeg's, as they do for subsampled files. It holds for encoders in the fit only: with an encoder's files left out, the trees do little better than the table's number (jpegli 10.1 instead of 10.9 at the median) or worse (guetzli 19.0 instead of 16.8, mozjpeg 9.3 instead of 2.5). Not built: it changes the stored records (`FILE_VERSION`), and none of the web sample's 944 files is from jpegli or guetzli.
 
 #### Trees and a small network
 
@@ -491,7 +538,7 @@ Where it goes: the pair preview already shows, per image, file size, image size,
 1. **Quality label**, per image: the JPEG quality as `q85`, from the file's table when it is a JPEG, else from the pixels' JPEG trace (`jpeg_history`), shown then as `PNG ← q60`; nothing for a file without either. A file whose table is not libjpeg's shows the nearest IJG quality with `≈`. Red on the lower of the pair, as the other labels.
 2. **Upscale mark**, per pair: on the larger image's size label, `↑ from 1024×768` (the smaller's size) when `line_detail`, on the overlap the transform gives, is under its threshold; red like the other worse values. Built as scale marks (T68 step 4, T70): ▲ on the larger, ▼ on the smaller of a genuine pair, and resdet's question asked through libresdet linked into the core (`adScaleCheck`), beside a search for a blown-up JPEG's grown 8-pixel blocks (`adResdet.h`, `TUpscaleEvidence`): ● on the smaller when its size is named on both axes in the larger (resdet at 0.6, at 0.75 on a larger JPEG's own block traces, or the grid at 5), or on one axis in each of two larger copies; `~` for one axis in one copy. A pair with transparency is measured over white and over black, the result that marks less kept.
 3. **Restorable**: no mark per file, after all (the user's choice): every JPEG saved once can have its blocks removed to about a q100's while its detail stays at its quality (*A detail measure that sees faint lines*), so a mark would say the same of every JPEG; the one case it would tell apart, a JPEG re-saved from a stronger one, already shows as `q50 in q90`, and jpegQS removes only about a quarter of the earlier save's blocks there (on four illustrations, the blocks axis 1.11-2.07 before, 0.84-1.45 after, against 0.00-0.03 for the q50 JPEG itself). The help and the tooltip say it instead: where a JPEG stands beside another lossy format, compare the pictures themselves. Not restorable at all: WebP, AVIF, HEIC and lossy JPEG XL (no restorer works in their quantisation). That was jpegQS; with the networks a JPEG's worth restored differs from file to file, and the personal branch shows it as a column ([The estimate in the program](#the-estimate-in-the-program-the-restore-column-s6)).
-4. **Not in the PR**: running jpegQS or rebuilding a PNG's JPEG (T40b) as an action, AI-upscale detection (no method exists), the detail measure itself (`detail_kept.py` judges restorers, not copies of a picture).
+4. **Not in the PR**: running jpegQS or rebuilding a PNG's JPEG (T40b) as an action, AI-upscale detection ([a detector exists](#ai-upscales-by-a-detector-of-their-own), its good version not without a network runtime), the detail measure itself (`detail_kept.py` judges restorers, not copies of a picture).
 
 Costs: the table is read from the header; `jpeg_history` about 0.4 s per image on a 1536 px crop, run only for lossless files; `line_detail` only on pairs of different sizes, on the overlap at the smaller's size.
 

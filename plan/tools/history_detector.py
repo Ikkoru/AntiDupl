@@ -1673,7 +1673,7 @@ def main():
     p = sub.add_parser("summary")
     p.add_argument("--task", required=True, choices=sorted(SPLITS))
     p = sub.add_parser("score")
-    p.add_argument("--task", required=True, choices=sorted(SPLITS))
+    p.add_argument("--task", required=True, choices=sorted(SPLITS) + ["ai-upscale"])
     p.add_argument("--method", required=True)
     p.add_argument("--pairs")
     p.add_argument("files", nargs="*")

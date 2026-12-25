@@ -18,7 +18,7 @@ The steps the user takes a folder through, in their order (the user's descriptio
 | 4 | A crop identical to a part of the full picture: delete | Aligned perceptual |
 | 5 | A crop that is a lower-quality part of the full picture: delete | Aligned perceptual |
 | 6 | Variants close enough to pass for copies: find them, link them to each other (in time through the link-tracking tool), and delete those not worth keeping | the marks: `!` (T78), and the picture the same but for a part, or sharing tiles (T56); the list's switch to the marked pairs (T85) |
-| Extra | Every variant of a picture, however different: the same three things. Easier than the other steps, since nothing here looks like a copy, but last: it need not take any picture out of the search, and it gains from the earlier steps having done so | local colour at 30, SSIM; pairs that share tiles, whatever they score (T56) |
+| Extra | Every variant of a picture, however different: the same three things. Easier than the other steps, since nothing here looks like a copy, but last: it need not take any picture out of the search, and it gains from the earlier steps having done so | local colour at 30, SSIM; pairs that share tiles, whatever they score (T56). Measured as far better ([09](09-research-audit.md#the-price-of-finding-every-variant)): Aligned perceptual with the pairs that line up (T90), then SSIM at 128 px up to 30 or 40 |
 
 What the user wants of the program in these steps:
 

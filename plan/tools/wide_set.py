@@ -28,7 +28,10 @@ features and source, so a later choice can be compared with this one.
 
     py -3 wide_set.py <originals dir> <out config.json> <out selection.tsv>
         [--counts drawn=45,photo=30,pixiv-old=25,small=20] [--pool 500] [--seed 1]
-        [--min-side 200] [--artists-root <folder name>]
+        [--min-side 200] [--artists-root <folder name>] [--exclude <selection.tsv> ...]
+
+--exclude: selections of sets made before; their pictures are not picked
+again, so that a second set tests what was tuned on the first.
 """
 import argparse
 import csv
@@ -103,6 +106,7 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--min-side", type=int, default=MIN_SIDE)
     ap.add_argument("--artists-root", default="", metavar="FOLDER NAME")
+    ap.add_argument("--exclude", nargs="*", default=[], metavar="SELECTION")
     a = ap.parse_args()
     global ARTISTS_ROOT
     ARTISTS_ROOT = a.artists_root
@@ -111,6 +115,11 @@ def main():
         manifest = [r for r in csv.DictReader(f, delimiter="\t")
                     if not r["status"].startswith(("error", "blank", "preview")) and r["file"]
                     and r["width"].isdigit() and r["height"].isdigit()]
+    used = set()
+    for path in a.exclude:
+        with open(path, encoding="utf-8", newline="") as f:
+            used |= {r["id"] for r in csv.DictReader(f, delimiter="\t")}
+    manifest = [r for r in manifest if r["id"] not in used]
     rng = random.Random(a.seed)
     picked = []
     for kind, count in counts.items():

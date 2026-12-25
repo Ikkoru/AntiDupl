@@ -2,7 +2,7 @@
 their sets: the real runs' pairs against what the user decided, and real
 WebP files against PNGs from the same folders.
 
-  PY history_detector_real.py pairs <run dir>... [--history M,..] [--upscale M,..] [--out NAME] [--all]
+  PY history_detector_real.py pairs <run dir>... [--history M,..] [--upscale M,..] [--ai M] [--out NAME] [--all]
         Scores both pictures of the pair folders of each run
         (Research\\real-runs\\<run>, with analysis.tsv or pairs.tsv, scores.tsv
         and pairs\\<n>\\) where the user deleted just one of the two (--all:
@@ -61,7 +61,7 @@ def table_quality(im):
 
 def ensembles(a):
     out = []
-    for task, names in (("history", a.history), ("upscale", getattr(a, "upscale", ""))):
+    for task, names in (("history", a.history), ("upscale", getattr(a, "upscale", "")), ("ai-upscale", getattr(a, "ai", ""))):
         for m in [n for n in names.split(",") if n]:
             out.append((task, m, hd.Ensemble(task, m)))
     return out
@@ -360,6 +360,7 @@ def main():
     p.add_argument("runs", nargs="+")
     p.add_argument("--history", default="cnn-highpass")
     p.add_argument("--upscale", default="cnn-highpass")
+    p.add_argument("--ai", default="", help="ai_upscale_detector.py's models: dino-mlp, hand-gbm")
     p.add_argument("--out", help="write real-pairs-<this>.tsv")
     p.add_argument("--all", action="store_true", help="also the pairs where the user did not delete just one of the two")
     p = sub.add_parser("webp")
