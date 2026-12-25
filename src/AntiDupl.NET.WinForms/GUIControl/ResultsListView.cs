@@ -165,8 +165,12 @@ namespace AntiDupl.NET.WinForms
             SetResults(new CoreResult[0]);
             ScaleMarks = new ScaleMarks(m_core, m_options.resultsOptions, this);
             DecisionLog.ScaleMarks = ScaleMarks;
-            ScaleMarks.Measured += OnScaleMarksMeasured;
-            m_options.resultsOptions.OnScaleMarksChange += RefreshScaleMarks;
+            ScaleMarks.Measured += OnMarksMeasured;
+            m_options.resultsOptions.OnScaleMarksChange += RefreshMarks;
+            PictureMarks = new PictureMarks(m_core, m_options.resultsOptions, this);
+            DecisionLog.PictureMarks = PictureMarks;
+            PictureMarks.Measured += OnMarksMeasured;
+            m_options.resultsOptions.OnPictureMarksChange += RefreshMarks;
             JpegRestorer = new JpegRestorer(m_core, this);
             m_resultRowSetter = new ResultRowSetter(m_options, this);
             InitializeComponents();
@@ -559,9 +563,18 @@ namespace AntiDupl.NET.WinForms
         /// <summary>The marks after the image sizes, shared with the pair preview.</summary>
         public ScaleMarks ScaleMarks { get; private set; }
 
+        /// <summary>The marks an image has by itself, shown with them. The main window disposes it before the core.</summary>
+        public PictureMarks PictureMarks { get; private set; }
+
+        private void QueueMarks()
+        {
+            ScaleMarks.Queue(m_allResults);
+            PictureMarks.Queue(m_allResults);
+        }
+
         // A row's cells are built when it is painted: the rows on screen are
         // built again, now with the marks measured meanwhile.
-        private void OnScaleMarksMeasured()
+        private void OnMarksMeasured()
         {
             if (m_results.Length == 0 || RowCount == 0)
                 return;
@@ -574,9 +587,9 @@ namespace AntiDupl.NET.WinForms
             }
         }
 
-        private void RefreshScaleMarks()
+        private void RefreshMarks()
         {
-            ScaleMarks.Queue(m_allResults);
+            QueueMarks();
             for (int i = 0; i < Rows.Count; i++)
                 ((DataGridViewCustomRow)Rows[i]).updated = false;
             Invalidate();
@@ -585,7 +598,7 @@ namespace AntiDupl.NET.WinForms
         public void UpdateResults()
         {
             GetResults();
-            ScaleMarks.Queue(m_allResults);
+            QueueMarks();
             UpdateRows();
             Invalidate();
         }
@@ -593,7 +606,7 @@ namespace AntiDupl.NET.WinForms
         public void ClearResults()
         {
             SetResults(new CoreResult[0]);
-            ScaleMarks.Queue(m_results);
+            QueueMarks();
             Rows.Clear();
             RowCount = 1;
             m_currentRowIndex = 0;

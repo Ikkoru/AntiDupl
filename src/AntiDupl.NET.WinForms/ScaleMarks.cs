@@ -261,8 +261,11 @@ namespace AntiDupl.NET.WinForms
         {
             int done, total;
             TimeSpan? left;
-            if (!Progress(out done, out total, out left))
-                return null;
+            return Progress(out done, out total, out left) ? ProgressText(done, total, left, compact) : null;
+        }
+
+        static public string ProgressText(int done, int total, TimeSpan? left, bool compact)
+        {
             Strings s = Resources.Strings.Current;
             string percent = (int)(100.0 * done / total) + " %";
             if (!left.HasValue)
@@ -397,11 +400,14 @@ namespace AntiDupl.NET.WinForms
             larger.Add(Id(firstLarger ? first : second));
         }
 
-        // Under m_lock.
+        // Under m_lock. A pair that waits already moves up to be next.
         private void Push(string key, CoreImageInfo first, CoreImageInfo second)
         {
             if (!m_waiting.Add(key))
+            {
+                Raise(m_stack, m_stack.FindLastIndex(waiting => waiting.key == key));
                 return;
+            }
             m_stack.Add((key, first, second));
             if (m_workers < WORKERS)
             {
@@ -460,8 +466,24 @@ namespace AntiDupl.NET.WinForms
                 secondPixels, (int)second.width, (int)second.height, IsJpeg(second));
         }
 
-        // The picture at full size as ARGB32 rows without padding.
-        private byte[] Decode(CoreImageInfo image)
+        // The last of a stack goes first. Those near it are left where they
+        // are: every row on screen asks each time it is built.
+        private const int NEXT = 100;
+
+        /// <summary>Moves an item of a stack to where it is taken next; -1 is none (one being worked on).</summary>
+        static public void Raise<T>(List<T> stack, int index)
+        {
+            if (index < 0 || index >= stack.Count - NEXT)
+                return;
+            T item = stack[index];
+            stack.RemoveAt(index);
+            stack.Add(item);
+        }
+
+        private byte[] Decode(CoreImageInfo image) => Decode(m_core, image);
+
+        /// <summary>The picture at full size as ARGB32 rows without padding; null if it can't be read.</summary>
+        static public byte[] Decode(CoreLib core, CoreImageInfo image)
         {
             byte[] pixels = new byte[(long)image.width * image.height * 4];
             GCHandle h = GCHandle.Alloc(pixels, GCHandleType.Pinned);
@@ -473,7 +495,7 @@ namespace AntiDupl.NET.WinForms
                 bitmap[0].stride = (int)image.width * 4;
                 bitmap[0].format = PixelFormatType.Argb32;
                 bitmap[0].data = h.AddrOfPinnedObject();
-                return m_core.LoadBitmap(image.path, bitmap) == Error.Ok ? pixels : null;
+                return core.LoadBitmap(image.path, bitmap) == Error.Ok ? pixels : null;
             }
             finally
             {

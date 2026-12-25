@@ -24,6 +24,9 @@ needs pictures from elsewhere. One subfolder per input:
   results      ui_results_list_check: copies of drawings under long folder
                names, enough rows for the list to scroll both ways
   restore      ui_restore_check: four drawings of 620 px and more
+  picmarks     ui_picture_marks_check: two drawings, each beside itself
+               enlarged 1.5 times; no drawing scores as an AI upscale, so
+               the marks AI and AI? show only on pictures given by hand
 
 The case generators' own core tests are not run: only their pictures are
 written.
@@ -144,8 +147,15 @@ def restore(out):
         drawing(50 + n).save(os.path.join(out, f"drawing-{n}.png"))
 
 
+def picmarks(out):
+    for n in range(2):
+        im = drawing(60 + n)
+        copies(out, im, [f"drawing-{n}.png"])
+        copies(out, im.resize((im.width * 3 // 2, im.height * 3 // 2), Image.BICUBIC), [f"drawing-{n}-large.png"])
+
+
 MAKERS = {f.__name__: f for f in (aligned, alignedover, declog, explained, peak, tiles, listtext, anim, optbugs, preview,
-                                   results, restore)}
+                                   results, restore, picmarks)}
 
 
 def main():

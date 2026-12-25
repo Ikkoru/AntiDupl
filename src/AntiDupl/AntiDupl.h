@@ -921,6 +921,21 @@ extern "C"
     DLLAPI adError adScaleCheck(adBitmapPtr pFirst, adBitmapPtr pSecond, adBool firstJpeg, adBool secondJpeg,
         adScaleCheckResultPtr pResult);
 
+    // What one picture shows by itself of having been blown up, from its
+    // patches of 224 px (adLossyTrace.h): *pScore the detector's score, which
+    // 1 in 100 upscales has at -1.828 (UPSCALE_SCORE_ORIGINAL) or under it,
+    // and half of the other pictures. A higher score says nothing. NaN for a picture under one patch. ARGB32;
+    // a picture with transparency is read laid over white. About 4 ms a
+    // patch, at most 64 of them.
+    DLLAPI adError adUpscaleScore(adBitmapPtr pBitmap, double* pScore);
+
+    // The same patches as a network takes them that looks for the lines an
+    // AI upscaler redraws: per patch 3 planes of 224 * 224 values, 0 to 1,
+    // R, G and B, into pPatches, which holds *pCount of them; *pCount is
+    // then how many the picture has, 64 at most, 0 for one under a patch.
+    // With pPatches NULL only the count is given.
+    DLLAPI adError adUpscalePatches(adBitmapPtr pBitmap, float* pPatches, adUInt32* pCount);
+
     // For a network that removes JPEG artifacts (adJpegRestore.h), on the
     // bytes of a JPEG file. Grey and YCbCr files only: any other is
     // AD_ERROR_INVALID_FILE_FORMAT.

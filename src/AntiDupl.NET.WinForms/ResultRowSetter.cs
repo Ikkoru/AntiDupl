@@ -115,32 +115,41 @@ namespace AntiDupl.NET.WinForms
             Resources.Strings.OnCurrentChange += new Resources.Strings.CurrentChangeHandler(UpdateStrings);
         }
         
-        // An image's size with its scale mark against the other image, and
-        // the parts drawn in the colour for worse: the lesser numbers and the
-        // mark. The mark goes first, where a narrow column can't cut it off
-        // as it cuts the end of a text. A pair not yet measured gets its mark
-        // when its row is built again (ResultsListView, on ScaleMarks.Measured).
+        // An image's size with the marks beside it (PictureMarks.Beside), and
+        // the parts drawn in a colour of their own: the marks, and in the
+        // colour for worse the lesser numbers. The marks go first, where a
+        // narrow column can't cut them off as it cuts the end of a text. What
+        // is not measured yet gets its mark when its row is built again
+        // (ResultsListView, on Measured).
         private string SizeWithMark(CoreImageInfo image, CoreImageInfo other, out CharacterRange[] marks, out Color[] colors)
         {
             string size = image.GetImageSizeString();
             CharacterRange[] lesser = DataGridViewMarkedTextBoxCell.LesserNumbers(image, other);
-            ScaleMarks scaleMarks = (m_dataGridView as ResultsListView)?.ScaleMarks;
-            CoreLib.ScaleCheckResult check;
-            char mark = scaleMarks == null ? '\0' : scaleMarks.Mark(image, other, true, out check);
+            ResultsListView list = m_dataGridView as ResultsListView;
+            List<PictureMarks.SizeMark> beside = PictureMarks.Beside(list?.ScaleMarks, list?.PictureMarks, image, other, true);
+            // A row on screen says nothing of a mark still to come.
+            beside.RemoveAll(mark => mark.Text == PictureMarks.PENDING);
             colors = null;
-            if (mark == '\0')
+            if (beside.Count == 0)
             {
                 marks = lesser;
                 return size;
             }
-            List<CharacterRange> parts = new List<CharacterRange> { new CharacterRange(0, 1) };
+            List<CharacterRange> parts = new List<CharacterRange>();
+            string before = "";
+            foreach (PictureMarks.SizeMark mark in beside)
+            {
+                parts.Add(new CharacterRange(before.Length, mark.Text.Length));
+                before += mark.Text + " ";
+            }
             foreach (CharacterRange number in lesser)
-                parts.Add(new CharacterRange(number.First + 2, number.Length));
+                parts.Add(new CharacterRange(before.Length + number.First, number.Length));
             marks = parts.ToArray();
-            // The mark in its own colour, the lesser numbers in the default.
+            // Each mark in its own colour, the lesser numbers in the default.
             colors = new Color[marks.Length];
-            colors[0] = ScaleMarks.ColorOf(mark);
-            return mark + " " + size;
+            for (int i = 0; i < beside.Count; i++)
+                colors[i] = beside[i].Color;
+            return before + size;
         }
 
         private void InitializeImages()

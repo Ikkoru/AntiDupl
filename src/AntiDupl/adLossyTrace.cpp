@@ -46,13 +46,28 @@ namespace ad
 		};
 
 #include "adLossyTraceModel.inl"
+#include "adUpscaleTraceModel.inl"
 
-		const size_t PATCH = 224;       // the patch's side
+		// One detector's trees: `models` models of `trees` each.
+		struct TTraceModel
+		{
+			int models, trees;
+			const double * baseline;
+			const TLossyTraceNode * nodes;
+			const int * treeStart;
+		};
+
+		const TTraceModel LOSSY_TRACE = { LOSSY_TRACE_MODELS, LOSSY_TRACE_TREES,
+			LOSSY_TRACE_BASELINE, LOSSY_TRACE_NODES, LOSSY_TRACE_TREE_START };
+		const TTraceModel UPSCALE_TRACE = { UPSCALE_TRACE_MODELS, UPSCALE_TRACE_TREES,
+			UPSCALE_TRACE_BASELINE, UPSCALE_TRACE_NODES, UPSCALE_TRACE_TREE_START };
+
+		const size_t PATCH = TRACE_PATCH; // the patch's side
 		const size_t PERIOD = 16;       // the block grids looked for repeat within it
 		const size_t CELL = 16;         // a patch is flat or not by cells of this side
 		const double CELL_DEVIATION_MIN = 4; // luma deviation of a cell that holds something
 		const double BUSY_SHARE_MIN = 0.1;   // share of such cells a patch needs
-		const size_t PATCHES_MAX = 64;  // patches read of one image
+		const size_t PATCHES_MAX = TRACE_PATCHES_MAX; // patches read of one image
 		const size_t FEATURES = 68;
 		const size_t BANDS = 11;        // radial bands of the spectrum, 0.05 cycles a pixel each
 		const double PI = 3.14159265358979323846;
@@ -434,15 +449,15 @@ namespace ad
 		}
 
 		// The trees' answer to one patch's statistics: the models' mean.
-		double Score(const float * feature)
+		double Score(const TTraceModel & detector, const float * feature)
 		{
 			double total = 0;
-			for (int model = 0; model < LOSSY_TRACE_MODELS; ++model)
+			for (int model = 0; model < detector.models; ++model)
 			{
-				double sum = LOSSY_TRACE_BASELINE[model];
-				for (int t = 0; t < LOSSY_TRACE_TREES; ++t)
+				double sum = detector.baseline[model];
+				for (int t = 0; t < detector.trees; ++t)
 				{
-					const TLossyTraceNode * tree = LOSSY_TRACE_NODES + LOSSY_TRACE_TREE_START[model * LOSSY_TRACE_TREES + t];
+					const TLossyTraceNode * tree = detector.nodes + detector.treeStart[model * detector.trees + t];
 					const TLossyTraceNode * node = tree;
 					while (node->feature >= 0)
 						node = tree + (double(feature[node->feature]) <= node->threshold ? node->left : node->right);
@@ -450,7 +465,7 @@ namespace ad
 				}
 				total += sum;
 			}
-			return total / LOSSY_TRACE_MODELS;
+			return total / detector.models;
 		}
 
 		// The share of a patch's cells that hold something.
@@ -503,12 +518,12 @@ namespace ad
 		LumaStatistics(work.plane[0].data(), work, out + 48);
 	}
 
-	bool GetLossyScore(const unsigned char * data, size_t width, size_t height, size_t stride,
-		size_t pixelSize, bool blueFirst, double & score)
+	size_t GetTracePatches(const unsigned char * data, size_t width, size_t height, size_t stride,
+		size_t pixelSize, bool blueFirst, TTracePatch * patches)
 	{
 		const size_t nx = width / PATCH, ny = height / PATCH;
 		if (nx == 0 || ny == 0)
-			return false;
+			return 0;
 		std::vector<double> busy(nx * ny);
 		std::vector<size_t> keep;
 		size_t busiest = 0;
@@ -533,16 +548,45 @@ namespace ad
 			spread.back() = keep.back();
 			keep.swap(spread);
 		}
-		double sum = 0;
-		float feature[FEATURES];
 		for (size_t k = 0; k < keep.size(); ++k)
 		{
-			const size_t i = keep[k];
-			GetLossyStatistics(data + (i / nx) * PATCH * stride + (i % nx) * PATCH * pixelSize, stride, pixelSize, blueFirst, feature);
-			sum += Score(feature);
+			patches[k].left = (unsigned int)((keep[k] % nx) * PATCH);
+			patches[k].top = (unsigned int)((keep[k] / nx) * PATCH);
 		}
-		score = sum / keep.size();
-		return true;
+		return keep.size();
+	}
+
+	namespace
+	{
+		bool GetScore(const TTraceModel & detector, const unsigned char * data, size_t width, size_t height, size_t stride,
+			size_t pixelSize, bool blueFirst, double & score)
+		{
+			TTracePatch patches[PATCHES_MAX];
+			const size_t count = GetTracePatches(data, width, height, stride, pixelSize, blueFirst, patches);
+			if (count == 0)
+				return false;
+			double sum = 0;
+			float feature[FEATURES];
+			for (size_t k = 0; k < count; ++k)
+			{
+				GetLossyStatistics(data + patches[k].top * stride + patches[k].left * pixelSize, stride, pixelSize, blueFirst, feature);
+				sum += Score(detector, feature);
+			}
+			score = sum / count;
+			return true;
+		}
+	}
+
+	bool GetLossyScore(const unsigned char * data, size_t width, size_t height, size_t stride,
+		size_t pixelSize, bool blueFirst, double & score)
+	{
+		return GetScore(LOSSY_TRACE, data, width, height, stride, pixelSize, blueFirst, score);
+	}
+
+	bool GetUpscaleScore(const unsigned char * data, size_t width, size_t height, size_t stride,
+		size_t pixelSize, bool blueFirst, double & score)
+	{
+		return GetScore(UPSCALE_TRACE, data, width, height, stride, pixelSize, blueFirst, score);
 	}
 
 	int GetLossyTrace(const unsigned char * data, size_t width, size_t height, size_t stride,

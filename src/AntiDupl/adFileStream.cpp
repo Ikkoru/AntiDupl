@@ -175,6 +175,23 @@ namespace ad
 			// file's is none, as a fresh reading gives it.
 			imageInfo.codecKind = 0;
 		}
+		if(m_version < 20)
+		{
+			// A lossless file's pixels were not asked for a WebP's colours,
+			// which can prove what the detector only guesses: it is decoded
+			// again (PixelDataFillingNeed).
+			if(imageInfo.compression == AD_COMPRESSION_LOSSLESS)
+				imageInfo.lossyTrace = -1;
+			// What a JPEG with a table other than libjpeg's is worth came
+			// from its number: the file is read again (HeaderReadingNeed).
+			if(imageInfo.compression == AD_COMPRESSION_JPEG && !imageInfo.jpegQualityStandard)
+			{
+				imageInfo.restoredQuality = -1;
+				imageInfo.ownQuality = -1;
+				imageInfo.restoredLow = -1;
+				imageInfo.restoredHigh = -1;
+			}
+		}
 		// What a build before version 19 read of a JPEG whose table is not
 		// libjpeg's, or of a JPEG XL, can be another class or number by
 		// now: the file's storage is read again (HeaderReadingNeed).

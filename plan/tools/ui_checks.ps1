@@ -52,6 +52,7 @@ $checks = @(
     @{ Name = 'integer_edit'; Script = 'ui_integer_edit_check' }
     @{ Name = 'list_text'; Script = 'ui_list_text_check'; Input = 'listtext'; Arg = '-Folder'; More = @('-Shot', '{run}\list.png') }
     @{ Name = 'options_bugs'; Script = 'ui_options_bugs_check'; Input = 'optbugs'; Arg = '-Folder' }
+    @{ Name = 'picture_marks'; Script = 'ui_picture_marks_check'; Input = 'picmarks'; Arg = '-Search'; More = @('-Shot', '{run}\window.png') }
     @{ Name = 'preview'; Script = 'ui_preview_check'; Input = 'preview'; Arg = '-Folder'; More = @('-Shot', '{run}\shot') }
     @{ Name = 'release_profile'; Script = 'ui_release_profile_check'; Release = $true }
     @{ Name = 'restore'; Script = 'ui_restore_check'; Input = 'restore'; Arg = '-Pictures'; New = $true; Bin = $true }

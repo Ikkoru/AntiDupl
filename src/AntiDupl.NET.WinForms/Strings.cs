@@ -356,6 +356,9 @@ namespace AntiDupl.NET.WinForms
         public string ImagePreviewPanel_ScaleEcho_ToolTip_Text;
         public string ImagePreviewPanel_ScaleGrid_ToolTip_Text;
         public string ImagePreviewPanel_ScalePending_ToolTip_Text;
+        public string ImagePreviewPanel_Original_ToolTip_Text;
+        public string ImagePreviewPanel_AiUpscaled_ToolTip_Text;
+        public string ImagePreviewPanel_AiUpscaledLikely_ToolTip_Text;
         public string ResultsPreviewDuplPair_RestoreJpegsButton_ToolTip_Text;
         public string MainMenu_View_RestoreJpegsMenuItem_Text;
         public string MainMenu_View_RestoreJpegsMenuItem_Missing_Text;
@@ -387,6 +390,7 @@ namespace AntiDupl.NET.WinForms
         public string MainStatusStrip_CurrentLabel_Text;
         public string MainStatusStrip_SelectedLabel_Text;
         public string MainStatusStrip_ScaleMarksLabel_Text;
+        public string MainStatusStrip_PictureMarksLabel_Text;
 
         public string MainMenu_FileMenuItem_Text;
         public string MainMenu_File_OpenProfileMenuItem_Text;
@@ -412,6 +416,7 @@ namespace AntiDupl.NET.WinForms
         public string ResultCountsPanel_ScaleMarksShort_Text;
 
         public string ScaleMarks_Counts_Text;
+        public string PictureMarks_Counts_Text;
         public string ScaleMarks_Left_Text;
         public string ScaleMarks_UnderMinuteLeft_Text;
         public string ScaleMarks_Hours_Text;
@@ -419,6 +424,9 @@ namespace AntiDupl.NET.WinForms
         public string ScaleMarks_Minutes_Text;
         public string MainMenu_View_ShowNeighbourImageMenuItem_Text;
         public string MainMenu_View_ScaleMarksMenuItem_Text;
+        public string MainMenu_View_OriginalMarksMenuItem_Text;
+        public string MainMenu_View_AiMarksMenuItem_Text;
+        public string MainMenu_View_AiMarksMenuItem_Missing_Text;
 
         public string MainMenu_SearchMenuItem_Text;
         public string MainMenu_Search_StartMenuItem_Text;

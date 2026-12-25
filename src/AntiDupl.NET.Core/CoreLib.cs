@@ -802,6 +802,75 @@ namespace AntiDupl.NET.Core
             }
         }
 
+        /// <summary>True if the core can read what a single picture shows of an upscale (UpscaleScore, UpscalePatches).</summary>
+        public bool SupportsUpscaleScore => m_dll.adUpscaleScore != null && m_dll.adUpscalePatches != null;
+
+        /// <summary>
+        /// What one picture shows by itself of having been blown up
+        /// (AntiDupl.h, adUpscaleScore): at UpscaleScoreOriginal or under it
+        /// was not; a higher score says nothing. NaN when it can't be told.
+        /// Pixels as ARGB32 rows without padding. Safe on any thread, like
+        /// UpscalePatches: the exports hold no state.
+        /// </summary>
+        public double UpscaleScore(byte[] pixels, int width, int height)
+        {
+            return OnBitmap(pixels, width, height, bitmap =>
+            {
+                double score;
+                return m_dll.adUpscaleScore(bitmap, out score) == Error.Ok ? score : double.NaN;
+            });
+        }
+
+        /// <summary>
+        /// The picture's patches for the network that looks for an AI
+        /// upscaler's lines, one after the other: R, G and B planes of
+        /// UpscalePatchSide squared values, 0 to 1. Null for a picture
+        /// smaller than one.
+        /// </summary>
+        public float[] UpscalePatches(byte[] pixels, int width, int height)
+        {
+            return OnBitmap(pixels, width, height, bitmap =>
+            {
+                uint count = 0;
+                if (m_dll.adUpscalePatches(bitmap, IntPtr.Zero, ref count) != Error.Ok || count == 0)
+                    return null;
+                float[] patches = new float[count * 3 * UpscalePatchSide * UpscalePatchSide];
+                GCHandle h = GCHandle.Alloc(patches, GCHandleType.Pinned);
+                try
+                {
+                    return m_dll.adUpscalePatches(bitmap, h.AddrOfPinnedObject(), ref count) == Error.Ok ? patches : null;
+                }
+                finally
+                {
+                    h.Free();
+                }
+            });
+        }
+
+        // The core's work on one picture's pixels: ARGB32 rows without padding.
+        static private T OnBitmap<T>(byte[] pixels, int width, int height, Func<IntPtr, T> work)
+        {
+            GCHandle data = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+            CoreDll.adBitmap[] bitmap = { new CoreDll.adBitmap { width = (uint)width, height = (uint)height, stride = width * 4,
+                format = CoreDll.PixelFormatType.Argb32, data = data.AddrOfPinnedObject() } };
+            GCHandle h = GCHandle.Alloc(bitmap, GCHandleType.Pinned);
+            try
+            {
+                return work(h.AddrOfPinnedObject());
+            }
+            finally
+            {
+                h.Free();
+                data.Free();
+            }
+        }
+
+        /// <summary>A score at or under this: the picture was not blown up (adLossyTrace.h, UPSCALE_SCORE_ORIGINAL).</summary>
+        public const double UpscaleScoreOriginal = -1.828;
+
+        /// <summary>The side of a patch in pixels (adLossyTrace.h, TRACE_PATCH).</summary>
+        public const int UpscalePatchSide = 224;
+
         /// <summary>A JPEG as a restoring network needs it (JpegRead).</summary>
         public class JpegPicture
         {

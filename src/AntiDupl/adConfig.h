@@ -394,7 +394,12 @@ namespace ad
 	// taken for lossless can be lossy), and the worths come from other
 	// trees: an older record of a JPEG or a JPEG XL gets all of it from the
 	// file, without decoding it (TImageInfo::storageStale).
-	const TUInt32 FILE_VERSION = 19;
+	// Version 20: a lossless file's lossy trace can be the proof its colours
+	// give (LOSSY_TRACE_PROVEN), and a JPEG whose colour is stored whole and
+	// whose table is not libjpeg's has worths of its own trees: older
+	// records of lossless files are decoded again, those of such JPEGs get
+	// the worths from the file, without decoding it.
+	const TUInt32 FILE_VERSION = 20;
 	const size_t SIZE_CHECK_LIMIT = 2147483646; //string.max_size()
 
 	const size_t BLOCKINESS_SIZE = 8;

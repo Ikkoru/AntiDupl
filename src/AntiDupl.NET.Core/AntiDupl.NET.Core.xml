@@ -127,7 +127,8 @@
         <member name="F:AntiDupl.NET.Core.CoreImageInfo.lossyTrace">
             <summary>
             How strongly a lossless file's pixels show a lossy WebP or AVIF save: 100 times a learned
-            detector's score where it is over the detector's limit; 0 when it is not, -1 when not looked for.
+            detector's score where it is over the detector's limit; LOSSY_TRACE_PROVEN where the colours prove a
+            WebP save; 0 when it is not, -1 when not looked for.
             </summary>
         </member>
         <member name="F:AntiDupl.NET.Core.CoreImageInfo.codecKind">
@@ -202,10 +203,10 @@
             the quality of the 4:4:4 JPEG about as far from its original: the
             core's estimate from the file (ownQuality), which follows how
             much that picture's colour suffered; without one (the estimate
-            was not asked for, a file whose layout has every colour sample,
-            or a file re-saved from a stronger one, whose trace is the number
-            that counts), the number less the layout's middle cost
-            (ChromaPenalty).
+            was not asked for, a file whose layout has every colour sample
+            and whose table is libjpeg's, so that its number says it, or a
+            file re-saved from a stronger one, whose trace is the number that
+            counts), the number less the layout's middle cost (ChromaPenalty).
             </summary>
         </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.WorseQuality(AntiDupl.NET.Core.CoreImageInfo,AntiDupl.NET.Core.CoreImageInfo)">
@@ -229,7 +230,9 @@
             ranks against nothing: the detector's word is a hint, enough to
             doubt that the file is the better one and not enough to call it the
             worse. A guessed trace changes nothing here: a guess is wrong too
-            often to take a mark away, and the label's question mark is all it says.
+            often to take a mark away, and the label's question mark is all it
+            says. One whose colours prove the save (LOSSY_TRACE_PROVEN) is a
+            lossy picture of unknown quality, worse than a lossless one.
             </summary>
         </member>
         <member name="M:AntiDupl.NET.Core.CoreImageInfo.RestoredWorth">
@@ -443,6 +446,32 @@
             traces resdet must leave out. Safe on any thread: the export holds
             no state.
             </summary>
+        </member>
+        <member name="P:AntiDupl.NET.Core.CoreLib.SupportsUpscaleScore">
+            <summary>True if the core can read what a single picture shows of an upscale (UpscaleScore, UpscalePatches).</summary>
+        </member>
+        <member name="M:AntiDupl.NET.Core.CoreLib.UpscaleScore(System.Byte[],System.Int32,System.Int32)">
+            <summary>
+            What one picture shows by itself of having been blown up
+            (AntiDupl.h, adUpscaleScore): at UpscaleScoreOriginal or under it
+            was not; a higher score says nothing. NaN when it can't be told.
+            Pixels as ARGB32 rows without padding. Safe on any thread, like
+            UpscalePatches: the exports hold no state.
+            </summary>
+        </member>
+        <member name="M:AntiDupl.NET.Core.CoreLib.UpscalePatches(System.Byte[],System.Int32,System.Int32)">
+            <summary>
+            The picture's patches for the network that looks for an AI
+            upscaler's lines, one after the other: R, G and B planes of
+            UpscalePatchSide squared values, 0 to 1. Null for a picture
+            smaller than one.
+            </summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreLib.UpscaleScoreOriginal">
+            <summary>A score at or under this: the picture was not blown up (adLossyTrace.h, UPSCALE_SCORE_ORIGINAL).</summary>
+        </member>
+        <member name="F:AntiDupl.NET.Core.CoreLib.UpscalePatchSide">
+            <summary>The side of a patch in pixels (adLossyTrace.h, TRACE_PATCH).</summary>
         </member>
         <member name="T:AntiDupl.NET.Core.CoreLib.JpegPicture">
             <summary>A JPEG as a restoring network needs it (JpegRead).</summary>

@@ -63,7 +63,12 @@ namespace AntiDupl.NET.WinForms
             // The list outlives this control.
             Action progress = UpdateProgress;
             m_resultsListView.ScaleMarks.Measured += progress;
-            Disposed += (sender, e) => m_resultsListView.ScaleMarks.Measured -= progress;
+            m_resultsListView.PictureMarks.Measured += progress;
+            Disposed += (sender, e) =>
+            {
+                m_resultsListView.ScaleMarks.Measured -= progress;
+                m_resultsListView.PictureMarks.Measured -= progress;
+            };
         }
 
         private void InitializeComponents()
@@ -176,8 +181,9 @@ namespace AntiDupl.NET.WinForms
         private void UpdateProgress()
         {
             Strings s = Resources.Strings.Current;
-            m_resultCounts.SetProgress(s.MainStatusStrip_ScaleMarksLabel_Text.TrimEnd(' ', ':'),
-                s.ResultCountsPanel_ScaleMarksShort_Text, m_resultsListView.ScaleMarks.ProgressText(true));
+            string pairs = m_resultsListView.ScaleMarks.ProgressText(true);
+            m_resultCounts.SetProgress((pairs != null ? s.MainStatusStrip_ScaleMarksLabel_Text : s.MainStatusStrip_PictureMarksLabel_Text).TrimEnd(' ', ':'),
+                s.ResultCountsPanel_ScaleMarksShort_Text, pairs ?? m_resultsListView.PictureMarks.ProgressText(true));
         }
 
         private void OnNextButtonClicked(object sender, System.EventArgs e)

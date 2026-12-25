@@ -767,6 +767,19 @@ namespace AntiDupl.NET.Core.Original
         [DynamicModuleApi]
         public adScaleCheck_fn adScaleCheck = null;
 
+        // What one picture shows by itself of having been blown up, and the
+        // patches a network takes that looks for an AI upscaler's lines
+        // (AntiDupl.h).
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate Error adUpscaleScore_fn(IntPtr pBitmap, out double score);
+        [DynamicModuleApi]
+        public adUpscaleScore_fn adUpscaleScore = null;
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate Error adUpscalePatches_fn(IntPtr pBitmap, IntPtr pPatches, ref uint count);
+        [DynamicModuleApi]
+        public adUpscalePatches_fn adUpscalePatches = null;
+
         // What a network that removes JPEG artifacts needs of the file, and
         // its output made a picture again (AntiDupl.h). Null pointers leave
         // the buffers out.

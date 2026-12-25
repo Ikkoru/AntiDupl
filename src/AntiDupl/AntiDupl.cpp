@@ -66,6 +66,7 @@ typedef ad::TEngine* adEngineHandle;
 #include "adDataCollector.h"
 #include "adJpegRestore.h"
 #include "adLineDetail.h"
+#include "adLossyTrace.h"
 #include "adResdet.h"
 #include "adRecycleBin.h"
 #include "adExternal.h"
@@ -746,6 +747,68 @@ DLLAPI adError adLineDetail(adBitmapPtr pFirst, adBitmapPtr pSecond, double* pRa
         bool aligned = false;
         *pRatio = ad::LineDetail(first, second, &aligned);
         *pAligned = aligned ? TRUE : FALSE;
+        return AD_OK;
+    }
+    catch (...)
+    {
+        return AD_ERROR_UNKNOWN;
+    }
+}
+
+// The picture as a detector that reads single pictures takes it: as shown
+// over white where it has transparency. False for a bitmap it can't read.
+static bool ShownOverWhite(adBitmapPtr pBitmap, ad::TView & shown)
+{
+    if (pBitmap->format != AD_PIXEL_FORMAT_ARGB32 || pBitmap->data == NULL || pBitmap->width == 0 || pBitmap->height == 0 ||
+        pBitmap->stride < (adInt32)(pBitmap->width * 4))
+        return false;
+    ad::TView view(pBitmap->width, pBitmap->height, pBitmap->stride, ad::TView::Bgra32, pBitmap->data);
+    if (ad::HasTransparency(view))
+        ad::LayOver(view, 0xFF, shown);
+    else
+        shown = view;
+    return true;
+}
+
+DLLAPI adError adUpscaleScore(adBitmapPtr pBitmap, double* pScore)
+{
+    CHECK_POINTER(pBitmap) CHECK_POINTER(pScore)
+    try
+    {
+        ad::TView shown;
+        if (!ShownOverWhite(pBitmap, shown))
+            return AD_ERROR_INVALID_BITMAP;
+        *pScore = std::numeric_limits<double>::quiet_NaN();
+        ad::GetUpscaleScore(shown.data, shown.width, shown.height, shown.stride, 4, true, *pScore);
+        return AD_OK;
+    }
+    catch (...)
+    {
+        return AD_ERROR_UNKNOWN;
+    }
+}
+
+DLLAPI adError adUpscalePatches(adBitmapPtr pBitmap, float* pPatches, adUInt32* pCount)
+{
+    CHECK_POINTER(pBitmap) CHECK_POINTER(pCount)
+    try
+    {
+        ad::TView shown;
+        if (!ShownOverWhite(pBitmap, shown))
+            return AD_ERROR_INVALID_BITMAP;
+        ad::TTracePatch patches[ad::TRACE_PATCHES_MAX];
+        const size_t count = ad::GetTracePatches(shown.data, shown.width, shown.height, shown.stride, 4, true, patches);
+        const size_t room = pPatches ? *pCount : 0, side = ad::TRACE_PATCH;
+        *pCount = (adUInt32)count;
+        for (size_t i = 0; i < count && i < room; ++i)
+            for (size_t c = 0; c < 3; ++c)
+                for (size_t y = 0; y < side; ++y)
+                {
+                    const adUInt8* row = shown.data + (patches[i].top + y) * shown.stride + patches[i].left * 4;
+                    float* to = pPatches + ((i * 3 + c) * side + y) * side;
+                    for (size_t x = 0; x < side; ++x)
+                        to[x] = row[x * 4 + 2 - c] / 255.0f;
+                }
         return AD_OK;
     }
     catch (...)

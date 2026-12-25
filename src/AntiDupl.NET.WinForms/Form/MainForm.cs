@@ -185,6 +185,7 @@ namespace AntiDupl.NET.WinForms
             startFinishForm.UseResultsFile = !m_coreOptions.IsOneOffRun;
             startFinishForm.ExecuteFinish();
             m_mainSplitContainer.resultsListView.JpegRestorer.Dispose();
+            m_mainSplitContainer.resultsListView.PictureMarks.Dispose();
             m_core.Dispose();
         }
 

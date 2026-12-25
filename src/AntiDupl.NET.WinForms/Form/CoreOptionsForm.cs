@@ -224,6 +224,10 @@ namespace AntiDupl.NET.WinForms
         // at once; here the box's state waits for OK like the dialog's others.
         private CheckBox m_scaleMarksCheckBox;
         private bool m_newShowScaleMarks;
+        private CheckBox m_originalMarksCheckBox;
+        private bool m_newShowOriginalMarks;
+        private CheckBox m_aiMarksCheckBox;
+        private bool m_newShowAiMarks;
 
         private TabPage m_searchTabPage;
         private GroupBox m_searchFileTypeGroupBox;
@@ -301,6 +305,8 @@ namespace AntiDupl.NET.WinForms
             m_defaultCoreOptions = new CoreOptions(m_core, m_options.onePath); //default options
             m_oldResultsOptions = m_options.resultsOptions.Clone();
             m_newShowScaleMarks = m_options.resultsOptions.ShowScaleMarks;
+            m_newShowOriginalMarks = m_options.resultsOptions.ShowOriginalMarks;
+            m_newShowAiMarks = m_options.resultsOptions.ShowAiMarks;
             m_oldThresholdChoices = ThresholdChoice.Clone(m_options.thresholdChoices);
             InitializeComponent();
             ThemeColors.Apply(this);
@@ -457,7 +463,7 @@ namespace AntiDupl.NET.WinForms
             m_defectTabPage = new TabPage();
             m_mainTabControl.Controls.Add(m_defectTabPage);
 
-            TableLayoutPanel defectTableLayoutPanel = InitFactory.Layout.Create(1, 8, 5); //column, row, padding
+            TableLayoutPanel defectTableLayoutPanel = InitFactory.Layout.Create(1, 10, 5); //column, row, padding
             defectTableLayoutPanel.AutoScroll = true;
             m_defectTabPage.Controls.Add(defectTableLayoutPanel);
 
@@ -488,6 +494,13 @@ namespace AntiDupl.NET.WinForms
 
             m_scaleMarksCheckBox = InitFactory.CheckBox.Create(OnOptionChanged);
             defectTableLayoutPanel.Controls.Add(m_scaleMarksCheckBox, 0, 7);
+
+            m_originalMarksCheckBox = InitFactory.CheckBox.Create(OnOptionChanged);
+            defectTableLayoutPanel.Controls.Add(m_originalMarksCheckBox, 0, 8);
+
+            m_aiMarksCheckBox = InitFactory.CheckBox.Create(OnOptionChanged);
+            m_aiMarksCheckBox.Enabled = AiUpscaleDetector.Available;
+            defectTableLayoutPanel.Controls.Add(m_aiMarksCheckBox, 0, 9);
         }
 
         private void InitilizeSearchTabPage()
@@ -881,6 +894,8 @@ namespace AntiDupl.NET.WinForms
             m_blurringThresholdLabeledComboBox.SelectedValue = m_newCoreOptions.defectOptions.blurringThreshold;
             m_readJpegHistoryCheckBox.Checked = m_newCoreOptions.defectOptions.readJpegHistory;
             m_scaleMarksCheckBox.Checked = m_newShowScaleMarks;
+            m_originalMarksCheckBox.Checked = m_newShowOriginalMarks;
+            m_aiMarksCheckBox.Checked = m_newShowAiMarks;
 
             m_bmpCheckBox.Checked = m_newCoreOptions.searchOptions.BMP;
             m_gifCheckBox.Checked = m_newCoreOptions.searchOptions.GIF;
@@ -958,6 +973,8 @@ namespace AntiDupl.NET.WinForms
             m_newCoreOptions.defectOptions.blurringThreshold = m_blurringThresholdLabeledComboBox.SelectedValue;
             m_newCoreOptions.defectOptions.readJpegHistory = m_readJpegHistoryCheckBox.Checked;
             m_newShowScaleMarks = m_scaleMarksCheckBox.Checked;
+            m_newShowOriginalMarks = m_originalMarksCheckBox.Checked;
+            m_newShowAiMarks = m_aiMarksCheckBox.Checked;
 
             m_newCoreOptions.searchOptions.BMP = m_bmpCheckBox.Checked;
             m_newCoreOptions.searchOptions.GIF = m_gifCheckBox.Checked;
@@ -1035,7 +1052,9 @@ namespace AntiDupl.NET.WinForms
         private void UpdateOkButton()
         {
             m_okButton.Enabled = !m_oldCoreOptions.Equals(m_newCoreOptions) || ProgramOptionsChanged() || HighlightChanged() ||
-                m_newShowScaleMarks != m_options.resultsOptions.ShowScaleMarks;
+                m_newShowScaleMarks != m_options.resultsOptions.ShowScaleMarks ||
+                m_newShowOriginalMarks != m_options.resultsOptions.ShowOriginalMarks ||
+                m_newShowAiMarks != m_options.resultsOptions.ShowAiMarks;
         }
 
         private void UpdateStrings()
@@ -1085,6 +1104,8 @@ namespace AntiDupl.NET.WinForms
             m_blurringThresholdLabeledComboBox.Text = s.CoreOptionsForm_BlurringThresholdLabeledComboBox_Text;
             m_readJpegHistoryCheckBox.Text = s.CoreOptionsForm_ReadJpegHistoryCheckBox_Text;
             m_scaleMarksCheckBox.Text = s.MainMenu_View_ScaleMarksMenuItem_Text;
+            m_originalMarksCheckBox.Text = s.MainMenu_View_OriginalMarksMenuItem_Text;
+            m_aiMarksCheckBox.Text = s.MainMenu_View_AiMarksMenuItem_Text;
 
             m_searchTabPage.Text = s.CoreOptionsForm_SearchTabPage_Text;
             m_searchFileTypeGroupBox.Text = s.CoreOptionsForm_SearchFileTypeGroupBox_Text;
@@ -1324,6 +1345,8 @@ namespace AntiDupl.NET.WinForms
             m_newCoreOptions.CopyTo(ref m_oldCoreOptions);
             m_oldCoreOptions.Validate(m_core, m_options.onePath);
             m_options.resultsOptions.ShowScaleMarks = m_newShowScaleMarks;
+            m_options.resultsOptions.ShowOriginalMarks = m_newShowOriginalMarks;
+            m_options.resultsOptions.ShowAiMarks = m_newShowAiMarks;
             m_options.Change();
             m_accepted = true;
             Close();
@@ -1352,7 +1375,10 @@ namespace AntiDupl.NET.WinForms
         private void OnSetDefaultButtonClick(object sender, EventArgs e)
         {
             m_defaultCoreOptions.CopyTo(ref m_newCoreOptions);
-            m_newShowScaleMarks = new ResultsOptions().ShowScaleMarks;
+            ResultsOptions defaults = new ResultsOptions();
+            m_newShowScaleMarks = defaults.ShowScaleMarks;
+            m_newShowOriginalMarks = defaults.ShowOriginalMarks;
+            m_newShowAiMarks = defaults.ShowAiMarks;
             m_inited = false;
             GetOptions();
             // The default threshold, not the one last used with the default algorithm.

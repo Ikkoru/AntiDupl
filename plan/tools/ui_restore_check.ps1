@@ -7,6 +7,7 @@
 # pictures looked for are those JpegRestorer makes in this process (checked
 # against Python's by jpeg_restorer_check.ps1). One line per check, PASS or
 # FAIL:
+# (0) the pictures looked for were made with one copy of the network runtime;
 # (1) off at first: the files as they are, no word of restoring;
 # (2) Ctrl+R: both panels show the restored pictures and say so;
 # (3) the next pair: its JPEG restored, its PNG as it is;
@@ -216,6 +217,10 @@ try {
         }
     }
     $restorer.Dispose(); $core.Dispose(); $owner.Dispose()
+    # The runtime's file next to the program is another build of it; loaded
+    # too, it changes the results without an error.
+    $loaded = @((Get-Process -Id $PID).Modules | Where-Object ModuleName -eq 'onnxruntime.dll' | ForEach-Object FileName)
+    Say ($loaded.Count -eq 1 -and $loaded[0] -like '*\onnxruntime-directml\*') "(0) one copy of the network runtime: $(($loaded | ForEach-Object { $_.Substring($Bin.Length) }) -join ', ')"
 
     Initialize-AdSettings $Exe $s
     Copy-AdFreshSettings $Exe $s

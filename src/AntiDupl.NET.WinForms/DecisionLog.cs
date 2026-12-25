@@ -49,10 +49,11 @@ namespace AntiDupl.NET.WinForms
     static public class DecisionLog
     {
         // Written on every line; lines without it are version 1.
-        public const int SCHEMA = 11;
+        public const int SCHEMA = 12;
 
         /// <summary>The results list's scale marks, for each pair's record (ResultsListView sets it).</summary>
         static public ScaleMarks ScaleMarks;
+        static public PictureMarks PictureMarks;
 
         /// <summary>
         /// Which pairs the results list shows and how many there are with
@@ -372,7 +373,21 @@ namespace AntiDupl.NET.WinForms
             w.WriteNumber("height", image.height);
             w.WriteNumber("blockiness", Math.Round(image.blockiness, 4));
             w.WriteNumber("blurring", Math.Round(image.blurring, 4));
+            WriteOwnMark(w, image);
             w.WriteEndObject();
+        }
+
+        // The image's own mark (PictureMarks) as the program had it when the
+        // line was written: left out where both are turned off or it wasn't read.
+        static private void WriteOwnMark(Utf8JsonWriter w, CoreImageInfo image)
+        {
+            double? original, ai;
+            if (PictureMarks == null || !PictureMarks.TryGet(image, out original, out ai))
+                return;
+            if (original.HasValue)
+                WriteFinite(w, "originalScore", original.Value, 3);
+            if (ai.HasValue)
+                WriteFinite(w, "aiScore", ai.Value, 3);
         }
 
         // The core keeps the file time as a FILETIME.

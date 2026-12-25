@@ -79,9 +79,11 @@ namespace AntiDupl.NET.WinForms
             m_options.resultsOptions.OnHighlightDifferenceChange += new ResultsOptions.HighlightDifferenceChangeHandler(OnHighlightDifferenceChange);
             // A pair measured by the list's background work, or the marks
             // switched on or off; the sources of both may outlive this control.
-            Action measured = ShowScaleMarks, switched = OnScaleMarksSwitched;
+            Action measured = ShowSizeMarks, switched = OnScaleMarksSwitched;
             m_resultsListView.ScaleMarks.Measured += measured;
+            m_resultsListView.PictureMarks.Measured += measured;
             m_options.resultsOptions.OnScaleMarksChange += switched;
+            m_options.resultsOptions.OnPictureMarksChange += measured;
             Action restored = ShowRestored, restoring = OnRestoreJpegsSwitched;
             m_resultsListView.JpegRestorer.Changed += restored;
             m_options.resultsOptions.OnRestoreJpegsChange += restoring;
@@ -90,7 +92,9 @@ namespace AntiDupl.NET.WinForms
                 m_resultsListView.JpegRestorer.Changed -= restored;
                 m_options.resultsOptions.OnRestoreJpegsChange -= restoring;
                 m_resultsListView.ScaleMarks.Measured -= measured;
+                m_resultsListView.PictureMarks.Measured -= measured;
                 m_options.resultsOptions.OnScaleMarksChange -= switched;
+                m_options.resultsOptions.OnPictureMarksChange -= measured;
             };
         }
 
@@ -266,7 +270,7 @@ namespace AntiDupl.NET.WinForms
         private void StartScaleCheck()
         {
             int request = ++m_scaleCheckRequest;
-            ShowScaleMarks();
+            ShowSizeMarks();
             ScaleMarks marks = m_resultsListView.ScaleMarks;
             CoreImageInfo firstInfo = m_currentSearchResult.first, secondInfo = m_currentSearchResult.second;
             CoreLib.ScaleCheckResult measured;
@@ -276,12 +280,12 @@ namespace AntiDupl.NET.WinForms
             if (first == null || second == null || first.Width != firstInfo.width || second.Width != secondInfo.width)
             {
                 marks.Mark(firstInfo, secondInfo, true, out measured); // decoded and measured in the background
-                ShowScaleMarks();
+                ShowSizeMarks();
                 return;
             }
             byte[] a = Argb(first), b = Argb(second);
             m_scaleCheckRunning = request;
-            ShowScaleMarks();
+            ShowSizeMarks();
             System.Threading.Tasks.Task.Run(() => marks.Check(firstInfo, a, secondInfo, b)).ContinueWith(t =>
             {
                 if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)
@@ -289,34 +293,42 @@ namespace AntiDupl.NET.WinForms
                 if (m_scaleCheckRunning == request)
                     m_scaleCheckRunning = 0;
                 if (request == m_scaleCheckRequest && !IsDisposed)
-                    ShowScaleMarks();
+                    ShowSizeMarks();
             }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
         }
 
         // The request whose check of the pair shown is running here, 0 for none.
         private int m_scaleCheckRunning;
 
-        // The marks as measured so far; for a pair still being measured, a
-        // placeholder, so that its mark isn't missed by deciding first.
-        private void ShowScaleMarks()
+        // The marks as measured so far; while more may come, a placeholder,
+        // so that a mark isn't missed by deciding first. The pictures' own
+        // marks are asked for here, those of the pair by StartScaleCheck.
+        private void ShowSizeMarks()
         {
             if (m_currentSearchResult == null || IsDisposed)
                 return;
             ScaleMarks marks = m_resultsListView.ScaleMarks;
             CoreImageInfo first = m_currentSearchResult.first, second = m_currentSearchResult.second;
             CoreLib.ScaleCheckResult check;
-            if (!marks.TryGet(first, second, out check) && marks.Enabled && ScaleMarks.Measurable(first, second) &&
-                (m_scaleCheckRunning == m_scaleCheckRequest || marks.Pending(first, second)))
+            bool pending = !marks.TryGet(first, second, out check) && marks.Enabled && ScaleMarks.Measurable(first, second) &&
+                (m_scaleCheckRunning == m_scaleCheckRequest || marks.Pending(first, second));
+            // The first picture last: what is asked for last is read first.
+            ShowSizeMarks(m_secondImagePreviewPanel, second, first, pending);
+            ShowSizeMarks(m_firstImagePreviewPanel, first, second, pending);
+        }
+
+        private void ShowSizeMarks(ImagePreviewPanel panel, CoreImageInfo image, CoreImageInfo other, bool pending)
+        {
+            string toolTip;
+            m_resultsListView.PictureMarks.Mark(image, true, out toolTip); // asks for a reading
+            List<PictureMarks.SizeMark> marks = PictureMarks.Beside(m_resultsListView.ScaleMarks, m_resultsListView.PictureMarks, image, other, false);
+            if (pending)
             {
-                string tip = Resources.Strings.Current.ImagePreviewPanel_ScalePending_ToolTip_Text;
-                m_firstImagePreviewPanel.ShowScaleMark(ScaleMarks.PENDING, tip);
-                m_secondImagePreviewPanel.ShowScaleMark(ScaleMarks.PENDING, tip);
-                return;
+                // One placeholder for whatever is still to come.
+                marks.RemoveAll(mark => mark.Text == PictureMarks.PENDING);
+                marks.Add(PictureMarks.PendingMark);
             }
-            char mark = marks.Mark(first, second, false, out check);
-            m_firstImagePreviewPanel.ShowScaleMark(mark, marks.ToolTip(mark, first, check));
-            mark = marks.Mark(second, first, false, out check);
-            m_secondImagePreviewPanel.ShowScaleMark(mark, marks.ToolTip(mark, second, check));
+            panel.ShowSizeMarks(marks);
         }
 
         // A copy of the picture's pixels as ARGB32 rows without padding (in

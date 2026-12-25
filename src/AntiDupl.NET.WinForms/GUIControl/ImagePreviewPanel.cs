@@ -29,6 +29,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 
 using AntiDupl.NET.Core;
 using AntiDupl.NET.Core.Original;
@@ -241,7 +242,7 @@ namespace AntiDupl.NET.WinForms
                 m_pictureBoxPanel.UpdateImage(currentImageInfo);
                 m_fileSizeLabel.Text = m_currentImageInfo.GetFileSizeString();
                 m_imageSizeLabel.Text = m_currentImageInfo.GetImageSizeString();
-                m_toolTip.SetToolTip(m_imageSizeLabel, null); // the scale mark's, if the last pair had one
+                m_toolTip.SetToolTip(m_imageSizeLabel, null); // the marks', if the last pair had any
                 m_imageBlocknessLabel.Text = m_currentImageInfo.GetBlockinessString();
                 m_imageBlurringLabel.Text = m_currentImageInfo.GetBlurringString();
                 m_imageTypeLabel.Text = m_currentImageInfo.type == CoreDll.ImageType.None ? "   " : m_currentImageInfo.GetImageTypeString();
@@ -350,24 +351,33 @@ namespace AntiDupl.NET.WinForms
         public Bitmap ShownBitmap { get { return m_pictureBoxPanel.Bitmap; } }
 
         /// <summary>
-        /// The scale mark after this image's size (ScaleMarks, '\0' for none)
-        /// in its colour, and why in the size's tooltip. Called for every pair
+        /// The marks after this image's size (PictureMarks.Beside), each in
+        /// its colour, and why in the size's tooltip. Called for every pair
         /// shown, so a mark of the last pair never stays on an image that is
         /// shown again.
         /// </summary>
-        public void ShowScaleMark(char mark, string tip)
+        public void ShowSizeMarks(List<PictureMarks.SizeMark> marks)
         {
             if (m_currentImageInfo == null)
                 return;
-            string size = m_currentImageInfo.GetImageSizeString();
-            m_imageSizeLabel.Text = mark == '\0' ? size : size + " " + mark;
+            string text = m_currentImageInfo.GetImageSizeString();
+            int start = text.Length + 1;
+            foreach (PictureMarks.SizeMark mark in marks)
+                text += " " + mark.Text;
+            if (m_imageSizeLabel.Text != text)
+                m_imageSizeLabel.Text = text;
             if (m_neighbourImageInfo != null)
                 MarkDifferences();
             else
                 m_imageSizeLabel.ClearMarks();
-            if (mark != '\0')
-                m_imageSizeLabel.AddMark(size.Length + 1, 1, ScaleMarks.ColorOf(mark));
-            m_toolTip.SetToolTip(m_imageSizeLabel, mark == '\0' ? null : tip);
+            foreach (PictureMarks.SizeMark mark in marks)
+            {
+                m_imageSizeLabel.AddMark(start, mark.Text.Length, mark.Color);
+                start += mark.Text.Length + 1;
+            }
+            string tip = marks.Count == 0 ? null : string.Join("\n\n", marks.Select(mark => mark.ToolTip));
+            if (m_toolTip.GetToolTip(m_imageSizeLabel) != (tip ?? ""))
+                m_toolTip.SetToolTip(m_imageSizeLabel, tip);
         }
 
         /// <summary>

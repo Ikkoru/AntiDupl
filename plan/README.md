@@ -47,6 +47,7 @@ How far step 3's range reaches with each mark is measured by `tools/marks_range.
 | The Restore column (S6) | **Build it.** It need not tell a drawing from a photograph, only high recoverability from low. The restorers' ranking stated in full and concisely where the figure is shown, with more in the help: SwinIR (slowest) ≈ FBCNN ⋙ jpegQS ≥ other non-ML methods |
 | A 4:2:0 JPEG's own worth, estimated per file, in the Quality mark (T76) | **Use it if clearly better** than the fixed 6 points on the measured files, and list the test pairs whose mark changed: it is, and it is in |
 | How the Restore mark allows for an estimate that is unsure (S6) | **By the estimate's bounds per file**, not one margin of 15 points for every file: built while the user was away because it named the wrong file in about a seventh as many of its marks (under a third on the files of every encoder), and kept by the user |
+| Marks from one picture alone (T70) | **Build both as options, off by default**: `o` with the meaning "not blown up", since "its original resolution" cannot be told; `AI`/`AI?` with a network runtime in the program, which the user then tests |
 | A more exact Restore figure from the picture the program restores anyway (S12) | **A stretch goal**, for the previewed pair or for the whole list, once the Restore feature itself is approved: it is a little outside AntiDupl's scope, and not yet known to be wanted |
 
 ## Findings at a glance

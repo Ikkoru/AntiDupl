@@ -35,7 +35,7 @@ namespace ad
 	// is sometimes wrong both ways.
 	//
 	// The image is cut into 224 px patches from its top left corner; flat
-	// ones are left out and of the rest at most LOSSY_TRACE_PATCHES, evenly
+	// ones are left out and of the rest at most TRACE_PATCHES_MAX, evenly
 	// spread, are read. Per patch, 68 statistics of the luma and both
 	// chroma planes (the steps between neighbouring pixels by position
 	// modulo 16, where a codec's block grid shows at any phase; how many
@@ -60,6 +60,10 @@ namespace ad
 	int GetLossyTrace(const unsigned char * data, size_t width, size_t height, size_t stride,
 		size_t pixelSize, bool blueFirst);
 
+	// What the record holds instead where the image's very colours prove
+	// the save (adWebpColors.h): more than any score comes to.
+	const int LOSSY_TRACE_PROVEN = 1000000;
+
 	// The score over which an image counts as having the trace: on the
 	// detector's own test, where every picture was scored by a model that
 	// had seen neither it nor its artist, 1 in 100 of the pictures without
@@ -69,6 +73,32 @@ namespace ad
 	// And the one 1 in 1000 of them exceeded: over it the trace is told as
 	// sure, under it as a guess (CoreImageInfo, LOSSY_TRACE_SURE).
 	const double LOSSY_TRACE_SCORE_SURE = 3.158;
+
+	// The patches an image is read by, as both detectors here take them, and
+	// the network that looks for AI upscales outside the core does: from its
+	// top left corner, flat ones left out, evenly thinned. patches holds
+	// TRACE_PATCHES_MAX; returns how many there are, 0 for an image under
+	// one patch.
+	const size_t TRACE_PATCH = 224, TRACE_PATCHES_MAX = 64;
+	struct TTracePatch
+	{
+		unsigned int left, top;
+	};
+	size_t GetTracePatches(const unsigned char * data, size_t width, size_t height, size_t stride,
+		size_t pixelSize, bool blueFirst, TTracePatch * patches);
+
+	// Whether an image looks blown up, by itself: other trees over the same
+	// statistics, trained on pictures enlarged by kernels and by AI
+	// upscalers against ones that never were (adUpscaleTraceModel.inl). A
+	// high score says little, since too many genuine pictures reach one; a
+	// low one does: UPSCALE_SCORE_ORIGINAL or less is what 1 in 100 of the
+	// pictures enlarged 1.4 times or more scored, and half of the genuine
+	// ones. It says the picture was not blown up, not that this is the size
+	// it was made at: a reduction scores as low.
+	bool GetUpscaleScore(const unsigned char * data, size_t width, size_t height, size_t stride,
+		size_t pixelSize, bool blueFirst, double & score);
+
+	const double UPSCALE_SCORE_ORIGINAL = -1.828;
 }
 
 #endif//__adLossyTrace_h__

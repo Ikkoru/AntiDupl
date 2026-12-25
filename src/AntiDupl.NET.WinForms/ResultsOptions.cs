@@ -371,6 +371,45 @@ namespace AntiDupl.NET.WinForms
             }
         }
 
+        public event Action OnPictureMarksChange;
+        private bool m_showOriginalMarks = false;
+        /// <summary>The mark beside the size of an image that was not blown up (PictureMarks).</summary>
+        public bool ShowOriginalMarks
+        {
+            get
+            {
+                return m_showOriginalMarks;
+            }
+            set
+            {
+                if (m_showOriginalMarks != value)
+                {
+                    m_showOriginalMarks = value;
+                    if (OnPictureMarksChange != null)
+                        OnPictureMarksChange();
+                }
+            }
+        }
+
+        private bool m_showAiMarks = false;
+        /// <summary>The mark beside the size of an image an AI upscaler enlarged (PictureMarks).</summary>
+        public bool ShowAiMarks
+        {
+            get
+            {
+                return m_showAiMarks;
+            }
+            set
+            {
+                if (m_showAiMarks != value)
+                {
+                    m_showAiMarks = value;
+                    if (OnPictureMarksChange != null)
+                        OnPictureMarksChange();
+                }
+            }
+        }
+
         public event Action OnRestoreJpegsChange;
         private bool m_restoreJpegs = false;
         /// <summary>Shows a pair's JPEGs without their compression damage (JpegRestorer).</summary>
@@ -441,6 +480,8 @@ namespace AntiDupl.NET.WinForms
             m_alignImagesToDivider = options.m_alignImagesToDivider;
             m_showNeighboursImages = options.m_showNeighboursImages;
             m_showScaleMarks = options.m_showScaleMarks;
+            m_showOriginalMarks = options.m_showOriginalMarks;
+            m_showAiMarks = options.m_showAiMarks;
             m_restoreJpegs = options.m_restoreJpegs;
 
             options.CopyHighlightTo(this);

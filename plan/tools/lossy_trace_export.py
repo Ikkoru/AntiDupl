@@ -1,15 +1,20 @@
-"""Writes the core's table of the lossy-history detector's trees.
+"""Writes the core's table of one of its detectors' trees.
 
-  PY lossy_trace_export.py [--out FILE] [--weights FOLDER]
+  PY lossy_trace_export.py history|upscale [--out FILE] [--weights FOLDER]
 
-The detector is `history_detector.py`'s `hand-gbm`: per fold of artists
+history: a lossy WebP or AVIF save in a picture's past. upscale: a
+picture blown up by a kernel or by an AI upscaler; read from its low end,
+it tells pictures that were not, about half of them, and 1 upscale in
+100 by mistake.
+
+A detector is `history_detector.py`'s `hand-gbm` for that task: per fold of artists
 one scikit-learn HistGradientBoostingClassifier on the 68 statistics of a
 224 px patch. The core carries the three `cv` models and averages them
 (adLossyTrace.cpp), as `history_detector.py score` does. This tool reads
 their pickles from the workspace's `Research\\models\\detectors\\` and
-writes `src/AntiDupl/adLossyTraceModel.inl`: per model its baseline, and
-every tree's nodes in the order scikit-learn holds them, a child as its
-index within the tree.
+writes `src/AntiDupl/adLossyTraceModel.inl` or `adUpscaleTraceModel.inl`:
+per model its baseline, and every tree's nodes in the order scikit-learn
+holds them, a child as its index within the tree.
 
 Before it writes, it walks its own table on feature vectors placed on,
 just under and just over the trees' thresholds and compares the sums with
@@ -32,10 +37,15 @@ FOLDS = 3
 FEATURES = 68
 
 
-def load(weights):
+# Per task: the table's file, the prefix of its names, what it detects.
+TASKS = {"history": ("adLossyTraceModel.inl", "LOSSY_TRACE", "lossy-history"),
+         "upscale": ("adUpscaleTraceModel.inl", "UPSCALE_TRACE", "upscale")}
+
+
+def load(weights, task):
     models = []
     for fold in range(FOLDS):
-        with open(os.path.join(weights, f"history-hand-gbm-cv-fold{fold}.pkl"), "rb") as f:
+        with open(os.path.join(weights, f"{task}-hand-gbm-cv-fold{fold}.pkl"), "rb") as f:
             models.append(pickle.load(f))
     return models
 
@@ -99,20 +109,22 @@ def self_check(model, baseline, trees, rng):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--out", default=os.path.normpath(os.path.join(HERE, "..", "..", "src", "AntiDupl",
-                                                                   "adLossyTraceModel.inl")))
+    ap.add_argument("task", choices=list(TASKS))
+    ap.add_argument("--out")
     ap.add_argument("--weights", default=os.path.normpath(os.path.join(HERE, "..", "..", "..", "Research", "models",
                                                                        "detectors")))
     a = ap.parse_args()
+    file, prefix, detects = TASKS[a.task]
+    out = a.out or os.path.normpath(os.path.join(HERE, "..", "..", "src", "AntiDupl", file))
     rng = np.random.default_rng(0)
-    lines = ["// The lossy-history detector's trees (adLossyTrace.cpp walks them): generated",
+    lines = [f"// The {detects} detector's trees (adLossyTrace.cpp walks them): generated",
              "// from the trained models, never edited by hand. A node is",
              "// {threshold, value, feature, left, right}: feature -1 marks a leaf, whose",
              "// value is what the tree adds; left and right are indices within the tree.",
              ""]
     starts, count, baselines = [0], 0, []
     body = []
-    for fold, model in enumerate(load(a.weights)):
+    for fold, model in enumerate(load(a.weights, a.task)):
         baseline, trees = tables(model)
         worst = self_check(model, baseline, trees, rng)
         print(f"model {fold}: {len(trees)} trees, {sum(len(t) for t in trees)} nodes, "
@@ -127,19 +139,19 @@ def main():
                 body.append("{%r,%r,%d,%d,%d}," % (thr, value, feat, left, right))
             count += len(tree)
             starts.append(count)
-    lines.append("static const int LOSSY_TRACE_MODELS = %d;" % FOLDS)
-    lines.append("static const int LOSSY_TRACE_TREES = %d; // per model" % ((len(starts) - 1) // FOLDS))
-    lines.append("static const double LOSSY_TRACE_BASELINE[] = {%s};" % ", ".join(repr(b) for b in baselines))
-    lines.append("static const TLossyTraceNode LOSSY_TRACE_NODES[] = {")
+    lines.append("static const int %s_MODELS = %d;" % (prefix, FOLDS))
+    lines.append("static const int %s_TREES = %d; // per model" % (prefix, (len(starts) - 1) // FOLDS))
+    lines.append("static const double %s_BASELINE[] = {%s};" % (prefix, ", ".join(repr(b) for b in baselines)))
+    lines.append("static const TLossyTraceNode %s_NODES[] = {" % prefix)
     lines.extend(body)
     lines.append("};")
-    lines.append("static const int LOSSY_TRACE_TREE_START[] = {")
+    lines.append("static const int %s_TREE_START[] = {" % prefix)
     for i in range(0, len(starts), 16):
         lines.append(",".join(str(s) for s in starts[i:i + 16]) + ",")
     lines.append("};")
-    with open(a.out, "w", encoding="ascii", newline="\r\n") as f:
+    with open(out, "w", encoding="ascii", newline="\r\n") as f:
         f.write("\n".join(lines) + "\n")
-    print(a.out, os.path.getsize(a.out), "bytes")
+    print(out, os.path.getsize(out), "bytes")
 
 
 if __name__ == "__main__":

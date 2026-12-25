@@ -4,14 +4,16 @@
 
 Every picture (transparency over white) is written as raw RGB, and beside
 it what `history_detector.py`'s `hand-gbm` detector says of it: the
-whole picture's score, the number of patches it read, and the 68
-statistics of the first of them. With --webp each picture is also saved
+whole picture's score, the number of patches it read, the 68
+statistics of the first of them, and what the detector of upscales, other
+trees over the same statistics, says. With --webp each picture is also saved
 as a lossy WebP at each quality and read back: copies with the history
 the detector looks for. A picture under one patch is written too: the
 core must give it no score.
 
 `cases.tsv`, one line a case: name, width, height, patches (0: no
-score), score, and the first read patch's left and top.
+score), score, the first read patch's left and top, and the score as an
+upscale.
 
 PY is a Python with scikit-learn and Pillow (run it with -I -B).
 """
@@ -60,7 +62,7 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, "CACHEDIR.TAG"), "wb") as f:
         f.write(TAG)
-    ens = hd.Ensemble("history", "hand-gbm")
+    ens, upscales = hd.Ensemble("history", "hand-gbm"), hd.Ensemble("upscale", "hand-gbm")
     qualities = [int(q) for q in a.webp.split(",") if q]
     lines, n = [], 0
     for path in files:
@@ -80,12 +82,12 @@ def main():
             arr.tofile(os.path.join(a.out, name + ".rgb"))
             s = ens.picture(arr)
             if s is None:
-                lines.append(f"{name}\t{arr.shape[1]}\t{arr.shape[0]}\t0\t0\t0\t0")
+                lines.append(f"{name}\t{arr.shape[1]}\t{arr.shape[0]}\t0\t0\t0\t0\t0")
             else:
                 left, top = first_patch(arr, hd.BIG)
                 hd.hand_features(arr[top:top + hd.BIG, left:left + hd.BIG]).astype("<f4").tofile(
                     os.path.join(a.out, name + ".statistics"))
-                lines.append(f"{name}\t{arr.shape[1]}\t{arr.shape[0]}\t{len(s)}\t{float(s.mean())!r}\t{left}\t{top}")
+                lines.append(f"{name}\t{arr.shape[1]}\t{arr.shape[0]}\t{len(s)}\t{float(s.mean())!r}\t{left}\t{top}\t{float(upscales.picture(arr).mean())!r}")
             n += 1
         if n % 50 < len(forms):
             print(n, flush=True)

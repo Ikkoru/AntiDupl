@@ -1,8 +1,9 @@
 // Checks the core's adLossyTrace against cases.tsv (make_cases.py): per
-// case the first read patch's 68 statistics and the whole picture's score
-// beside the Python detector's. A case fails when the two scores differ by
-// more than SCORE_TOLERANCE, when they fall on different sides of either
-// of the trace's two limits, or when the core scores a picture the Python
+// case the first read patch's 68 statistics and the whole picture's two
+// scores, for a lossy history and for having been blown up, beside the
+// Python detectors'. A case fails when two scores differ by more than
+// SCORE_TOLERANCE, when they fall on different sides of one of the limits
+// (the trace's two, the one for a picture not blown up), or when the core scores a picture the Python
 // detector cannot (or the reverse). Per statistic, the largest difference
 // over all cases is printed at the end: where the port's arithmetic left
 // the original's; and how long the core's scoring took.
@@ -47,15 +48,15 @@ int main(int argc, char ** argv)
 	std::string dir = argv[1];
 	std::ifstream cases(dir + "/cases.tsv");
 	std::string line;
-	int failed = 0, total = 0, levels[3] = { 0, 0, 0 }, moved = 0;
-	double worstScore = 0, seconds = 0, megapixels = 0;
+	int failed = 0, total = 0, levels[3] = { 0, 0, 0 }, moved = 0, original = 0, movedUpscale = 0;
+	double worstScore = 0, worstUpscale = 0, seconds = 0, megapixels = 0;
 	size_t read = 0;
 	std::vector<double> worst(STATISTICS, 0.0);
 	while (std::getline(cases, line))
 	{
 		std::istringstream s(line);
-		std::string name; size_t w, h, patches, left, top; double python;
-		s >> name >> w >> h >> patches >> python >> left >> top;
+		std::string name; size_t w, h, patches, left, top; double python, pythonUpscale;
+		s >> name >> w >> h >> patches >> python >> left >> top >> pythonUpscale;
 		std::vector<unsigned char> data = Read<unsigned char>(dir + "/" + name + ".rgb");
 		total++;
 		if (data.size() != w * h * 3)
@@ -70,7 +71,8 @@ int main(int argc, char ** argv)
 		seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
 		megapixels += w * h / 1e6;
 		read += patches;
-		if (scored != (patches > 0))
+		double upscale = 0;
+		if (scored != (patches > 0) || ad::GetUpscaleScore(data.data(), w, h, w * 3, 3, false, upscale) != scored)
 		{
 			printf("%-22s %s by the core, %zu patches in Python FAIL\n", name.c_str(), scored ? "scored" : "not scored", patches);
 			failed++;
@@ -99,13 +101,20 @@ int main(int argc, char ** argv)
 		const double diff = fabs(score - python);
 		if (diff > worstScore)
 			worstScore = diff;
-		const bool ok = want.size() == STATISTICS && diff <= SCORE_TOLERANCE && Level(score) == Level(python);
+		const double diffUpscale = fabs(upscale - pythonUpscale);
+		if (diffUpscale > worstUpscale)
+			worstUpscale = diffUpscale;
+		const bool isOriginal = upscale <= ad::UPSCALE_SCORE_ORIGINAL, sameSide = isOriginal == (pythonUpscale <= ad::UPSCALE_SCORE_ORIGINAL);
+		original += isOriginal;
+		movedUpscale += !sameSide;
+		const bool ok = want.size() == STATISTICS && diff <= SCORE_TOLERANCE && Level(score) == Level(python) &&
+			diffUpscale <= SCORE_TOLERANCE && sameSide;
 		moved += Level(score) != Level(python);
 		levels[Level(score)]++;
 		const int trace = ad::GetLossyTrace(data.data(), w, h, w * 3, 3, false);
 		const bool traceOk = (trace > 0) == (Level(score) > 0) && (trace == 0 || abs(trace - int(floor(score * 100 + 0.5))) == 0);
 		if (!quiet || !ok || !traceOk)
-			printf("%-22s core %8.4f  python %8.4f  trace %4d  statistic %2zu off by %.2g %s\n", name.c_str(), score, python,
+			printf("%-22s core %8.4f  python %8.4f  upscale %8.4f  python %8.4f  trace %4d  statistic %2zu off by %.2g %s\n", name.c_str(), score, python, upscale, pythonUpscale,
 				trace, at, off, ok && traceOk ? "ok" : "FAIL");
 		failed += !(ok && traceOk);
 	}
@@ -114,6 +123,8 @@ int main(int argc, char ** argv)
 		printf("%s%zu:%.1e", i % 8 ? "  " : "\n  ", i, worst[i]);
 	printf("\nlargest score difference %.4f; no trace %d, a guess %d, sure %d; on another side of a limit than Python %d\n",
 		worstScore, levels[0], levels[1], levels[2], moved);
+	printf("as an upscale: largest score difference %.4f; not blown up %d; on another side of the limit than Python %d\n",
+		worstUpscale, original, movedUpscale);
 	printf("the core's scoring: %.1f s for %d pictures (%.0f megapixels, %zu patches read)\n", seconds, total, megapixels, read);
 	printf("%d of %d failed\n", failed, total);
 	return failed ? 1 : 0;

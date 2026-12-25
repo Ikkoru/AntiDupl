@@ -43,6 +43,7 @@ $lossyLabels = @(
     @('lossless, no lossy trace', (Make $T::Lossless 0 0 0 -1 0), 'lossless'),
     @('lossless, a lossy trace', (Make $T::Lossless 0 0 0 -1 400), 'WebP in LL'),
     @('lossless, at the sure limit', (Make $T::Lossless 0 0 0 -1 316), 'WebP in LL'),
+    @('lossless, colours prove a WebP', (Make $T::Lossless 0 0 0 -1 1000000), 'WebP in LL'),
     @('lossless, a guessed trace', (Make $T::Lossless 0 0 0 -1 315), 'WebP? in LL'),
     @('lossless, both traces', (Make $T::Lossless 0 0 60 -1 400), 'q60 in LL'),
     @('JPEG, the field set', (Make $T::Jpeg 85 1 0 -1 400), 'q85'),
@@ -151,6 +152,14 @@ $pairs = @(
     @('WebP? in LL vs lossy?', (Make $T::Lossless 0 0 0 -1 200), (Make $T::Lossy 0 0 -1), 2),
     @('WebP in LL vs lossless', (Make $T::Lossless 0 0 0 -1 400), (Make $T::Lossless 0 0 0 -1 0), 0),
     @('WebP in LL vs lossy?', (Make $T::Lossless 0 0 0 -1 400), (Make $T::Lossy 0 0 -1), 0),
+    # One whose colours prove the WebP save is a lossy picture of unknown
+    # quality: worse than a lossless one, and ranked against no other.
+    @('proven WebP in LL vs lossless', (Make $T::Lossless 0 0 0 -1 1000000), (Make $T::Lossless 0 0 0 -1 0), 1),
+    @('lossless vs proven WebP in LL', (Make $T::Lossless 0 0 0 -1 0), (Make $T::Lossless 0 0 0 -1 1000000), 2),
+    @('proven WebP in LL vs WebP? in LL', (Make $T::Lossless 0 0 0 -1 1000000), (Make $T::Lossless 0 0 0 -1 200), 1),
+    @('proven WebP in LL vs WebP in LL', (Make $T::Lossless 0 0 0 -1 1000000), (Make $T::Lossless 0 0 0 -1 400), 0),
+    @('proven WebP in LL vs q50', (Make $T::Lossless 0 0 0 -1 1000000), (Make $T::Jpeg 50 1 0), 0),
+    @('proven WebP in LL vs palette', (Make $T::Lossless 0 0 0 -1 1000000), (Make $T::Palette 0 0 -1), 0),
     @('q60 in LL, a lossy trace too, vs q75', (Make $T::Lossless 0 0 60 -1 400), (Make $T::Jpeg 75 1 0), 1),
     # One format by its own numbers, 3 or more apart.
     @('WebP q75 vs WebP q90', (Codec Webp 75), (Codec Webp 90), 1),

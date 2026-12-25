@@ -526,7 +526,7 @@ namespace ad
 		}
 	}
 
-	int GetRestoredQuality(const unsigned char * data, size_t size, int quality, int & own, int & low, int & high)
+	int GetRestoredQuality(const unsigned char * data, size_t size, int quality, bool standard, int & own, int & low, int & high)
 	{
 		static_assert(RESTORABLE_INPUTS == RESTORABLE_FEATURES, "the model's inputs and the features gathered");
 		double features[RESTORABLE_FEATURES];
@@ -537,25 +537,35 @@ namespace ad
 		static_assert(RESTORABLE_NET_SIZES[sizeof(RESTORABLE_NET_SIZES) / sizeof(int) - 1] == NET_ANSWERS, "the network's outputs and those read");
 		double net[NET_ANSWERS];
 		NetAnswers(features, net);
-		// What the file is worth as it is: its number where the colour is
-		// stored whole; the second model's estimate, as the share of the
-		// number it is worth less, where it has a half or a quarter of the
-		// samples (4:2:2, 4:4:0, 4:2:0, 4:1:1); not estimated for any other
-		// layout, which no measured file had.
-		if (features[1] >= 1)
+		// What the file is worth as it is. Where the colour is stored
+		// whole: its number with libjpeg's table, which is what the scale is
+		// made of, and for a grey picture (every colour input 0), which no
+		// file the trees were fitted on is; those trees' estimate with any
+		// other table, as the share of the number it is worth more or less.
+		// Where it has a half or a quarter of the samples (4:2:2, 4:4:0,
+		// 4:2:0, 4:1:1): the second model's estimate, the share it is worth
+		// less. Not estimated for any other layout, which no measured file
+		// had.
+		const bool whole = features[1] >= 1;
+		const bool numbered = whole && (standard || std::all_of(features + RESTORABLE_FEATURES - TColour::INPUTS,
+			features + RESTORABLE_FEATURES, [](double input) { return input == 0; }));
+		if (numbered)
 			own = quality;
+		else if (whole)
+		{
+			const double part = Answer(RESTORABLE_WHOLE_NODES, RESTORABLE_WHOLE_ROOTS, RESTORABLE_WHOLE_BASE, features);
+			own = int(floor(std::min(std::max(quality + part * quality, 1.0), 100.0) + 0.5));
+		}
 		else if (features[1] == 0.25 || features[1] == 0.5)
 		{
 			const double part = (Answer(RESTORABLE_OWN_NODES, RESTORABLE_OWN_ROOTS, RESTORABLE_OWN_BASE, features) + net[NET_OWN]) / 2;
 			own = int(floor(std::min(std::max(quality + part * quality, 1.0), double(quality)) + 0.5));
 		}
 		// A share of the way from the file's number to 100, as a worth.
-		// Only a file whose colour is stored smaller than its brightness
-		// can be worth less than its number says.
-		const bool whole = features[1] >= 1;
+		// A file that is worth its number is not worth less restored.
 		auto worth = [&](double share)
 		{
-			if (whole && share < 0)
+			if (numbered && share < 0)
 				share = 0;
 			return int(floor(std::min(std::max(quality + share * (100 - quality), 1.0), 100.0) + 0.5));
 		};

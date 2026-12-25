@@ -99,6 +99,7 @@ namespace AntiDupl.NET.WinForms
             m_mainSplitContainer.OnCurrentResultChanged += new MainSplitContainer.CurrentResultChangedHandler(CurrentResultChanged);
             Resize += new EventHandler(OnResize);
             m_mainSplitContainer.resultsListView.ScaleMarks.Measured += UpdateProgress;
+            m_mainSplitContainer.resultsListView.PictureMarks.Measured += UpdateProgress;
             m_options.mainFormOptions.OnStatusStripVisibleChange += new Options.VisibleChangeHandler(OnVisibleChanged);
         }
 
@@ -150,7 +151,11 @@ namespace AntiDupl.NET.WinForms
             int progress = 0;
             if (m_progressLabel.Available)
             {
-                string longest = Resources.Strings.Current.MainStatusStrip_ScaleMarksLabel_Text + ScaleMarks.LongestProgressText();
+                Strings s = Resources.Strings.Current;
+                string label = s.MainStatusStrip_ScaleMarksLabel_Text;
+                if (s.MainStatusStrip_PictureMarksLabel_Text.Length > label.Length)
+                    label = s.MainStatusStrip_PictureMarksLabel_Text;
+                string longest = label + ScaleMarks.LongestProgressText();
                 int room = TextRenderer.MeasureText(longest, m_progressLabel.Font).Width + m_progressLabel.Padding.Horizontal + 8;
                 progress = Math.Min(Width / 2, Math.Max(Width / 4, room));
             }
@@ -163,13 +168,16 @@ namespace AntiDupl.NET.WinForms
 
         private void UpdateProgress()
         {
-            ScaleMarks marks = m_mainSplitContainer.resultsListView.ScaleMarks;
-            string progress = marks.ProgressText(false);
+            // The pictures' own marks once the pairs' are done.
+            Strings s = Resources.Strings.Current;
+            ResultsListView list = m_mainSplitContainer.resultsListView;
+            string pairs = list.ScaleMarks.ProgressText(false);
+            string progress = pairs ?? list.PictureMarks.ProgressText(false);
             bool visible = progress != null;
             if (visible)
             {
-                m_progressLabel.Text = Resources.Strings.Current.MainStatusStrip_ScaleMarksLabel_Text + progress;
-                m_progressLabel.ToolTipText = marks.ProgressCounts();
+                m_progressLabel.Text = (pairs != null ? s.MainStatusStrip_ScaleMarksLabel_Text : s.MainStatusStrip_PictureMarksLabel_Text) + progress;
+                m_progressLabel.ToolTipText = pairs != null ? list.ScaleMarks.ProgressCounts() : list.PictureMarks.ProgressCounts();
             }
             if (visible != m_progressLabel.Available)
             {

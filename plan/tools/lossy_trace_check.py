@@ -6,10 +6,18 @@ or FAIL per file against what its record and its Quality label should say.
   clean-lossless.webp      the same pixels as a lossless WebP: no trace
   from-webp-q50.png, -q80, -q95
                            the picture saved as a lossy WebP and that
-                           converted to PNG: a trace, "WebP in LL" or
-                           "WebP? in LL"
+                           converted to PNG: its colours prove the save,
+                           "WebP in LL"
   from-webp-q80-lossless.webp
-                           the q80 WebP's pixels as a lossless WebP: a trace
+                           the q80 WebP's pixels as a lossless WebP: proven
+  crop-from-webp-q80.png, -lossless.webp
+                           a part of them under one patch: proven too, by
+                           its colours alone
+  resized-from-webp-q50.png
+                           the q50 WebP reduced to 9 tenths: other colours,
+                           so no proof, whatever the detector says of it
+  from-avif-q60.png        an AVIF converted to PNG (skipped where Pillow
+                           writes none): no proof either
   from-jpeg-q85.png        a JPEG converted to PNG: no lossy trace (its
                            label names the JPEG save)
   lossy-q80.webp           the lossy WebP itself: not looked for (the file
@@ -37,14 +45,20 @@ from PIL import Image, ImageDraw, ImageFilter
 
 TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "core_search.py")
 WIDTH, HEIGHT = 1344, 1120
-NONE, TRACE, UNREAD = "no trace", "a trace", "not looked for"
+NONE, TRACE, PROVEN, UNREAD = "no trace", "a trace", "proven", "not looked for"
+UNPROVEN = "not proven"  # either of the first two
+PROOF = 1000000  # adLossyTrace.h, LOSSY_TRACE_PROVEN
 EXPECTED = [
     ("clean.png", NONE, ("lossless",)),
     ("clean-lossless.webp", NONE, ("lossless",)),
-    ("from-webp-q50.png", TRACE, ("WebP in LL", "WebP? in LL")),
-    ("from-webp-q80.png", TRACE, ("WebP in LL", "WebP? in LL")),
-    ("from-webp-q95.png", TRACE, ("WebP in LL", "WebP? in LL")),
-    ("from-webp-q80-lossless.webp", TRACE, ("WebP in LL", "WebP? in LL")),
+    ("from-webp-q50.png", PROVEN, ("WebP in LL",)),
+    ("from-webp-q80.png", PROVEN, ("WebP in LL",)),
+    ("from-webp-q95.png", PROVEN, ("WebP in LL",)),
+    ("from-webp-q80-lossless.webp", PROVEN, ("WebP in LL",)),
+    ("crop-from-webp-q80.png", PROVEN, ("WebP in LL",)),
+    ("crop-from-webp-q80-lossless.webp", PROVEN, ("WebP in LL",)),
+    ("resized-from-webp-q50.png", UNPROVEN, ("lossless", "WebP in LL", "WebP? in LL")),
+    ("from-avif-q60.png", UNPROVEN, ("lossless", "WebP in LL", "WebP? in LL")),
     ("from-jpeg-q85.png", NONE, ("q85 in LL", "q84 in LL", "q86 in LL")),
     ("lossy-q80.webp", UNREAD, ("WebP q80",)),
     ("jpeg-q90.jpg", UNREAD, ("q90",)),
@@ -103,6 +117,17 @@ def make(folder):
                 f.write(data)
             back.save(os.path.join(folder, "from-webp-q80-lossless.webp"), lossless=True)
             back.resize((240, 200), Image.LANCZOS).save(os.path.join(folder, "small-from-webp-q80.png"))
+            crop = back.crop((300, 300, 510, 500))
+            crop.save(os.path.join(folder, "crop-from-webp-q80.png"))
+            crop.save(os.path.join(folder, "crop-from-webp-q80-lossless.webp"), lossless=True)
+        if q == 50:
+            back.resize((WIDTH * 9 // 10, HEIGHT * 9 // 10), Image.LANCZOS).save(
+                os.path.join(folder, "resized-from-webp-q50.png"))
+    try:
+        through(clean, "AVIF", quality=60)[1].save(os.path.join(folder, "from-avif-q60.png"))
+    except (KeyError, OSError, ValueError):
+        EXPECTED[:] = [e for e in EXPECTED if e[0] != "from-avif-q60.png"]
+        print("SKIP  from-avif-q60.png: this Pillow writes no AVIF")
     through(clean, "JPEG", quality=85)[1].save(os.path.join(folder, "from-jpeg-q85.png"))
     clean.save(os.path.join(folder, "jpeg-q90.jpg"), quality=90)
 
@@ -117,13 +142,14 @@ def search(dll, user, folder, table, extra=()):
         return {os.path.basename(row["path"]): row for row in csv.DictReader(f, delimiter="\t")}
 
 
-def state(row):
+def state(row, want=None):
     if row is None:
         return "in no result"
     if row.get("lossy_trace", "") == "":
         return "no such field"
     v = int(row["lossy_trace"])
-    return UNREAD if v < 0 else TRACE if v > 0 else NONE
+    got = UNREAD if v < 0 else PROVEN if v >= PROOF else TRACE if v > 0 else NONE
+    return UNPROVEN if want == UNPROVEN and got in (NONE, TRACE) else got
 
 
 def main():
@@ -151,8 +177,8 @@ def main():
     rows = search(dll, user("user-on"), folder, os.path.join(scratch, "on.tsv"))
     for name, want, labels in EXPECTED:
         row = rows.get(name)
-        got = state(row)
-        report("option on", name, got, want, f"  ({row['lossy_trace']})" if row and got == TRACE else "")
+        got = state(row, want)
+        report("option on", name, got, want, f"  ({row['lossy_trace']})" if row and got in (TRACE, UNPROVEN) else "")
         if row is not None:
             label = row["quality"]
             report("option on", name + " label", label if label in labels else f"'{label}'", label if label in labels else labels[0])
@@ -165,7 +191,7 @@ def main():
     for name, want, _ in EXPECTED:
         a, b = first.get(name), second.get(name)
         same = a is not None and b is not None and a.get("lossy_trace") == b.get("lossy_trace")
-        report("database", name, state(b) if same else f"{state(a)}, then {state(b)}", want)
+        report("database", name, state(b, want) if same else f"{state(a)}, then {state(b)}", want)
     print(f"{failed} failed")
     return 1 if failed else 0
 

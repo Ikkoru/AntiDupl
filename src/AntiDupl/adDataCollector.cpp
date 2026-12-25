@@ -42,6 +42,7 @@
 #include "adJxl.h"
 #include "adLossyTrace.h"
 #include "adRestorable.h"
+#include "adWebpColors.h"
 
 namespace ad
 {
@@ -74,7 +75,7 @@ namespace ad
         if(estimate && compression.type == AD_COMPRESSION_JPEG)
         {
             int own = 0, low = 0, high = 0;
-            worth.restored = GetRestoredQuality(bytes, size, compression.quality, own, low, high);
+            worth.restored = GetRestoredQuality(bytes, size, compression.quality, compression.standard, own, low, high);
             worth.own = own;
             worth.low = low;
             worth.high = high;
@@ -395,10 +396,14 @@ namespace ad
 					compression.type == AD_COMPRESSION_JPEG ? compression.table : NULL) : -1;
 			// A lossy file says itself that it is one, and after a JPEG save
 			// little of the trace is left: only a lossless file is asked.
-			pImageData->lossyTrace = m_pOptions->defect.readJpegHistory == TRUE &&
-				compression.type == AD_COMPRESSION_LOSSLESS ?
-				GetLossyTrace(source.data, source.width, source.height, source.stride,
-					source.format == TView::Rgb24 ? 3 : 4, source.format == TView::Bgra32) : -1;
+			// Its colours first, which can prove the save, and as they are
+			// stored, not as shown over white.
+			pImageData->lossyTrace = -1;
+			if (m_pOptions->defect.readJpegHistory == TRUE && compression.type == AD_COMPRESSION_LOSSLESS)
+				pImageData->lossyTrace = HasWebpColors(view.data, view.width, view.height, view.stride,
+						view.format == TView::Rgb24 ? 3 : 4, view.format == TView::Bgra32) ? LOSSY_TRACE_PROVEN :
+					GetLossyTrace(source.data, source.width, source.height, source.stride,
+						source.format == TView::Rgb24 ? 3 : 4, source.format == TView::Bgra32);
 
 			TPixelData & data = *pImageData->data;
 			data.asShown = asShown;

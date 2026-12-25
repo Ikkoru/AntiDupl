@@ -59,7 +59,8 @@ namespace AntiDupl.NET.Core
         public int jpegChroma;
         /// <summary>
         /// How strongly a lossless file's pixels show a lossy WebP or AVIF save: 100 times a learned
-        /// detector's score where it is over the detector's limit; 0 when it is not, -1 when not looked for.
+        /// detector's score where it is over the detector's limit; LOSSY_TRACE_PROVEN where the colours prove a
+        /// WebP save; 0 when it is not, -1 when not looked for.
         /// </summary>
         public int lossyTrace;
         /// <summary>
@@ -308,10 +309,10 @@ namespace AntiDupl.NET.Core
         /// the quality of the 4:4:4 JPEG about as far from its original: the
         /// core's estimate from the file (ownQuality), which follows how
         /// much that picture's colour suffered; without one (the estimate
-        /// was not asked for, a file whose layout has every colour sample,
-        /// or a file re-saved from a stronger one, whose trace is the number
-        /// that counts), the number less the layout's middle cost
-        /// (ChromaPenalty).
+        /// was not asked for, a file whose layout has every colour sample
+        /// and whose table is libjpeg's, so that its number says it, or a
+        /// file re-saved from a stronger one, whose trace is the number that
+        /// counts), the number less the layout's middle cost (ChromaPenalty).
         /// </summary>
         private int LayoutWorth()
         {
@@ -341,7 +342,9 @@ namespace AntiDupl.NET.Core
         /// ranks against nothing: the detector's word is a hint, enough to
         /// doubt that the file is the better one and not enough to call it the
         /// worse. A guessed trace changes nothing here: a guess is wrong too
-        /// often to take a mark away, and the label's question mark is all it says.
+        /// often to take a mark away, and the label's question mark is all it
+        /// says. One whose colours prove the save (LOSSY_TRACE_PROVEN) is a
+        /// lossy picture of unknown quality, worse than a lossless one.
         /// </summary>
         public static int WorseQuality(CoreImageInfo first, CoreImageInfo second)
         {
@@ -487,6 +490,8 @@ namespace AntiDupl.NET.Core
         /// </summary>
         private bool KnownLossy()
         {
+            if (compression == CoreDll.CompressionType.Lossless)
+                return lossyTrace >= LOSSY_TRACE_PROVEN;
             return compression == CoreDll.CompressionType.Lossy && !(type == CoreDll.ImageType.Jxl && codecKind == JXL_UNDECIDED);
         }
 
@@ -601,6 +606,8 @@ namespace AntiDupl.NET.Core
         // mark: the core's LOSSY_TRACE_SCORE_SURE (adLossyTrace.h), times 100
         // and rounded as the core rounds the trace.
         private const int LOSSY_TRACE_SURE = 316;
+        // adLossyTrace.h: more than any score comes to.
+        private const int LOSSY_TRACE_PROVEN = 1000000;
 
         public string GetFileTimeString()
         {

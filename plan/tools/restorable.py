@@ -9,6 +9,8 @@ core and this file agree.
     <python with scikit-learn> restorable.py fit <methods.tsv>=<features.tsv> [...]
         [--test <methods.tsv>=<features.tsv> ...] [--restorers fbcnn,swinir] [--trees 300]
         [--model <adRestorableModel.inc>] [--pairs <pairs.tsv>] [--loss squared_error] [--depth 3]
+    <python with scikit-learn> restorable.py whole <methods.tsv>=<features.tsv> [...] --model <adRestorableModel.inc>
+        [--restorers fbcnn,swinir] [--trees 300] [--depth 3]
     py -3 restorable.py predict <model.inc> <quality> <file.jpg> [...] --jpegcoef <exe>
     py -3 restorable.py check <model.inc> <core.tsv> --jpegcoef <exe>
 
@@ -41,6 +43,15 @@ without it, and how often each is right about such a file against the
 such pair, at any quality of the 4:4:4 file, where the two rules mark
 another file as the worse, with what was measured.
 
+A third is for the files whose colour is stored whole (4:4:4) and whose
+brightness table is not libjpeg's: their number is only the quality whose
+table lies nearest, which says little of what an encoder with other
+tables, or one that spreads the loss unevenly (jpegli, guetzli), made of
+the picture. It is a set of trees alone, no network, and it may say more
+than the number. whole fits it by itself and puts it in the model file
+given, whose other tables stay as they are. A file with libjpeg's own
+table is what the scale is made of: its number is its worth.
+
 Two more models give the bounds of the worth restored, fitted to the 5th
 and the 95th percentile of the same share (BOUNDS), and moved WIDER
 times as far from the estimate, so that files of pictures the models
@@ -52,7 +63,7 @@ from MARGIN apart whatever the file: against a file of another format
 (whose JPEG equivalent is itself SPREAD off for some pictures) and
 between two JPEGs of one crop.
 
-Each of the four is answered twice, by a set of gradient-boosted trees
+Each of the others is answered twice, by a set of gradient-boosted trees
 and by one output of a small network (restorable_net.py), and the two
 answers are averaged. The network is the closer of the two by a little
 and the mean level with it. The error of each alone is printed as well.
@@ -62,12 +73,13 @@ real files have) are few among the measured files, since restoring one
 costs what dozens of crops do, so each counts LARGE_COUNTS times in every
 fit. The errors and the bounds are printed for them apart.
 
---model writes the four sets of trees and the network, fitted on every
+--model writes the five sets of trees and the network, fitted on every
 table given, as the tables the core compiles.
 
 predict: the models read back from those tables, on files of the quality
-given: the worth restored, the worth as it is, the two bounds and the
-features, as the core should give them.
+given ("~85" where the table is not libjpeg's, as the program writes it):
+the worth restored, the worth as it is, the two bounds and the features,
+as the core should give them.
 
 check: core.tsv is core_search.py's --images table, with each image's
 path, the quality number the core read, its two worths and the bounds;
@@ -76,6 +88,7 @@ are read by JOBS processes.
 """
 import argparse
 import csv
+import functools
 import math
 import os
 import re
@@ -424,6 +437,46 @@ def own_target(d):
     return (d["own"] - d["q"]) / d["q"]
 
 
+def is_whole(d):
+    """A file the third model is for: colour stored whole, by an encoder
+    or with a table pair of jpeg_encoders.py's whose brightness table is
+    not libjpeg's."""
+    return d["x"][FEATURES.index("chroma")] >= 1 and re.sub(r"\d+$", "", d["enc"]) in ("li", "gz", "moz", "ff", "tab") and \
+        d["enc"] not in standard_pairs()
+
+
+@functools.cache
+def standard_pairs():
+    """The pairs of jpeg_tables.tsv with libjpeg's brightness table, by
+    the name jpeg_encoders.py gives their files."""
+    import jpeg_encoders
+    import jpeg_number
+    pairs = jpeg_encoders.tables_of(os.path.join(HERE, "jpeg_tables.tsv"))
+    return {f"tab{n:02}" for n, (_, luma, _) in enumerate(pairs) if jpeg_number.number_of(luma)[1]}
+
+
+def whole_model(data, trees, depth, make=None):
+    """The third model fitted on the files it is for; printed: its error
+    with pictures left out beside that of the number, per encoder."""
+    from sklearn.ensemble import GradientBoostingRegressor
+    from sklearn.model_selection import GroupKFold, cross_val_predict
+    data = [d for d in data if is_whole(d)]
+    x, y = np.array([d["x"] for d in data]), np.array([own_target(d) for d in data])
+    groups = np.array([d["case"] for d in data])
+    grown = lambda: GradientBoostingRegressor(n_estimators=trees, max_depth=depth, learning_rate=0.05 * 300 / trees,
+                                              subsample=0.8, random_state=0, loss="absolute_error")
+    part = cross_val_predict(grown(), x, y, groups=groups, cv=GroupKFold(min(len(set(groups)), 20)), n_jobs=JOBS)
+    q, own = np.array([d["q"] for d in data], float), np.array([d["own"] for d in data])
+    est = np.floor(np.clip(q + part * q, 1, 100) + 0.5)
+    encoders = np.array([re.sub(r"\d+$", "", d["enc"]) for d in data])
+    print(f"own worth, colour whole and another table: {len(data)} files of {len(set(groups))} pictures; error, median / 90th percentile:")
+    for name in sorted(set(encoders)):
+        k = encoders == name
+        say = lambda v: f"{np.median(np.abs(v - own)[k]):4.1f} / {np.percentile(np.abs(v - own)[k], 90):4.1f}"
+        print(f"  {name:4} {k.sum():5} files  the number {say(q)}   the trees {say(est)}")
+    return grown().fit(x, y), x
+
+
 def own_estimated(d, part):
     """The own worth for a part the second model gave: never over the
     file's number (own_of)."""
@@ -727,9 +780,27 @@ def fit(train_pairs, test_pairs, restorers, trees, model_path, pairs_path=None, 
                 (make(loss=loss), x, y, times), (make(loss=loss), x[known], parts[known], times[known]),
                 *[(edge(alpha), x, y, times) for alpha in BOUNDS]]))
         net, = restorable_net.train(x, parts, y, [np.repeat(np.arange(len(both)), times)])
+        whole, _ = whole_model(both, trees, depth)
         print("\nthe tables: fitted on", len(both), "files of", len({d["case"] for d in both}), "pictures; the own worth on",
               int(known.sum()), "files")
-        write_model(models, net, model_path, x[::max(1, len(both) // 300)])
+        write_model(models, net, whole, model_path, x[::max(1, len(both) // 300)])
+
+
+def fit_whole(pairs, restorers, trees, depth, model_path):
+    """The third model alone, in place of the one the model file holds or
+    after its other tables."""
+    model, x = whole_model(load(pairs, restorers), trees, depth)
+    with open(model_path, encoding="utf-8", newline="") as f:
+        text = f.read()
+    kept = re.sub(r"\tconst double RESTORABLE_WHOLE_BASE.*?_ROOTS\[\] = \{.*?\};\r\n", "", text, flags=re.S)
+    with open(model_path, "w", encoding="utf-8", newline="") as f:
+        f.write(kept + "\r\n".join(table_lines("RESTORABLE_WHOLE", model) + [""]))
+    apart = read_back(model_path, "RESTORABLE_WHOLE", model, None, x[::max(1, len(x) // 300)])
+    if apart > 1e-9:
+        with open(model_path, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        sys.exit(f"the table written does not answer as the model: {apart} apart; the file is as it was")
+    print("->", model_path)
 
 
 def tree_lines(model):
@@ -750,35 +821,51 @@ def tree_lines(model):
     return lines, roots
 
 
-# The trees' tables, and the network's output that answers the same.
+# The trees' tables, and the network's output that answers the same; the
+# last has none.
 TABLES = {"RESTORABLE": restorable_net.WORTH, "RESTORABLE_OWN": restorable_net.OWN,
-          "RESTORABLE_LOW": restorable_net.LOW, "RESTORABLE_HIGH": restorable_net.HIGH}
+          "RESTORABLE_LOW": restorable_net.LOW, "RESTORABLE_HIGH": restorable_net.HIGH, "RESTORABLE_WHOLE": None}
 
 
-def write_model(models, net, path, rows):
+def table_lines(name, model):
+    """One set of trees as its tables: base, nodes, roots."""
+    lines, roots = tree_lines(model)
+    print(name + ":", len(roots), "trees,", len(lines), "nodes")
+    return ["\tconst double %s_BASE = %s;" % (name, repr(float(model.init_.constant_[0][0]))),
+            "\tconst TNode %s_NODES[] = {" % name, *lines, "\t};", "\tconst int %s_ROOTS[] = {" % name,
+            *["\t\t" + ", ".join(str(r) for r in roots[i:i + 16]) + "," for i in range(0, len(roots), 16)], "\t};"]
+
+
+def read_back(path, name, model, net, rows):
+    """How far the table of that name answers from the model (and the
+    network) it was written from, at most, on rows."""
+    back = read_model(path)
+    def want(row):
+        trees = float(model.predict([row])[0])
+        return trees if TABLES[name] is None else (trees + float(restorable_net.answers(net, row)[TABLES[name]])) / 2
+    return max(abs(share_of(back, name, row) - want(row)) for row in rows)
+
+
+def write_model(models, net, whole, path, rows):
     """The models as the tables the core compiles: the trees in TABLES'
     order (RESTORABLE for the worth restored, RESTORABLE_OWN for a
     subsampled file's own worth, RESTORABLE_LOW and _HIGH for the bounds of
-    the first), then the network (RESTORABLE_NET). The tables read back
-    must answer as the models do on rows, or the file is not one the core
-    may compile."""
+    the first), then the network (RESTORABLE_NET), then RESTORABLE_WHOLE
+    for the own worth of a file with whole colour and another table. The
+    tables read back must answer as the models do on rows, or the file is
+    not one the core may compile."""
     out = ["// Written by plan/tools/restorable.py fit --model: not edited by hand.",
            "// Inputs: " + ", ".join(FEATURES),
            "\tconst int RESTORABLE_INPUTS = %d;" % len(FEATURES),
            "\tconst double RESTORABLE_WIDER = %r;" % WIDER]
     for name, m in zip(TABLES, models):
-        lines, roots = tree_lines(m)
-        out += ["\tconst double %s_BASE = %s;" % (name, repr(float(m.init_.constant_[0][0]))),
-                "\tconst TNode %s_NODES[] = {" % name] + lines + ["\t};", "\tconst int %s_ROOTS[] = {" % name]
-        out += ["\t\t" + ", ".join(str(r) for r in roots[i:i + 16]) + "," for i in range(0, len(roots), 16)] + ["\t};"]
-        print(name + ":", len(roots), "trees,", len(lines), "nodes")
+        out += table_lines(name, m)
     out += restorable_net.table_lines(net)
+    out += table_lines("RESTORABLE_WHOLE", whole)
     with open(path, "w", encoding="utf-8", newline="\r\n") as f:
         f.write("\n".join(out + [""]))
-    back = read_model(path)
-    for name, m in zip(TABLES, models):
-        apart = max(abs(share_of(back, name, row) - float(m.predict([row])[0] + restorable_net.answers(net, row)[TABLES[name]]) / 2)
-                    for row in rows)
+    for name, m in zip(TABLES, [*models, whole]):
+        apart = read_back(path, name, m, net, rows)
         if apart > 1e-9:
             os.remove(path)
             sys.exit(f"the table written does not answer as the model: {name} {apart} apart")
@@ -793,6 +880,8 @@ def read_model(path):
         text = f.read()
     model = {"NET": restorable_net.read_table(text), "WIDER": float(re.search(r"RESTORABLE_WIDER = ([0-9.]+);", text)[1])}
     for name in TABLES:
+        if name + "_BASE" not in text:
+            continue
         base = float(re.search(name + r"_BASE = ([-+0-9.e]+);", text)[1])
         nodes = [(int(a), float(b), int(c), int(d), float(e)) for a, b, c, d, e in
                  re.findall(r"\{ (-?\d+), ([-+0-9.e]+), (\d+), (\d+), ([-+0-9.e]+) \}",
@@ -804,7 +893,8 @@ def read_model(path):
 
 def share_of(model, name, x):
     """What the trees of that name and the network's output answer for one
-    file's inputs, averaged."""
+    file's inputs, averaged (the trees alone where the network has no
+    output for it)."""
     base, nodes, roots = model[name]
     x32 = np.asarray(x, dtype=np.float32)
     total = base
@@ -812,43 +902,56 @@ def share_of(model, name, x):
         while nodes[i][0] >= 0:
             i = nodes[i][2] if float(x32[nodes[i][0]]) <= nodes[i][1] else nodes[i][3]
         total += nodes[i][4]
+    if TABLES[name] is None:
+        return total
     return (total + float(restorable_net.answers(model["NET"], x)[TABLES[name]])) / 2
 
 
-def own_of(models, feats, quality):
-    """What the file is worth as it is (GetRestoredQuality's own): its
-    number where the colour is stored whole, the second model's estimate
-    where it has a half or a quarter of the samples, 0 (not estimated) for
-    any other layout, which no measured file had."""
+def number_says(feats, standard):
+    """Whether a file whose colour is stored whole is worth its number as
+    it is: libjpeg's table, or a grey picture (no colour input is over 0),
+    which no file the third model was fitted on is."""
+    return standard or not any(feats[n] for n in COLOUR)
+
+
+def own_of(models, feats, quality, standard):
+    """What the file is worth as it is (GetRestoredQuality's own). Where
+    the colour is stored whole: its number, or the third model's estimate
+    where the number says little (number_says). Where it has a half or a
+    quarter of the samples: the second model's estimate. 0 (not estimated)
+    for any other layout, which no measured file had. standard: the
+    brightness table is libjpeg's."""
     if feats["chroma"] >= 1:
-        return quality
+        if number_says(feats, standard):
+            return quality
+        part = share_of(models, "RESTORABLE_WHOLE", [feats[n] for n in FEATURES])
+        return int(np.floor(min(max(quality + part * quality, 1.0), 100.0) + 0.5))
     if feats["chroma"] not in (0.25, 0.5):
         return 0
     part = share_of(models, "RESTORABLE_OWN", [feats[n] for n in FEATURES])
     return int(np.floor(min(max(quality + part * quality, 1.0), float(quality)) + 0.5))
 
 
-def worth_of(models, feats, quality):
+def worth_of(models, feats, quality, standard):
     """The number the core's record holds (GetRestoredQuality)."""
     share = share_of(models, "RESTORABLE", [feats[n] for n in FEATURES])
-    # Only a file whose colour is stored smaller than its brightness can be
-    # worth less than its number says.
-    if feats["chroma"] >= 1:
+    # A file that is worth its number is not worth less restored.
+    if feats["chroma"] >= 1 and number_says(feats, standard):
         share = max(share, 0.0)
     worth = int(np.floor(min(max(quality + share * (100 - quality), 1.0), 100.0) + 0.5))
     # Restoring never leaves a file worth less than it was.
-    return max(worth, own_of(models, feats, quality))
+    return max(worth, own_of(models, feats, quality, standard))
 
 
-def bounds_of(models, feats, quality):
+def bounds_of(models, feats, quality, standard):
     """The bounds the core's record holds beside the worth
     (GetRestoredQuality's low and high)."""
     def worth(share):
-        if feats["chroma"] >= 1:
+        if feats["chroma"] >= 1 and number_says(feats, standard):
             share = max(share, 0.0)
         return int(np.floor(min(max(quality + share * (100 - quality), 1.0), 100.0) + 0.5))
     x = [feats[n] for n in FEATURES]
-    restored, own = worth_of(models, feats, quality), own_of(models, feats, quality)
+    restored, own = worth_of(models, feats, quality, standard), own_of(models, feats, quality, standard)
     share = share_of(models, "RESTORABLE", x)
     low, high = (share + models["WIDER"] * (share_of(models, name, x) - share) for name in ("RESTORABLE_LOW", "RESTORABLE_HIGH"))
     return min(max(worth(low), own), restored), max(worth(high), restored)
@@ -856,13 +959,15 @@ def bounds_of(models, feats, quality):
 
 def predict(model_path, quality, files, exe):
     import jpegcoef
+    standard, quality = not quality.startswith("~"), int(quality.lstrip("~"))
     model = read_model(model_path)
     for path in files:
         feats = features_of(jpegcoef.read_jpeg(path, exe))
         if feats is None:
             print(path, "not taken")
             continue
-        print(path, worth_of(model, feats, quality), own_of(model, feats, quality), *bounds_of(model, feats, quality),
+        print(path, worth_of(model, feats, quality, standard), own_of(model, feats, quality, standard),
+              *bounds_of(model, feats, quality, standard),
               " ".join(f"{n}={feats[n]:.9g}" for n in FEATURES))
 
 
@@ -876,12 +981,13 @@ def answers_for(job):
     """A file's worth restored, own worth and bounds; zeros for a file the
     estimate does not read."""
     import jpegcoef
-    path, quality = job
+    path, quality, standard = job
     try:
         feats = features_of(jpegcoef.read_jpeg(path, JPEGCOEF))
     except Exception:
         return 0, 0, 0, 0
-    return worth_of(MODEL, feats, quality), own_of(MODEL, feats, quality), *bounds_of(MODEL, feats, quality)
+    return (worth_of(MODEL, feats, quality, standard), own_of(MODEL, feats, quality, standard),
+            *bounds_of(MODEL, feats, quality, standard))
 
 
 def check(model_path, core_tsv, exe):
@@ -893,7 +999,7 @@ def check(model_path, core_tsv, exe):
     with open(core_tsv, encoding="utf-8") as f:
         rows = [r for r in csv.DictReader(f, delimiter="\t") if r["type"] == "JPEG"]
     with ProcessPoolExecutor(JOBS, initializer=set_model, initargs=(model_path, os.path.abspath(exe))) as pool:
-        answers = pool.map(answers_for, [(r["path"], int(r["number"])) for r in rows], chunksize=8)
+        answers = pool.map(answers_for, [(r["path"], int(r["number"]), "~q" not in r["quality"]) for r in rows], chunksize=8)
         for r, want in zip(rows, answers):
             got = int(r["restored"]), int(r["own"]), int(r["low"]), int(r["high"])
             total += 1
@@ -906,7 +1012,7 @@ def check(model_path, core_tsv, exe):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["features", "fit", "predict", "check"])
+    p.add_argument("command", choices=["features", "fit", "whole", "predict", "check"])
     p.add_argument("args", nargs="*")
     p.add_argument("--jpegcoef")
     p.add_argument("--qualities", default="30,50,70,85,90")
@@ -922,7 +1028,9 @@ if __name__ == "__main__":
         features(a.args[0], a.args[1], a.jpegcoef, {int(q) for q in a.qualities.split(",")})
     elif a.command == "fit":
         fit(a.args, a.test, a.restorers.split(","), a.trees, a.model, a.pairs, a.loss, a.depth)
+    elif a.command == "whole":
+        fit_whole(a.args, a.restorers.split(","), a.trees, a.depth, a.model)
     elif a.command == "predict":
-        predict(a.args[0], int(a.args[1]), a.args[2:], a.jpegcoef)
+        predict(a.args[0], a.args[1], a.args[2:], a.jpegcoef)
     else:
         sys.exit(check(a.args[0], a.args[1], a.jpegcoef))

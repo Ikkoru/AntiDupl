@@ -70,6 +70,8 @@ namespace AntiDupl.NET.WinForms
         private ToolStripMenuItem m_view_alignImagesMenuItem;
         private ToolStripMenuItem m_view_showNeighbourImageMenuItem;
         private ToolStripMenuItem m_view_scaleMarksMenuItem;
+        private ToolStripMenuItem m_view_originalMarksMenuItem;
+        private ToolStripMenuItem m_view_aiMarksMenuItem;
         private ToolStripMenuItem m_view_restoreJpegsMenuItem;
 
         private ToolStripMenuItem m_searchMenuItem;
@@ -153,6 +155,14 @@ namespace AntiDupl.NET.WinForms
             m_view_scaleMarksMenuItem = InitFactory.MenuItem.Create(null, null, ViewItemCheckChangeAction, m_options.resultsOptions.ShowScaleMarks);
             // The Options dialog switches the marks too.
             m_options.resultsOptions.OnScaleMarksChange += () => m_view_scaleMarksMenuItem.Checked = m_options.resultsOptions.ShowScaleMarks;
+            m_view_originalMarksMenuItem = InitFactory.MenuItem.Create(null, null, ViewItemCheckChangeAction, m_options.resultsOptions.ShowOriginalMarks);
+            m_view_aiMarksMenuItem = InitFactory.MenuItem.Create(null, null, ViewItemCheckChangeAction, m_options.resultsOptions.ShowAiMarks);
+            m_view_aiMarksMenuItem.Enabled = m_mainSplitContainer.resultsListView.PictureMarks.AiAvailable;
+            m_options.resultsOptions.OnPictureMarksChange += delegate
+            {
+                m_view_originalMarksMenuItem.Checked = m_options.resultsOptions.ShowOriginalMarks;
+                m_view_aiMarksMenuItem.Checked = m_options.resultsOptions.ShowAiMarks;
+            };
             m_view_restoreJpegsMenuItem = InitFactory.MenuItem.Create(null, null, ViewItemCheckChangeAction, m_options.resultsOptions.RestoreJpegs);
             m_view_restoreJpegsMenuItem.Enabled = m_mainSplitContainer.resultsListView.JpegRestorer.Available;
             m_options.resultsOptions.OnRestoreJpegsChange += delegate { m_view_restoreJpegsMenuItem.Checked = m_options.resultsOptions.RestoreJpegs; };
@@ -175,6 +185,8 @@ namespace AntiDupl.NET.WinForms
             m_viewMenuItem.DropDownItems.Add(m_view_alignImagesMenuItem);
             m_viewMenuItem.DropDownItems.Add(m_view_showNeighbourImageMenuItem);
             m_viewMenuItem.DropDownItems.Add(m_view_scaleMarksMenuItem);
+            m_viewMenuItem.DropDownItems.Add(m_view_originalMarksMenuItem);
+            m_viewMenuItem.DropDownItems.Add(m_view_aiMarksMenuItem);
             m_viewMenuItem.DropDownItems.Add(m_view_restoreJpegsMenuItem);
 
             m_search_startMenuItem = InitFactory.MenuItem.Create("StartMenu", null, StartSearchAction);
@@ -251,11 +263,15 @@ namespace AntiDupl.NET.WinForms
             else
                 m_view_showNeighbourImageMenuItem.Text = s.MainMenu_View_ShowNeighbourImageMenuItem_Text;
             m_view_scaleMarksMenuItem.Text = s.MainMenu_View_ScaleMarksMenuItem_Text;
+            m_view_originalMarksMenuItem.Text = s.MainMenu_View_OriginalMarksMenuItem_Text;
+            m_view_aiMarksMenuItem.Text = s.MainMenu_View_AiMarksMenuItem_Text;
+            m_view_aiMarksMenuItem.ToolTipText = m_view_aiMarksMenuItem.Enabled ? null :
+                String.Format(s.MainMenu_View_AiMarksMenuItem_Missing_Text, NetworkRuntime.ModelsFolder);
             Keys restoreHotKey = m_options.hotKeyOptions.Get(HotKeyOptions.Action.RestoreJpegs);
             m_view_restoreJpegsMenuItem.Text = s.MainMenu_View_RestoreJpegsMenuItem_Text +
                 (restoreHotKey != Keys.None ? String.Format(" ({0})", HotKeyOptions.Text(restoreHotKey)) : "");
             m_view_restoreJpegsMenuItem.ToolTipText = m_view_restoreJpegsMenuItem.Enabled ? s.ResultsPreviewDuplPair_RestoreJpegsButton_ToolTip_Text :
-                String.Format(s.MainMenu_View_RestoreJpegsMenuItem_Missing_Text, JpegRestorer.ModelsFolder);
+                String.Format(s.MainMenu_View_RestoreJpegsMenuItem_Missing_Text, NetworkRuntime.ModelsFolder);
 
             m_searchMenuItem.Text = s.MainMenu_SearchMenuItem_Text;
             m_search_startMenuItem.Text = s.MainMenu_Search_StartMenuItem_Text;
@@ -300,6 +316,14 @@ namespace AntiDupl.NET.WinForms
             else if (item == m_view_scaleMarksMenuItem)
             {
                 m_options.resultsOptions.ShowScaleMarks = item.Checked;
+            }
+            else if (item == m_view_originalMarksMenuItem)
+            {
+                m_options.resultsOptions.ShowOriginalMarks = item.Checked;
+            }
+            else if (item == m_view_aiMarksMenuItem)
+            {
+                m_options.resultsOptions.ShowAiMarks = item.Checked;
             }
             else if (item == m_view_restoreJpegsMenuItem)
             {

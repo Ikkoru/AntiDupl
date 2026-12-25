@@ -352,6 +352,9 @@ namespace AntiDupl.NET.WinForms
             s.ImagePreviewPanel_ScaleEcho_ToolTip_Text = "resdet's size falls where the larger JPEG's own 8-pixel blocks\nalso leave traces, so there it counts only from 0.75";
             s.ImagePreviewPanel_ScaleGrid_ToolTip_Text = "the 8-pixel blocks of a JPEG at the smaller's size show in the larger:\nstrength {0:F1} across, {1:F1} down (5.0 and over counts)";
             s.ImagePreviewPanel_ScalePending_ToolTip_Text = "Being measured: a mark may follow in a moment";
+            s.ImagePreviewPanel_Original_ToolTip_Text = "Most likely not blown up: its fine detail is what a picture saved\nat its own size has. In tests, 1 in 100 upscales got this mark, and\nonly about half of the genuine pictures: one without it is not\nsuspect for that.\nScore {0:F2} (-1.83 and under counts)";
+            s.ImagePreviewPanel_AiUpscaled_ToolTip_Text = "Enlarged by an AI upscaler: its lines are drawn anew, clean where\na picture of this size has noise or compression damage.\nIn tests, 1 in 1000 pictures never enlarged got this mark too.\nScore {0:F1} (over 12.2 counts)";
+            s.ImagePreviewPanel_AiUpscaledLikely_ToolTip_Text = "Perhaps enlarged by an AI upscaler: its lines look drawn anew.\nIn tests, 1 in 100 pictures never enlarged got this mark too.\nScore {0:F1} (over 5.5 counts, over 12.2 surely)";
             s.ResultsPreviewDuplPair_RestoreJpegsButton_ToolTip_Text = "Show JPEGs restored: without their compression damage, the files unchanged";
             s.MainMenu_View_RestoreJpegsMenuItem_Text = "Show JPEGs restored";
             s.MainMenu_View_RestoreJpegsMenuItem_Missing_Text = "The networks' files are missing: fbcnn_color.onnx and fbcnn_gray_double.onnx in {0}";
@@ -364,7 +367,7 @@ namespace AntiDupl.NET.WinForms
             s.ImagePreviewPanel_RestoredOnProcessor_ToolTip_Text = "Done by the processor: the graphics card couldn't be used.";
             s.ImagePreviewPanel_NotRestored_Text = "as it is";
             s.ImagePreviewPanel_NotRestored_ToolTip_Text = "Only JPEG files are restored, grey or ordinary colour ones of up to {0} megapixels";
-            s.ImagePreviewPanel_Quality_ToolTip_Text ="How the file stores the image:\nlossless;\npalette: lossless, 256 colours or fewer\n(the picture as made, or a copy with its colours reduced);\nq85: a JPEG's quality, from its quantisation table\n(~q85 when the table is a program's own);\nWebP q75, AVIF q60, HEIC q70: the quality on that format's own scale,\nwhich is not a JPEG's (beside a JPEG, WebP q75 is about q60,\nAVIF q60 and HEIC q50 about q75).\nAn AVIF's number means the same only among files whose encoders\nset the steps the same way; other AVIFs are compared like two formats;\nJXL q90: a lossy JPEG XL's quality on cjxl's scale, from the distance\nin its headers (JXL ~q90 where that is less sure);\nq85 in JXL: a JPEG kept in a JPEG XL file without further loss\n(~q85 in JXL when only the first steps of its tables can be read);\nlossy?: another lossy file, quality not read.\nq50 in q90, q60 in LL (lossless): the pixels show an earlier\nJPEG save at q50 or q60, which counts.\nWebP in LL: a lossless file whose pixels look like a lossy WebP's\n(or an AVIF's), WebP? where that is less sure. A guess by a trained\ndetector: it names no quality, misses some, and is wrong for about\none picture in a hundred (WebP?) or a thousand (WebP).\nA file told as WebP without the question mark is marked neither\nas the worse nor as the better one.\nA JPEG's damage can partly be undone afterwards (the Restore column):\nthe red mark between two formats is an estimate, made only where\nthe two are far apart; otherwise compare the pictures.\nA re-saved JPEG keeps most of the earlier save's damage.\nq90 4:2:0\u2248q78 beside q88 4:4:4: two JPEGs that store colour at different\nresolutions (4:4:4 in full, 4:2:2 at half, 4:2:0 at a quarter).\nAfter \u2248: what the file counts as between the two. For a 4:2:0 file\nit is estimated from the file itself: little under its number\nfor a photograph, far under for a small picture with hard colour edges.\nA 4:2:2 file counts as 3 points lower, a re-saved 4:2:0 file as 6";
+            s.ImagePreviewPanel_Quality_ToolTip_Text ="How the file stores the image:\nlossless;\npalette: lossless, 256 colours or fewer\n(the picture as made, or a copy with its colours reduced);\nq85: a JPEG's quality, from its quantisation table\n(~q85 when the table is a program's own);\nWebP q75, AVIF q60, HEIC q70: the quality on that format's own scale,\nwhich is not a JPEG's (beside a JPEG, WebP q75 is about q60,\nAVIF q60 and HEIC q50 about q75).\nAn AVIF's number means the same only among files whose encoders\nset the steps the same way; other AVIFs are compared like two formats;\nJXL q90: a lossy JPEG XL's quality on cjxl's scale, from the distance\nin its headers (JXL ~q90 where that is less sure);\nq85 in JXL: a JPEG kept in a JPEG XL file without further loss\n(~q85 in JXL when only the first steps of its tables can be read);\nlossy?: another lossy file, quality not read.\nq50 in q90, q60 in LL (lossless): the pixels show an earlier\nJPEG save at q50 or q60, which counts.\nWebP in LL: a lossless file made from a lossy WebP (or an AVIF),\nWebP? where that is less sure. Certain when the picture has only\ncolours a WebP can hold: it then counts as lossy. Otherwise a trained\ndetector's guess, wrong for about one picture in a hundred (WebP?) or\na thousand (WebP): such a WebP is marked neither as the worse nor as\nthe better one. Neither names a quality, and some are missed.\nA JPEG's damage can partly be undone afterwards (the Restore column):\nthe red mark between two formats is an estimate, made only where\nthe two are far apart; otherwise compare the pictures.\nA re-saved JPEG keeps most of the earlier save's damage.\nq90 4:2:0\u2248q78 beside q88 4:4:4: two JPEGs that store colour at different\nresolutions (4:4:4 in full, 4:2:2 at half, 4:2:0 at a quarter).\nAfter \u2248: what the file counts as between the two. For a 4:2:0 file\nit is estimated from the file itself: little under its number\nfor a photograph, far under for a small picture with hard colour edges.\nA 4:2:2 file counts as 3 points lower, a re-saved 4:2:0 file as 6";
 
             s.ResultsListViewContextMenu_DeleteDefectItem_Text = "Delete defect pictures in selected results";
             s.ResultsListViewContextMenu_DeleteFirstItem_Text = "Delete first pictures in selected results";
@@ -384,6 +387,7 @@ namespace AntiDupl.NET.WinForms
             s.MainStatusStrip_CurrentLabel_Text = "Current: ";
             s.MainStatusStrip_SelectedLabel_Text = "Selected: ";
             s.MainStatusStrip_ScaleMarksLabel_Text = "Scale marks: ";
+            s.MainStatusStrip_PictureMarksLabel_Text = "Picture marks: ";
 
             s.MainMenu_FileMenuItem_Text = "File";
             s.MainMenu_File_OpenProfileMenuItem_Text = "Open search profile";
@@ -409,6 +413,7 @@ namespace AntiDupl.NET.WinForms
             s.ResultCountsPanel_ScaleMarksShort_Text = "Marks";
 
             s.ScaleMarks_Counts_Text = "{0:N0} of {1:N0} pairs measured";
+            s.PictureMarks_Counts_Text = "{0:N0} of {1:N0} pictures read";
             s.ScaleMarks_Left_Text = "about {0} left";
             s.ScaleMarks_UnderMinuteLeft_Text = "under a minute left";
             s.ScaleMarks_Hours_Text = "{0} h {1} min";
@@ -416,6 +421,9 @@ namespace AntiDupl.NET.WinForms
             s.ScaleMarks_Minutes_Text = "{0} min";
             s.MainMenu_View_ShowNeighbourImageMenuItem_Text = "Show neighbour images";
             s.MainMenu_View_ScaleMarksMenuItem_Text = "Mark blown-up copies and their sources (\u25B2 \u25BC \u25CF ~)";
+            s.MainMenu_View_OriginalMarksMenuItem_Text = "Mark pictures not blown up (o)";
+            s.MainMenu_View_AiMarksMenuItem_Text = "Mark AI upscales (AI, AI?)";
+            s.MainMenu_View_AiMarksMenuItem_Missing_Text = "The network's file is missing: ai_upscale.onnx in {0}";
 
             s.MainMenu_SearchMenuItem_Text = "Search";
             s.MainMenu_Search_StartMenuItem_Text = "Start search";

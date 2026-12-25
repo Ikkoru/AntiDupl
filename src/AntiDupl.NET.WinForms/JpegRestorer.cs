@@ -4,7 +4,6 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -64,9 +63,6 @@ namespace AntiDupl.NET.WinForms
         }
 
         private const string COLOUR_MODEL = "fbcnn_color.onnx", GREY_MODEL = "fbcnn_gray_double.onnx";
-        // The DirectML build of ONNX Runtime; the file of the same name next
-        // to the program is the CUDA build, which the WPF program uses.
-        private const string RUNTIME_FOLDER = "onnxruntime-directml";
 
         /// <summary>Three floats a pixel for each network's output: larger pictures would take gigabytes.</summary>
         public const int MAX_MEGAPIXELS = 40;
@@ -97,33 +93,12 @@ namespace AntiDupl.NET.WinForms
         /// <summary>An item wanted has moved on; raised on the UI thread.</summary>
         public event Action Changed;
 
-        static JpegRestorer()
-        {
-            try
-            {
-                NativeLibrary.SetDllImportResolver(typeof(InferenceSession).Assembly, LoadRuntime);
-            }
-            catch (InvalidOperationException) // the library has set one itself
-            {
-                NativeLibrary.Load(Path.Combine(AppContext.BaseDirectory, RUNTIME_FOLDER, "onnxruntime.dll"));
-            }
-        }
-
-        static private IntPtr LoadRuntime(string name, Assembly assembly, DllImportSearchPath? search)
-        {
-            if (!name.StartsWith("onnxruntime", StringComparison.OrdinalIgnoreCase))
-                return IntPtr.Zero;
-            return NativeLibrary.Load(Path.Combine(AppContext.BaseDirectory, RUNTIME_FOLDER, "onnxruntime.dll"));
-        }
-
         /// <param name="owner">A control of the UI thread that lives as long as this.</param>
         public JpegRestorer(CoreLib core, Control owner)
         {
             m_core = core;
             m_owner = owner;
         }
-
-        static public string ModelsFolder { get { return Path.Combine(AppContext.BaseDirectory, "models"); } }
 
         private bool? m_available;
         /// <summary>The networks' files are there, and the core can do its part.</summary>
@@ -132,8 +107,7 @@ namespace AntiDupl.NET.WinForms
             get
             {
                 if (m_available == null)
-                    m_available = m_core.SupportsJpegRestore && File.Exists(Path.Combine(ModelsFolder, COLOUR_MODEL)) &&
-                        File.Exists(Path.Combine(ModelsFolder, GREY_MODEL));
+                    m_available = m_core.SupportsJpegRestore && NetworkRuntime.Has(COLOUR_MODEL) && NetworkRuntime.Has(GREY_MODEL);
                 return m_available.Value;
             }
         }
@@ -296,8 +270,8 @@ namespace AntiDupl.NET.WinForms
                 {
                     if (m_colour == null)
                     {
-                        m_colour = new Network(Path.Combine(ModelsFolder, COLOUR_MODEL), m_onProcessor);
-                        m_grey = new Network(Path.Combine(ModelsFolder, GREY_MODEL), m_onProcessor);
+                        m_colour = new Network(COLOUR_MODEL, m_onProcessor);
+                        m_grey = new Network(GREY_MODEL, m_onProcessor);
                     }
                     // A grey file's colours need no network; how it was saved
                     // is still read by the one for colour, whose readings the
@@ -391,27 +365,16 @@ namespace AntiDupl.NET.WinForms
         private sealed class Network : IDisposable
         {
             private readonly InferenceSession m_session;
-            private readonly RunOptions m_run = new RunOptions();
+            private readonly RunOptions m_run;
             private readonly int m_channels, m_tile;
             private readonly float[] m_picture, m_quality = new float[1], m_restored, m_read = new float[1];
             private readonly OrtValue[] m_inputs, m_outputs;
             static private readonly string[] INPUTS = { "picture", "quality" }, OUTPUTS = { "restored", "read" };
 
-            public Network(string path, bool onProcessor)
+            public Network(string model, bool onProcessor)
             {
-                using (SessionOptions options = new SessionOptions())
-                {
-                    if (onProcessor)
-                        options.IntraOpNumThreads = Math.Max(1, Environment.ProcessorCount / 2);
-                    else
-                    {
-                        // What DirectML asks for.
-                        options.EnableMemoryPattern = false;
-                        options.ExecutionMode = ExecutionMode.ORT_SEQUENTIAL;
-                        options.AppendExecutionProvider_DML(0);
-                    }
-                    m_session = new InferenceSession(path, options);
-                }
+                m_session = NetworkRuntime.Open(model, onProcessor);
+                m_run = new RunOptions(); // after Open: see NetworkRuntime
                 int[] size = m_session.InputMetadata["picture"].Dimensions;
                 m_channels = size[1];
                 m_tile = size[2];

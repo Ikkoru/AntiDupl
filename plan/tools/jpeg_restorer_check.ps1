@@ -67,13 +67,20 @@ function Wait-Item($item, [int]$Seconds = 600) {
     $clock.Elapsed.TotalSeconds
 }
 
+# The runtime's file next to the program is another build of it; loaded too,
+# it changes the results without an error.
+function Test-OneRuntime {
+    $loaded = @((Get-Process -Id $PID).Modules | Where-Object ModuleName -eq 'onnxruntime.dll' | ForEach-Object FileName)
+    $loaded.Count -eq 1 -and $loaded[0] -like '*\onnxruntime-directml\*'
+}
+
 $owner = New-Object Windows.Forms.Form
 [void]$owner.Handle
 $core = New-Object AntiDupl.NET.Core.CoreLib $Scratch
 $restorer = New-Object AntiDupl.NET.WinForms.JpegRestorer $core, $owner
 $script:failed = 0
 try {
-    if (-not $restorer.Available) { "FAIL not available: no networks in $([AntiDupl.NET.WinForms.JpegRestorer]::ModelsFolder), or an older core"; exit 1 }
+    if (-not $restorer.Available) { "FAIL not available: no networks in $([AntiDupl.NET.WinForms.NetworkRuntime]::ModelsFolder), or an older core"; exit 1 }
     if ($Processor) { $restorer.GetType().GetField('m_onProcessor', 'NonPublic,Instance').SetValue($restorer, $true) }
     $files = @(Get-ChildItem -LiteralPath $Folder -File | Where-Object Extension -in '.jpg', '.jpeg', '.jfif', '.jpe')
     foreach ($file in $files) {
@@ -100,6 +107,7 @@ try {
         if (-not $ok) { $script:failed++ }
         '{0} {1}' -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $line
     }
+    if (-not (Test-OneRuntime)) { $script:failed++; 'FAIL another copy of the network runtime is loaded' }
     if (-not $Processor -and $largest) {
         # The largest one again, as a new file to the restorer, dropped once it works.
         $copy = Join-Path $Scratch 'dropped.jpg'

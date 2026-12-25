@@ -32,14 +32,20 @@ namespace ad
 	// the file's stored coefficients, without decoding it, by models fitted
 	// on files that were restored and measured: sets of decision trees and a
 	// small network, their answers averaged (plan/tools/restorable.py).
-	// It can be less than quality, the file's own number, for a file with
-	// fewer colour samples: such a file is worth less than its number to
-	// begin with.
+	// It can be less than quality, the file's own number, for a file that
+	// is worth less than its number to begin with: one with fewer colour
+	// samples, or one whose table is not libjpeg's.
+	//
+	// standard: the brightness table is libjpeg's for that quality
+	// (adCompression.h). With another, quality is only the number whose
+	// table lies nearest, and says little of the picture where the encoder
+	// spreads the loss its own way (jpegli, guetzli).
 	//
 	// own: what the file is worth as it is, on the same scale: quality
-	// where the colour is stored whole, an estimate of its own where it has
-	// a half or a quarter of the samples, 0 for any other layout. The worth
-	// restored is never under it.
+	// where the colour is stored whole and the table is libjpeg's or the
+	// picture grey, an estimate of its own with another table or with a
+	// half or a quarter of the colour samples, 0 for any other layout. The
+	// worth restored is never under it.
 	//
 	// low, high: the bounds the worth restored lies between for nine files
 	// in ten, by models fitted to the measured worths' 5th and 95th
@@ -51,7 +57,7 @@ namespace ad
 	// 0, and 0 for own, low and high, for a file the estimate does not
 	// read: not a grey or YCbCr JPEG of 8 bits with its brightness at full
 	// size, or damaged.
-	int GetRestoredQuality(const unsigned char * data, size_t size, int quality, int & own, int & low, int & high);
+	int GetRestoredQuality(const unsigned char * data, size_t size, int quality, bool standard, int & own, int & low, int & high);
 
 	// The models' inputs for the file, RESTORABLE_FEATURES of them, in the
 	// order of restorable.py's FEATURES; false as GetRestoredQuality's 0.
